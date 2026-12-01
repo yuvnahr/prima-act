@@ -1,6 +1,7 @@
 """Request handling over the native scheduler's synchronous fixture callbacks."""
 from math import isfinite
 
+from ._vendor import probe_policy
 from .evidence import correction, select
 from .native import Usage
 from .wire import Record, digest, require
@@ -10,14 +11,22 @@ DENSE = tuple(5.0 - i * 0.025 for i in range(100))
 IDS = tuple(range(1, 101))
 
 
+def probe_tail(snapshot, question):
+    index = probe_policy.BM25Index([{"text": snapshot[i].text} for i in IDS])
+    return index.select(question, tuple(i - 1 for i in IDS), 4)
+
+
 def load_plan(config):
     require(config["schema"] == 1 and config["fixture"] == "versioned-join-v1", "unknown fixture")
     records = [Record(**row) for row in config["records"]]
     initial = {record.id: record for record in records}
     require(len(initial) == len(config["records"]) == 3 and set(initial) == {1, 2, 3},
             "fixture requires exactly three distinct seed records")
+    tail_text = config.get("tail_text", {})
+    require(isinstance(tail_text, dict) and set(tail_text) <= {str(i) for i in IDS[64:]}
+            and all(isinstance(text, str) and text for text in tail_text.values()), "invalid lexical tail text")
     for i in IDS[3:]:
-        text = f"Document {i} has no service rules."
+        text = tail_text.get(str(i), f"Document {i} has no service rules.")
         initial[i] = Record(i, 1, text, digest(text.encode()))
     require(set(config["caps"]) == set(CAPS), "explicit default caps required")
     scenario_names = set()
@@ -41,7 +50,7 @@ def load_plan(config):
                     and caps["pairs"] <= 10_000, "invalid caps")
             policy = demand.get("policy", "prefix")
             recheck = demand.get("recheck", False)
-            require(policy in ("prefix", "full100") and type(recheck) is bool, "invalid policy")
+            require(policy in ("prefix", "full100", "probe68") and type(recheck) is bool, "invalid policy")
             question = demand["question"]
             require(isinstance(question, str) and 0 < len(question.encode("utf-8")) <= 512, "invalid question")
             demands.append(dict(id=request_id, question=question, arrival=arrival, deadline=deadline,
@@ -109,27 +118,48 @@ class RequestHandler:
         self.history.append(dict(kind="query", reader=reader, attempt=number, time=time, frontier=frontier))
         batches = []
 
-        def score(begin, count):
-            ids = IDS[begin:begin + count]
+        def score_ids(begin, ids):
             logits = [self.logits[i] if i in self.logits else 1.0 + (i % 5) / 10 for i in ids]
             batches.append(dict(begin=begin, pairs=list(zip(ids, logits))))
-            spent["pairs"] += len(ids)
             return logits
 
-        threshold = -1 if demand["policy"] == "full100" else 0.30
-        result = self.native.retrieve(DENSE, IDS, threshold, left["pairs"], score)
-        attempt["retrieval"] = result | dict(threshold=threshold, batches=batches)
+        if demand["policy"] == "probe68":
+            tail = probe_tail(snapshot, demand["question"])
+
+            def charge(positions):
+                spent["pairs"] += len(positions)
+
+            def score_probe(positions):
+                begin = sum(len(batch["pairs"]) for batch in batches)
+                return score_ids(begin, tuple(IDS[i] for i in positions))
+
+            probe = probe_policy.run(IDS, tail, min(left["pairs"], len(IDS)), score_probe, charge)
+            result = dict(paid=probe["pairs"], target=probe["target_pairs"], incomplete=probe["incomplete"],
+                          pool_complete=False, ranking=probe["ids"], tail_ids=[IDS[i] for i in tail])
+        else:
+            def score_suffix(begin, count):
+                spent["pairs"] += count
+                return score_ids(begin, IDS[begin:begin + count])
+
+            threshold = -1 if demand["policy"] == "full100" else 0.30
+            result = self.native.retrieve(DENSE, IDS, threshold, left["pairs"], score_suffix)
+            result["threshold"] = threshold
+        attempt["retrieval"] = result | dict(batches=batches)
         if result["incomplete"]:
-            attempt["decision"] = "prefix_incomplete"
+            attempt["decision"] = "probe_incomplete" if demand["policy"] == "probe68" else "prefix_incomplete"
             return b""
-        case, candidates = select(demand["question"], demand["id"], frontier, snapshot,
-                                  result["ranking"], demand["caps"]["prompt_tokens"])
+        case, packing, candidates = select(demand["question"], demand["id"], frontier, snapshot,
+                                           result["ranking"], demand["caps"]["prompt_tokens"])
+        attempt["evidence"] = case
+        attempt["packing"] = packing
+        attempt["candidates"] = [candidate | dict(wire=candidate["wire"].decode()) for candidate in candidates]
+        if packing["status"] == "base_prompt_overflow":
+            attempt["decision"] = packing["status"]
+            return b""
         approval = correction(self.native, demand, snapshot, frontier, candidates,
                               {key: left[key] for key in Usage.keys})
         for key, amount in approval["used"].items():
             spent[key] += amount
-        attempt["evidence"] = case
-        attempt["candidates"] = [candidate | dict(wire=candidate["wire"].decode()) for candidate in candidates]
         attempt["confirmation"] = approval
         if approval["approved"]:
             wire = candidates[approval["selected"]]["wire"]

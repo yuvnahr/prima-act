@@ -1,19 +1,21 @@
 """Verify a sealed run without invoking the native scheduler or trusting its verdicts."""
+from dataclasses import asdict
 from pathlib import Path
 from string import ascii_uppercase, digits
 
-from .evidence import count, tokenizer
-from ._vendor.selector import prompt
+from ._vendor.runtime import greedy
+from ._vendor.selector import Source, atomize, closure, graph_for, prompt
+from .evidence import DIAGNOSTICS, FINALS, PROFILE, SERVICE, confirmation_setup, count, tokenizer
 from .native import Usage
-from .request import IDS, load_plan
-from .wire import answer, digest, read_json, require
+from .request import IDS, load_plan, probe_tail
+from .wire import answer, digest, encode, read_json, require
 
 
 def read_bundle(path):
     path = Path(path)
     require((path / "manifest.json").is_file(), "unsealed run")
     manifest = read_json((path / "manifest.json").read_bytes())
-    require(manifest["schema"] == 1 and manifest["status"] == "complete"
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2) and manifest["status"] == "complete"
             and manifest["kind"] == "deterministic_smoke_fixture"
             and manifest["publication"] == "release_fresh_strict"
             and manifest["clock"] == "simulated_fixture_ticks", "unsealed or unknown run")
@@ -28,7 +30,7 @@ def read_bundle(path):
         contents[name] = data
     config = read_json(contents.pop("input.json"))
     require(manifest["fixture"] == config["fixture"], "fixture identity differs")
-    return config, contents
+    return manifest["schema"], config, contents
 
 
 def visible_join(question, records, authoritative):
@@ -52,52 +54,175 @@ def visible_join(question, records, authoritative):
     return "UNKNOWN", []
 
 
-def candidate_wires(demand, snapshot, attempt, ranked):
+def candidate_wires(demand, snapshot, attempt, ranked, schema):
     case = attempt["evidence"]
-    sources = case["sources"]
-    atoms = case["atoms"]
-    pool = [snapshot[i] for i in ranked[:3]]
-    require(case["query"] == demand["question"] and sources == [
-        dict(source_id=str(row.id), evidence_id=str(row.id), version=str(row.revision), text=row.text)
-        for row in pool], "evidence pool differs from captured ranking")
-    require(set(case["graph"]) == {str(key) for key in range(len(atoms))}, "invalid evidence graph")
-    spans = []
-    for key, atom in enumerate(atoms):
-        start, end, source = atom["start"], atom["end"], atom["source"]
-        require(type(source) is int and 0 <= source < len(pool), "invalid atom source")
-        record = pool[source]
-        require(atom["key"] == key and type(start) is int and type(end) is int and
-                0 <= start < end <= len(record.text), "invalid atom coordinates")
-        spans.append(dict(label=f"E{key+1}", source_id=str(record.id), version=str(record.revision),
-                          sha256=digest(record.text.encode()), start=start, end=end, text=record.text[start:end]))
+    question, cap = demand["question"], demand["caps"]["prompt_tokens"]
+    sources = [Source(str(i), str(i), str(snapshot[i].revision), snapshot[i].text) for i in ranked[:3]]
+    require(case["query"] == question and case["sources"] == [asdict(source) for source in sources],
+            "evidence pool differs from captured ranking")
+    atoms = atomize(sources)
+    require(len(atoms) <= 16 and encode(case["atoms"]) == encode([asdict(atom) for atom in atoms]),
+            "evidence atoms differ from captured source spans")
+    spans = [
+        dict(label=f"E{atom.key + 1}", source_id=source.source_id, version=source.version,
+             sha256=snapshot[int(source.source_id)].sha256, start=atom.start, end=atom.end,
+             text=source.text[atom.start:atom.end])
+        for atom in atoms for source in [sources[atom.source]]
+    ]
+    tiers = [(key, match[2]) for key, span in enumerate(spans) if (match := SERVICE.fullmatch(span["text"]))]
+    declared = [(key, parent) for key, span in enumerate(spans) if (match := PROFILE.fullmatch(span["text"]))
+                for parent, tier in tiers if tier == match[1]]
+    graph = graph_for(sources, atoms, declared)
+    require(encode(case["graph"]) == encode({str(k): sorted(deps) for k, deps in graph.items()}),
+            "evidence graph differs from fixture dependencies")
+    scores = [10 ** (2 - atom.source) for atom in atoms]
+    require(encode(case["scores"]) == encode(scores), "evidence utility differs from fixture ranking")
+    base = count(prompt(question, []))
+    incumbent = greedy(question, sources, atoms, graph, scores, cap, count, "closure")
+    if schema == 2:
+        require(encode(attempt["packing"]) == encode(dict(status=incumbent["status"], base_tokens=base, cap=cap)),
+                "packing outcome differs from complete prompt budget")
+        if base > cap:
+            require(attempt["candidates"] == [], "base prompt overflow has candidates")
+            return []
+    expected = []
     wires = []
-    for index, candidate in enumerate(attempt["candidates"]):
-        keys = candidate["keys"]
-        require(keys == sorted(set(keys)) and all(type(k) is int and 0 <= k < len(spans) and
-                set(case["graph"][str(k)]) <= set(keys) for k in keys), "selected evidence lacks closure")
+    key_sets = [incumbent["selected"], *(sorted(closure({atom.key}, graph)) for atom in atoms)]
+    for index, keys in enumerate(key_sets):
         visible = [spans[k] for k in keys]
-        rendered = count(prompt(demand["question"], visible))
-        cap = demand["caps"]["prompt_tokens"]
-        expected_count = 0 if index == 0 and not visible and rendered > cap else rendered
-        require(candidate["tokens"] == expected_count <= cap, "incorrect complete prompt count")
-        value, citations = visible_join(demand["question"], visible, False)
+        cost = count(prompt(question, visible))
+        value, citations = visible_join(question, visible, False)
+        if index and (cost > cap or value == "UNKNOWN"):
+            continue
         wire = answer(demand["id"], attempt["snapshot"], value, citations)
-        require(candidate["wire"].encode() == wire and wire not in wires, "candidate bytes differ from visible spans")
-        wires.append(wire)
+        if wire not in wires:
+            wires.append(wire)
+            # Schema 1 represents an unaffordable base as a synthetic empty candidate.
+            expected.append(dict(keys=keys, tokens=0 if base > cap else cost, wire=wire.decode()))
+    require(encode(attempt["candidates"]) == encode(expected), "candidates differ from complete rendered prompts")
     return wires
 
 
-def check_costs(demand, remaining, attempt, snapshot, overrides):
+def confirmation_costs(demand, remaining, wires, report, schema):
+    """Reconstruct the fixture's serialized operations and admissions from its task and observations."""
+    proposals, setup = confirmation_setup(wires)
+    texts = [wire.decode() for wire in wires]
+    used = dict.fromkeys(Usage.keys, 0)
+    observed = iter(report["observations"])
+    reason = ""
+    rejected = set()
+    applications = []
+
+    def spend(**cost):
+        nonlocal reason
+        for key, label in zip(Usage.keys, ("work", "actions", "verifiers", "primitives", "bytes")):
+            if cost.get(key, 0) > remaining[key] - used[key]:
+                reason = label
+                return False
+        for key, amount in cost.items():
+            used[key] += amount
+        return True
+
+    def reserve(size):
+        nonlocal reason
+        if size > remaining["bytes"] - used["bytes"]:
+            reason = "bytes_reservation"
+            return False
+        return True
+
+    def check(candidate, final):
+        suite = FINALS if final else DIAGNOSTICS
+        n = len(suite)
+        request = len(encode(dict(source=texts[candidate], tests=suite)))
+        bound = 1 + 6 * n if final else max(64, 8 * n)
+        if not reserve(request + bound) or not spend(work=1 + n, verifications=1, primitives=n):
+            return None
+        artifact = read_json(wires[candidate])
+        citations = artifact["citations"]
+        value, supporting = visible_join(demand["question"], citations, True)
+        authoritative = value != "UNKNOWN" and value == artifact["answer"] and supporting == citations
+        statuses = []
+        for obligation in suite:
+            passed = (len(citations) == 2 if obligation == "verbatim-citations" else
+                      obligation == "canonical-identity" or authoritative)
+            expected = dict(candidate=candidate, channel="final" if final else "diagnostic",
+                            obligation=obligation, passed=passed)
+            observation = next(observed, None)
+            if observation is not None:
+                key = observation["candidate"]
+                require(type(key) is int and 0 <= key < len(wires), "invalid verifier candidate")
+            require(observation is not None and encode(observation) == encode(expected),
+                    "verifier operation differs from task and evidence")
+            statuses.append(passed)
+        require(spend(bytes=request + len(encode(statuses))), "verifier response exceeds reserved bytes")
+        return all(statuses)
+
+    def visit(parent, passed, depth):
+        if passed and parent not in rejected:
+            final = check(parent, True)
+            if final is None:
+                return None
+            if final:
+                return parent
+            rejected.add(parent)
+        if depth == 2:
+            return None
+        # Every fixture proposal targets the single public diagnostic, so its priority is stable.
+        for child, proposal in enumerate(proposals, 1):
+            if child == parent:
+                continue
+            action = dict(name=proposal["name"], target=proposal["target"], source=texts[child])
+            request = len(encode(dict(proposal=action, source=texts[parent])))
+            response = len(encode(texts[child]))
+            if not reserve(request + response + 64) or not spend(work=2, applications=1, bytes=request + response):
+                return None
+            applications.append(dict(parent=parent, candidate=child, observation_index=used["primitives"]))
+            diagnostic = check(child, False)
+            if diagnostic is None:
+                return None
+            selected = visit(child, diagnostic, depth + 1)
+            if selected is not None or reason:
+                return selected
+        return None
+
+    selected = None
+    if spend(bytes=len(setup)):
+        passed = check(0, False)
+        if passed is False and demand["recheck"]:
+            passed = check(0, False)
+        if passed is not None:
+            selected = visit(0, passed, 0)
+    require(next(observed, None) is None, "unexpected verifier operation")
+    if schema == 2:
+        require(encode(report["applied_proposals"]) == encode(applications), "paid proposal trace differs from search")
+    require(encode(report["used"]) == encode(used) and report["setup_bytes"] == len(setup),
+            "confirmation charges differ from serialized operations")
+    require(report["approved"] is (selected is not None) and report["exhausted"] is bool(reason)
+            and report["reason"] == reason and type(report["selected"]) is int
+            and report["selected"] == (selected if selected is not None else 0),
+            "confirmation verdict differs from verified operations")
+    return used, selected, reason
+
+
+def check_costs(demand, remaining, attempt, snapshot, overrides, schema):
     retrieval = attempt["retrieval"]
     batches = retrieval["batches"]
+    probe = demand["policy"] == "probe68"
+    if probe:
+        require(schema == 2, "probe68 requires a schema 2 bundle")
+        tail = tuple(IDS[position] for position in probe_tail(snapshot, demand["question"]))
+        require(retrieval["tail_ids"] == list(tail), "incorrect lexical tail selection")
+        scoring_order = IDS[:64] + tail
+    else:
+        scoring_order = IDS
     paid = []
     for batch in batches:
         start = len(paid)
-        length = min(32, 100 - start)
+        length = min(32, len(scoring_order) - start)
         require(length > 0 and batch["begin"] == start and len(batch["pairs"]) == length,
                 "invalid physical batch")
         for i, (corpus_id, logit) in enumerate(batch["pairs"], start):
-            require(corpus_id == IDS[i] and logit == overrides.get(corpus_id, 1.0 + (corpus_id % 5) / 10),
+            require(corpus_id == scoring_order[i] and logit == overrides.get(corpus_id, 1.0 + (corpus_id % 5) / 10),
                     "incorrect physical pair")
         paid.extend(batch["pairs"])
     ranking = [pair[0] for pair in sorted(paid, key=lambda pair: (-pair[1], pair[0]))[:10]]
@@ -105,172 +230,129 @@ def check_costs(demand, remaining, attempt, snapshot, overrides):
     require(retrieval["paid"] == total <= remaining["pairs"] and ranking == retrieval["ranking"]
             and retrieval["pool_complete"] == (total == 100), "incorrect paid ranking")
     target = retrieval["target"]
-    require(target in (32, 64, 100), "invalid stage target")
     full100 = demand["policy"] == "full100"
-    require(retrieval["threshold"] == (-1 if full100 else 0.30), "wrong declared policy")
+    require(target == 68 if probe else target in (32, 64, 100), "invalid retrieval target")
+    if not probe:
+        require(retrieval["threshold"] == (-1 if full100 else 0.30), "wrong declared policy")
     used = dict.fromkeys(Usage.keys, 0) | {"pairs": total}
     if retrieval["incomplete"]:
-        require(total < target and total in {32: (0,), 64: (32,), 100: (64, 96)}[target]
+        require(total < target and total in {32: (0,), 64: (32,), 68: (0, 32, 64), 100: (64, 96)}[target]
                 and remaining["pairs"] - total < min(32, target - total)
-                and attempt["decision"] == "prefix_incomplete" and "confirmation" not in attempt,
+                and attempt["decision"] == ("probe_incomplete" if probe else "prefix_incomplete")
+                and not {"confirmation", "packing", "candidates", "evidence", "artifact_sha256"} & attempt.keys(),
                 "incorrect budget-incomplete exit")
         return used, None
     require(total == target and (not full100 or target == 100), "incorrect completed stage")
-    wires = candidate_wires(demand, snapshot, attempt, ranking)
-    report = attempt["confirmation"]
-    charges = report["used"]
-    require(charges["work"] == 2 * charges["applications"] + charges["verifications"] + charges["primitives"]
-            and charges["primitives"] == len(report["observations"]) and charges["bytes"] >= 0,
-            "verifier cost ledger differs from observations")
-    groups = 0
-    remaining_finals = []
-    selected_sha = None
-    if report["approved"]:
-        require(not report["exhausted"] and 0 <= report["selected"] < len(wires)
-                and attempt["decision"] == "approved", "invalid confirmation approval")
-        selected_sha = digest(wires[report["selected"]])
-        require(selected_sha == attempt["artifact_sha256"], "approval digest differs from selected bytes")
-    else:
-        reason = "confirmation_budget" if report["exhausted"] else "proposal_exhaustion"
-        require(attempt["decision"] == reason and bool(report["reason"]) == report["exhausted"],
-                "invalid confirmation failure reason")
-    final_suite = ["canonical-identity", "verbatim-citations", "authoritative-join"]
-    for observation in report["observations"]:
-        key, channel, obligation = observation["candidate"], observation["channel"], observation["obligation"]
-        value = read_json(wires[key])
-        joined, citations = visible_join(demand["question"], value["citations"], True)
-        authoritative = joined != "UNKNOWN" and joined == value["answer"] and citations == value["citations"]
-        if channel == "diagnostic":
-            require(not remaining_finals and obligation == "public-policy", "invalid diagnostic suite")
-            groups += 1
-            expected = authoritative
-        else:
-            require(channel == "final", "invalid verifier channel")
-            if not remaining_finals:
-                remaining_finals = final_suite.copy()
-                final_candidate = key
-                groups += 1
-            require(key == final_candidate and obligation == remaining_finals.pop(0), "invalid strong final suite")
-            expected = authoritative if obligation == "authoritative-join" else (
-                obligation == "canonical-identity" or len(value["citations"]) == 2)
-        require(observation["passed"] is expected, "public verifier observation differs from evidence")
-    require(not remaining_finals and groups == charges["verifications"], "incorrect verifier call count")
-    if selected_sha is not None:
-        require(report["observations"][-3:] == [
-            dict(candidate=report["selected"], channel="final", obligation=obligation, passed=True)
-            for obligation in final_suite], "selected artifact has no passing strong final")
+    wires = candidate_wires(demand, snapshot, attempt, ranking, schema)
+    if not wires:
+        require(attempt["decision"] == "base_prompt_overflow" and "confirmation" not in attempt
+                and "artifact_sha256" not in attempt, "overflow performed confirmation")
+        return used, None
+    charges, selected, denial = confirmation_costs(demand, remaining, wires, attempt["confirmation"], schema)
+    decision = "approved" if selected is not None else "confirmation_budget" if denial else "proposal_exhaustion"
+    selected_sha = None if selected is None else digest(wires[selected])
+    require(attempt["decision"] == decision and attempt.get("artifact_sha256") == selected_sha,
+            "attempt differs from confirmation result")
     used.update(charges)
     return used, selected_sha
 
 
-def replay(name, initial, demands, events, logits, data):
+def replay(name, initial, demands, events, logits, data, schema):
     require(data["name"] == name and len(data["attempts"]) == len(demands), "scenario mismatch")
     require(len(data["terminals"]) == len(demands) and len({t["request"] for t in data["terminals"]}) ==
             len(demands), "missing or duplicate terminal key")
     attempts = data["attempts"]
-    observed = [[] for _ in demands]
+    counts = [0] * len(demands)
     totals = [dict.fromkeys(("pairs", *Usage.keys), 0) for _ in demands]
     snapshot = initial.copy()
-    planned = {event: (record, hook) for event, record, hook in events}
+    history = iter(data["history"])
     queue = []
-    offered = None
-    applied = 0
-    time = 0
-    active = None
-    reached = set()
-    required_offers = {event for event, (_, hook) in planned.items() if hook is None}
-    encoding_at = None
-    closing_time = {0}
+    applied = time = next_reader = 0
+    finished = {}
     overrides = {2: 12.0, 1: 11.0, 3: 10.0} | logits
 
-    for entry in data["history"]:
-        kind = entry["kind"]
-        tick = entry["time"]
-        require(type(tick) is int and tick >= time, "history clock moved backward")
-        require(offered is None or kind == "accepted", "event was offered without acceptance")
-        if kind == "offered":
-            event = entry["event"]
-            require(event in required_offers and event not in queue and tick == (encoding_at or 0),
-                    "unexpected event offer")
-            required_offers.remove(event)
-            offered = event
-        elif kind == "accepted":
-            require(entry["event"] == offered and offered is not None and
-                    tick == time and entry["sequence"] == len(queue) + 1, "incorrect acceptance order")
-            queue.append(offered)
-            offered = None
-        elif kind == "applied":
-            require(not required_offers and active is None and applied < len(queue)
-                    and tick == time + 1 and entry["sequence"] == applied + 1
-                    and queue[applied] == entry["event"], "incorrect applied frontier")
-            record, _ = planned[entry["event"]]
+    def event(kind, **fields):
+        entry = next(history, None)
+        require(entry is not None and encode(entry) == encode(dict(kind=kind, time=time, **fields)),
+                f"scheduler expected {kind} at tick {time}")
+
+    def offer(hook):
+        for identity, record, trigger in events:
+            if trigger == hook:
+                event("offered", event=identity)
+                queue.append((identity, record))
+                event("accepted", event=identity, sequence=len(queue))
+
+    def expire():
+        for reader, demand in enumerate(demands):
+            if reader not in finished and time >= demand["deadline"]:
+                finished[reader] = "deadline", time, applied, None
+
+    offer(None)
+    while len(finished) < len(demands):
+        expire()
+        while len(finished) < len(demands) and applied < len(queue):
+            identity, record = queue[applied]
+            time += 1
+            applied += 1
+            event("applied", event=identity, sequence=applied)
             require(record.revision > snapshot[record.id].revision, "applied revision did not increase")
             snapshot[record.id] = record
-            applied += 1
-            closing_time.add(tick)
-        elif kind == "query":
-            reader = entry["reader"]
-            require(type(reader) is int and 0 <= reader < len(demands) and reader not in reached,
-                    "invalid or already terminal reader")
-            demand = demands[reader]
-            number = len(observed[reader]) + 1
-            require(not required_offers and active is None and applied == len(queue) == entry["frontier"]
-                    and number == entry["attempt"] <= 8 and demand["arrival"] <= tick < demand["deadline"],
-                    "query started with invalid attempt state")
-            attempt = attempts[reader][number - 1]
-            remaining = {key: demand["caps"][key] - totals[reader][key] for key in totals[reader]}
-            require(attempt["snapshot"] == applied and attempt["number"] == number
-                    and attempt["query_at"] == tick and attempt["remaining_before"] == remaining,
-                    "incorrect snapshot or remaining caps")
-            used, sha = check_costs(demand, remaining, attempt, snapshot, overrides)
-            for key, amount in used.items():
-                require(type(amount) is int and 0 <= amount <= remaining[key], "resource cap exceeded")
-                totals[reader][key] += amount
-            active = reader, number, tick, sha
-        elif kind == "encoding":
-            reader, number, start, sha = active
-            require(sha is not None and encoding_at is None and entry["reader"] == reader
-                    and entry["attempt"] == number and tick == start + 3, "invalid encoding handoff")
-            encoding_at = tick
-            trigger = dict(request=demands[reader]["id"], attempt=number)
-            required_offers = {event for event, (_, hook) in planned.items() if hook == trigger}
-        elif kind == "check":
-            reader, number, start, sha = active
-            demand = demands[reader]
-            require(not required_offers and entry["reader"] == reader and entry["attempt"] == number and
-                    tick == start + (4 if sha else 2) and bool(encoding_at) == bool(sha), "invalid check time")
-            attempt = attempts[reader][number - 1]
-            reason = ("deadline" if tick >= demand["deadline"] else attempt["decision"] if not sha else
-                      "stale_frontier" if len(queue) != applied else "certified")
-            require(attempt["check_at"] == tick and attempt["encoded"] is bool(sha)
-                    and attempt["applied"] == applied and attempt["accepted"] == len(queue)
-                    and attempt["result"] == reason, "strict publication check differs from history")
-            observed[reader].append((reason, tick, applied, sha))
-            if reason != "stale_frontier":
-                reached.add(reader)
-            closing_time.add(tick)
-            active, encoding_at = None, None
-        else:
-            raise ValueError("invalid history event")
-        time = tick
-    require(active is None and not required_offers and offered is None, "incomplete attempt or event")
-    require(all(len(a) == len(b) for a, b in zip(attempts, observed)), "missing attempt checks")
-    for reader, (terminal, demand, trace) in enumerate(zip(data["terminals"], demands, observed)):
+            expire()
+        if len(finished) == len(demands):
+            break
+        order = [(next_reader + offset) % len(demands) for offset in range(len(demands))]
+        pending = [reader for reader in order if reader not in finished]
+        reader = next((i for i in pending if demands[i]["arrival"] <= time), None)
+        if reader is None:
+            time = min(demands[i]["arrival"] for i in pending)
+            continue
+        next_reader = (reader + 1) % len(demands)
+        demand = demands[reader]
+        if counts[reader] == 8:
+            finished[reader] = "retry_limit", time, applied, None
+            continue
+        number = counts[reader] + 1
+        event("query", reader=reader, attempt=number, frontier=applied)
+        require(number <= len(attempts[reader]), "scheduler attempt record missing")
+        counts[reader] = number
+        attempt = attempts[reader][number - 1]
+        remaining = {key: demand["caps"][key] - totals[reader][key] for key in totals[reader]}
+        require(attempt["snapshot"] == applied and attempt["number"] == number
+                and attempt["query_at"] == time and attempt["remaining_before"] == remaining,
+                "incorrect snapshot or remaining caps")
+        used, sha = check_costs(demand, remaining, attempt, snapshot, overrides, schema)
+        for key, amount in used.items():
+            require(type(amount) is int and 0 <= amount <= remaining[key], "resource cap exceeded")
+            totals[reader][key] += amount
+        time += 2
+        if sha:
+            time += 1
+            event("encoding", reader=reader, attempt=number)
+            offer(dict(request=demand["id"], attempt=number))
+            time += 1
+        event("check", reader=reader, attempt=number)
+        reason = ("deadline" if time >= demand["deadline"] else attempt["decision"] if not sha else
+                  "stale_frontier" if len(queue) != applied else "certified")
+        require(attempt["check_at"] == time and attempt["encoded"] is bool(sha)
+                and attempt["applied"] == applied and attempt["accepted"] == len(queue)
+                and attempt["result"] == reason, "strict publication check differs from history")
+        if reason != "stale_frontier":
+            finished[reader] = reason, time, applied, sha
+        expire()
+        if not sha:
+            # Release Fresh idles once when an incomplete candidate skips encoding.
+            time += 1
+
+    require(next(history, None) is None and counts == [len(rows) for rows in attempts],
+            "unexpected scheduler events or attempts")
+    for reader, (terminal, demand) in enumerate(zip(data["terminals"], demands)):
         require(terminal["request"] == demand["id"] and terminal["offered_at"] == demand["arrival"]
                 and terminal["deadline"] == demand["deadline"] and terminal["used"] == totals[reader]
-                and terminal["attempts"] == len(trace), "invalid terminal demand or ledger")
-        checked = terminal["checked_at"]
-        reason = terminal["reason"]
-        if trace and trace[-1][0] != "stale_frontier":
-            outcome, sampled, frontier, sha = trace[-1]
-            require((reason, checked, terminal["frontier"]) == (outcome, sampled, frontier),
-                    "terminal differs from final attempt")
-        elif reason == "retry_limit":
-            require(len(trace) == 8 and trace[-1][1] <= checked < demand["deadline"], "invalid retry exhaustion")
-        else:
-            require(reason == "deadline" and checked >= demand["deadline"] and
-                    (checked == demand["deadline"] or checked in closing_time)
-                    and (not trace or checked >= trace[-1][1]), "invalid deadline terminal")
+                and terminal["attempts"] == counts[reader], "invalid terminal demand or ledger")
+        reason, checked, frontier, sha = finished[reader]
+        require((terminal["reason"], terminal["checked_at"], terminal["frontier"]) == (reason, checked, frontier),
+                "terminal differs from scheduler outcome")
         require(terminal["served"] is (reason == "certified"), "invalid terminal publication status")
         if terminal["served"]:
             require(terminal["sha256"] == sha, "terminal hash differs from approved artifact")
@@ -280,13 +362,14 @@ def replay(name, initial, demands, events, logits, data):
 
 
 def audit(path):
-    config, contents = read_bundle(path)
+    schema, config, contents = read_bundle(path)
     initial, plan = load_plan(config)
-    totals = dict(scenarios=len(plan), demands=0, published=0, missed=0)
+    totals = dict(scenarios=len(plan), demands=0, published=0, missed=0, schema=schema,
+                  verification="fixture_replay" if schema == 2 else "legacy_fixture_replay")
     for i, (name, demands, events, logits) in enumerate(plan):
         data = read_json(contents.pop(f"scenario-{i}.json"))
         totals["demands"] += len(demands)
-        for reader, terminal, attempt in replay(name, initial, demands, events, logits, data):
+        for reader, terminal, attempt in replay(name, initial, demands, events, logits, data, schema):
             filename = f"answer-{i}-{reader}.json"
             require(terminal["file"] == filename, "incorrect publication identity")
             wire = contents.pop(filename)

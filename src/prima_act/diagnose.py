@@ -8,7 +8,7 @@ from .wire import read_json, require
 def diagnose(path, annotations):
     require(annotations["schema"] == 1, "unknown evaluation annotation")
     audit(path)
-    config, contents = read_bundle(path)
+    schema, config, contents = read_bundle(path)
     reports = []
     for index, scenario in enumerate(config["scenarios"]):
         data = read_json(contents[f"scenario-{index}.json"])
@@ -40,12 +40,13 @@ def diagnose(path, annotations):
                                 complete=not missing and is_complete(rows[mask], len(gold), coordinates),
                                 answer_matches=read_json(candidate["wire"])["answer"] == labels["answer"])
 
-                report.update(request=demand["id"], attempt=attempt["number"],
+                report.update(schema=schema, request=demand["id"], attempt=attempt["number"],
                               frontier=attempt["snapshot"], candidate_omission=missing,
                               feasible_support=not missing and report["closed_complete"],
                               packing_infeasible=not missing and not report["closed_complete"],
-                              actual_incumbent=selection(0), actual_approved=(
+                              packing=attempt.get("packing"), actual_incumbent=(
+                                  selection(0) if attempt["candidates"] else None), actual_approved=(
                                   selection(attempt["confirmation"]["selected"])
-                                  if attempt["confirmation"]["approved"] else None))
+                                  if attempt.get("confirmation", {}).get("approved") else None))
                 reports.append(report)
     return reports

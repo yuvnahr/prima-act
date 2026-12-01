@@ -51,7 +51,8 @@ bool ready(const Report& report) {
 // W = 2A + V + P; G = 0. Every admitted verifier executes every scheduled primitive.
 Result temporal_confirm(const Task& task, const Verifier& verifier,
                         const Limits& cap, bool confirm, Confirmation rule,
-                        const Observer& observed, const ShamSize& sham_size) {
+                        const Observer& observed, const ShamSize& sham_size,
+                        const ApplicationObserver& applied) {
     const std::uint64_t q = task.tests.size();
     const bool strong = !task.final_tests.empty();
     if (q == 0 || q > unlimited / 8 || task.final_tests.size() > unlimited / 8 ||
@@ -197,6 +198,7 @@ Result temporal_confirm(const Task& task, const Verifier& verifier,
                 }
                 if (!spend({2, 1, 0, 0, request.size() + response.size()}))
                     return false;
+                if (applied) applied(source, static_cast<std::size_t>(&a - task.proposals.data()));
                 Report after;
                 if (!check(a.source, false, after))
                     return false;

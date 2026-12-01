@@ -42,7 +42,7 @@ def run(config, out, library=None):
             terminals.append(terminal)
         write(f"scenario-{index}.json",
               encode(dict(name=name, history=handler.history, attempts=handler.attempts, terminals=terminals)))
-    manifest = dict(schema=1, status="complete", kind="deterministic_smoke_fixture", fixture=config["fixture"],
+    manifest = dict(schema=2, status="complete", kind="deterministic_smoke_fixture", fixture=config["fixture"],
                     publication="release_fresh_strict", clock="simulated_fixture_ticks",
                     costs=dict(pairs="physical fixture scorer pairs", confirmation="simulated verifier work and wire bytes",
                                prompt="pinned tokenizer model tokens"), tokenizer=token_pin, files=files)

@@ -5,6 +5,8 @@ import pytest
 
 from prima_act.audit import audit
 from prima_act.diagnose import diagnose
+from prima_act.evidence import count, tokenizer
+from prima_act._vendor.selector import prompt
 from prima_act.native import Native
 from prima_act.request import DENSE, IDS
 from prima_act.run import run
@@ -53,7 +55,8 @@ def test_stable_join_and_consecutive_full100(smoke):
     assert [(r["source_id"], r["version"], r["end"], r["text"]) for r in value["citations"]] == [
         ("1", "1", 24, "🧭 Service S uses tier A."), ("3", "1", 23, "Café Tier A permits P1.")]
     assert wire == first["candidates"][1]["wire"].encode()
-    assert audit(smoke) == dict(scenarios=7, demands=8, published=3, missed=5)
+    assert audit(smoke) == dict(scenarios=7, demands=8, published=3, missed=5,
+                                schema=2, verification="fixture_replay")
 
 
 def test_encoding_race_keeps_spent_work_and_deadline_tie(smoke):
@@ -111,6 +114,83 @@ def test_budget_denial_and_unsuccessful_search_have_distinct_ledgers(smoke):
         assert report["used"]["bytes"] > report["setup_bytes"] > 0
 
 
+def test_search_charges_failed_child_and_applied_proposal_before_denial(tmp_path, config):
+    text = "Café Tier A suggests P3."
+    config["records"][2].update(text=text, sha256=digest(text.encode()))
+    entry = config["scenarios"][0]
+    demand = entry["demands"][0]
+    entry["demands"] = [demand, demand | dict(id="after-apply-denial", deadline=20, caps={"work": 4})]
+    config["scenarios"] = [entry]
+    out = tmp_path / "search"
+    run(config, out)
+    failed, denied = (rows[0] for rows in scenario(out, 0)["attempts"])
+    child = dict(parent=0, candidate=1, observation_index=1)
+    assert failed["decision"] == "proposal_exhaustion"
+    assert failed["confirmation"]["applied_proposals"] == [child]
+    assert [o["candidate"] for o in failed["confirmation"]["observations"]] == [0, 1]
+    assert not any(o["passed"] for o in failed["confirmation"]["observations"])
+    assert denied["decision"] == "confirmation_budget"
+    assert denied["confirmation"]["applied_proposals"] == [child]
+    assert denied["confirmation"]["used"]["applications"] == 1
+    assert denied["confirmation"]["used"]["primitives"] == 1
+    assert audit(out)["missed"] == 2
+
+
+def test_response_capacity_is_reserved_but_only_real_bytes_are_charged(smoke, tmp_path, config):
+    measured = scenario(smoke, 4)["attempts"][0][0]["confirmation"]
+    config["scenarios"] = [config["scenarios"][4]]
+    config["caps"]["bytes"] = measured["used"]["bytes"]
+    out = tmp_path / "reserved"
+    run(config, out)
+    report = scenario(out, 0)["attempts"][0][0]["confirmation"]
+    assert report["reason"] == "bytes_reservation" and report["observations"] == []
+    assert report["used"] == dict.fromkeys(("work", "applications", "verifications", "primitives"), 0) | {
+        "bytes": measured["setup_bytes"]}
+    assert audit(out)["missed"] == 1
+
+
+@pytest.mark.parametrize(("question", "records", "wire_hash", "tokens", "token_hash"), [
+    ("Which profile is permitted for service S?", [],
+     "a0e0089f45253c5daddfc2112f79a6f4059700621150a18462f0535ddb6bd19e", 53,
+     "4ad76e7ae921911e658ef7aee4938aeb17578a3625e0343eea32a4c0ec9169d9"),
+    ('Café 🧭 "S"\\case\nLine?', [dict(label="E1", text='a "quote" \\ slash\nline\tend\r\x01')],
+     "683f26e636bc969e8a0982d1164eb37b0fe1d3e3b35748f55efbc7fde871cd2e", 97,
+     "7c8bfbb9c734a8aba797ef85c5addb62165a618042c2985959e931bf610a825a"),
+])
+def test_renderer_and_eos_match_exact_upstream_vectors(question, records, wire_hash, tokens, token_hash):
+    rendered = prompt(question, records)
+    ids = tokenizer()[0].encode(rendered, add_special_tokens=True).ids
+    assert digest(rendered.encode()) == wire_hash
+    assert len(ids) == count(rendered) == tokens and ids[-1] == 1
+    assert digest(encode(ids)) == token_hash
+
+
+def test_probe68_policy_scores_lexical_tail_and_preserves_batch_budget(tmp_path):
+    out = tmp_path / "probe"
+    run(read(ROOT / "configs", "probe68.json"), out)
+    item = scenario(out, 0)
+    exact, short, denied, capped, full = [attempts[0]["retrieval"] for attempts in item["attempts"]]
+    paid = lambda result: [identity for batch in result["batches"] for identity, _ in batch["pairs"]]
+    # 88 and 90 tie lexically and in reranking. Earlier dense positions win the lexical tie.
+    tail = [88, 90, 79, 73]
+    assert exact["tail_ids"] == short["tail_ids"] == denied["tail_ids"] == tail
+    assert paid(exact) == list(IDS[:64]) + tail
+    assert exact["ranking"] == [2, 1, 3, 88, 90, 79, 73, 4, 9, 14]
+    assert exact["paid"] == exact["target"] == 68 and not exact["incomplete"]
+    assert paid(short) == paid(capped) == list(IDS[:64])
+    assert paid(denied) == [] and [short["target"], denied["target"], capped["target"]] == [68, 68, 100]
+    assert all(r["incomplete"] for r in (short, denied, capped))
+    assert paid(full) == list(IDS) and full["paid"] == 100 and full["ranking"][0] == 65
+    assert [t["used"]["pairs"] for t in item["terminals"]] == [68, 64, 0, 64, 100]
+    assert [t["reason"] for t in item["terminals"]][1:4] == [
+        "probe_incomplete", "probe_incomplete", "prefix_incomplete"]
+    assert audit(out)["published"] == 1
+    exact["tail_ids"][0] = exact["batches"][-1]["pairs"][0][0] = 65
+    replace_sealed_file(out, "scenario-0.json", encode(item))
+    with pytest.raises(ValueError, match="incorrect lexical tail"):
+        audit(out)
+
+
 def test_offline_labels_diagnose_omission_and_packing_without_changing_inference(smoke, config, tmp_path):
     labels = read_json((ROOT / "configs/expected.json").read_bytes())
     report = {(r["request"], r["attempt"]): r for r in diagnose(smoke, labels)}
@@ -153,6 +233,109 @@ def replace_sealed_file(path, name, payload):
     manifest = read(path, "manifest.json")
     manifest["files"][name] = digest(payload)
     (path / "manifest.json").write_bytes(encode(manifest))
+
+
+def test_schema_one_is_explicitly_legacy(smoke, tmp_path):
+    for path in smoke.iterdir():
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    for i in range(7):
+        item = scenario(tmp_path, i)
+        for rows in item["attempts"]:
+            for attempt in rows:
+                attempt.pop("packing", None)
+                if approval := attempt.get("confirmation"):
+                    approval.pop("applied_proposals")
+        replace_sealed_file(tmp_path, f"scenario-{i}.json", encode(item))
+    manifest = read(tmp_path, "manifest.json")
+    manifest["schema"] = 1
+    (tmp_path / "manifest.json").write_bytes(encode(manifest))
+    assert audit(tmp_path) == dict(scenarios=7, demands=8, published=3, missed=5, schema=1,
+                                   verification="legacy_fixture_replay")
+
+
+def test_audit_rejects_wrong_event_identity_and_unreported_proposals(smoke, tmp_path):
+    for path in smoke.iterdir():
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    name = "scenario-1.json"
+    item = read(tmp_path, name)
+    race = deepcopy(item)
+    next(row for row in race["history"] if row["kind"] == "accepted")["event"] = 2
+    replace_sealed_file(tmp_path, name, encode(race))
+    with pytest.raises(ValueError, match="scheduler expected accepted"):
+        audit(tmp_path)
+    item["attempts"][0][1]["confirmation"]["applied_proposals"].clear()
+    replace_sealed_file(tmp_path, name, encode(item))
+    with pytest.raises(ValueError, match="paid proposal trace"):
+        audit(tmp_path)
+
+
+@pytest.mark.parametrize("offset", ["zero", -1, 0, "normal"])
+def test_packing_reports_base_floor_and_preserves_charges(tmp_path, config, offset):
+    demand = config["scenarios"][0]["demands"][0]
+    floor = count(prompt(demand["question"], []))
+    cap = 0 if offset == "zero" else 300 if offset == "normal" else floor + offset
+    demand["caps"] = {"prompt_tokens": cap}
+    config["scenarios"] = [dict(name="packing-boundary", demands=[demand])]
+    out = tmp_path / "packing"
+    run(config, out)
+    item = scenario(out, 0)
+    attempt = item["attempts"][0][0]
+    terminal = item["terminals"][0]
+    status = ("base_prompt_overflow" if cap < floor else
+              "no_support_fits" if cap == floor else "selected_unverified")
+    assert attempt["packing"] == dict(status=status, base_tokens=floor, cap=cap)
+    assert terminal["used"]["pairs"] == 32
+    if cap < floor:
+        assert attempt["candidates"] == [] and "confirmation" not in attempt
+        assert terminal["reason"] == status and not terminal["served"]
+        assert all(v == 0 for key, v in terminal["used"].items() if key != "pairs")
+        assert not list(out.glob("answer-*.json"))
+    elif cap == floor:
+        assert attempt["candidates"][0]["tokens"] == floor
+        assert terminal["reason"] == "proposal_exhaustion"
+    else:
+        assert terminal["served"]
+    assert audit(out)["published"] == int(cap == 300)
+    report, = diagnose(out, read(ROOT / "configs", "expected.json"))
+    assert report["packing"] == attempt["packing"]
+    assert (report["actual_incumbent"] is None) is (cap < floor)
+    assert report["candidate_omission"] == []
+    assert report["packing_infeasible"] is (cap < 300)
+
+
+@pytest.mark.parametrize(("damage", "message"), [
+    ("bytes", "confirmation charges"),
+    ("graph", "evidence graph"),
+    ("scores", "evidence utility"),
+    ("candidate", "invalid verifier candidate"),
+    ("skip", "scheduler"),
+])
+def test_audit_rejects_resealed_inconsistent_semantics(tmp_path, config, damage, message):
+    entry = config["scenarios"][4]
+    config["scenarios"] = [entry]
+    out = tmp_path / "run"
+    run(config, out)
+    item = scenario(out, 0)
+    attempt = item["attempts"][0][0]
+    terminal = item["terminals"][0]
+    if damage == "bytes":
+        attempt["confirmation"]["used"]["bytes"] += 1
+        terminal["used"]["bytes"] += 1
+    elif damage == "graph":
+        graph = attempt["evidence"]["graph"]
+        graph[next(k for k, deps in graph.items() if deps)].clear()
+    elif damage == "scores":
+        attempt["evidence"]["scores"][0] += 1
+    elif damage == "candidate":
+        attempt["confirmation"]["observations"][0]["candidate"] = -1
+    else:
+        item["attempts"][0].clear()
+        item["history"].clear()
+        terminal.update(reason="deadline", checked_at=terminal["deadline"], attempts=0)
+        terminal["used"] = dict.fromkeys(terminal["used"], 0)
+    replace_sealed_file(out, "scenario-0.json", encode(item))
+    with pytest.raises(ValueError, match=message):
+        audit(out)
 
 
 def test_audit_rejects_corrupt_bytes_even_with_recomputed_manifest(config, tmp_path):

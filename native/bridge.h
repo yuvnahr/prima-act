@@ -45,6 +45,13 @@ PRIMA_API int prima_confirm(PrimaBytes initial, PrimaBytes setup, const PrimaPro
                             size_t nproposals, const PrimaBytes* tests, size_t ntests,
                             const PrimaBytes* finals, size_t nfinals, PrimaUsage caps,
                             int recheck, PrimaVerifier verifier, PrimaConfirmation* out);
+/* Optional paid proposal callback, with the same candidate indices as PrimaConfirmation. */
+typedef int (*PrimaApplication)(size_t parent, size_t candidate);
+PRIMA_API int prima_confirm_trace(PrimaBytes initial, PrimaBytes setup, const PrimaProposal* proposals,
+                                  size_t nproposals, const PrimaBytes* tests, size_t ntests,
+                                  const PrimaBytes* finals, size_t nfinals, PrimaUsage caps,
+                                  int recheck, PrimaVerifier verifier, PrimaApplication applied,
+                                  PrimaConfirmation* out);
 
 typedef struct PrimaSession PrimaSession;
 typedef struct { int64_t arrival, deadline; } PrimaDemand;

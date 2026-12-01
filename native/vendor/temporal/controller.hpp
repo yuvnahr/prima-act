@@ -42,5 +42,7 @@ std::string proposal_json(const Action&);
 bool ready(const Report&);
 using Observer = std::function<void(const std::string&, bool, const Report&, const Usage&)>;
 using ShamSize = std::function<std::uint64_t(const std::string&, bool)>;
+using ApplicationObserver = std::function<void(const std::string&, std::size_t)>;
 Result temporal_confirm(const Task&, const Verifier&, const Limits& = {}, bool confirm = true,
-                        Confirmation = Confirmation::Single, const Observer& = {}, const ShamSize& = {});
+                        Confirmation = Confirmation::Single, const Observer& = {}, const ShamSize& = {},
+                        const ApplicationObserver& = {});

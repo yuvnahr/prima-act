@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "fixture": "versioned-join-v1",
+  "records": [
+    {"id": 1, "revision": 1, "text": "🧭 Service S uses tier A.", "sha256": "b8d76fc7662669098693ee9e40894db1b969c9482db963ed893d89f3718cb4c6"},
+    {"id": 2, "revision": 1, "text": "Café Tier A suggests P2.", "sha256": "8b72946bf3c229aca278369df6c95886aad1e385ea84e9f39535d400db7bf59d"},
+    {"id": 3, "revision": 1, "text": "Café Tier A permits P1.", "sha256": "45135defda378e5c001044d577e5daea9a5813f7f222d33fc3d01f1fdccb2324"}
+  ],
+  "caps": {
+    "pairs": 68, "prompt_tokens": 275, "work": 100, "applications": 12,
+    "verifications": 30, "primitives": 50, "bytes": 30000
+  },
+  "tail_text": {
+    "73": "service",
+    "79": "service profile",
+    "88": "service permitted profile S",
+    "90": "service permitted profile S"
+  },
+  "scenarios": [
+    {
+      "name": "probe68",
+      "logits": {"65": 13, "73": 6, "79": 7, "88": 8, "90": 8},
+      "demands": [
+        {"id": "probe-exact", "question": "Which profile is permitted for service S?",
+         "arrival": 0, "deadline": 30, "policy": "probe68"},
+        {"id": "probe-short", "question": "Which profile is permitted for service S?",
+         "arrival": 0, "deadline": 30, "policy": "probe68", "caps": {"pairs": 67}},
+        {"id": "probe-first-batch-denied", "question": "Which profile is permitted for service S?",
+         "arrival": 0, "deadline": 30, "policy": "probe68", "caps": {"pairs": 31}},
+        {"id": "full100-capped", "question": "Which profile is permitted for service S?",
+         "arrival": 0, "deadline": 30, "policy": "full100"},
+        {"id": "full100-complete", "question": "Which profile is permitted for service S?",
+         "arrival": 0, "deadline": 30, "policy": "full100", "caps": {"pairs": 100}}
+      ]
+    }
+  ]
+}

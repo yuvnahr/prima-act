@@ -24,7 +24,7 @@ def main():
             from .run import run
 
             manifest = run(read_json(args.config.read_bytes()), args.out, args.library)
-            result = dict(path=str(args.out), status=manifest["status"], kind=manifest["kind"])
+            result = dict(path=str(args.out), status=manifest["status"], kind=manifest["kind"], schema=manifest["schema"])
         elif args.command == "audit":
             from .audit import audit
 

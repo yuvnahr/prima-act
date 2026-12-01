@@ -21,6 +21,7 @@ class Bytes(c.Structure):
 
 
 VERIFY = c.CFUNCTYPE(c.c_int, Bytes, c.c_size_t, c.c_int)
+APPLICATION = c.CFUNCTYPE(c.c_int, c.c_size_t, c.c_size_t)
 
 
 class Prefix(c.Structure):
@@ -86,9 +87,9 @@ class Native:
             "error": (c.c_char_p,),
             "prefix": (c.c_int, c.POINTER(c.c_double), c.POINTER(c.c_int), c.c_double,
                        c.c_int, SCORE, c.POINTER(Prefix)),
-            "confirm": (c.c_int, Bytes, Bytes, c.POINTER(Proposal), c.c_size_t,
-                        c.POINTER(Bytes), c.c_size_t, c.POINTER(Bytes), c.c_size_t,
-                        Usage, c.c_int, VERIFY, c.POINTER(Confirmation)),
+            "confirm_trace": (c.c_int, Bytes, Bytes, c.POINTER(Proposal), c.c_size_t,
+                              c.POINTER(Bytes), c.c_size_t, c.POINTER(Bytes), c.c_size_t,
+                              Usage, c.c_int, VERIFY, APPLICATION, c.POINTER(Confirmation)),
             "create": (c.c_void_p,),
             "destroy": (None, c.c_void_p),
             "offer": (c.c_int64, c.c_void_p, c.c_int, c.c_int, c.POINTER(c.c_int64)),
@@ -133,17 +134,27 @@ class Native:
             *(Proposal(Bytes.view(name), Bytes.view(data), target) for name, data, target in proposals))
         checks = (Bytes * len(diagnostics))(*(Bytes.view(test) for test in diagnostics))
         gates = (Bytes * len(finals))(*(Bytes.view(test) for test in finals))
+        observations = 0
+        applied_proposals = []
 
         def observe(candidate, index, final):
-            return verifier(c.string_at(candidate.data, candidate.size), index, bool(final))
+            nonlocal observations
+            status = verifier(c.string_at(candidate.data, candidate.size), index, bool(final))
+            observations += 1
+            return status
+
+        def applied(parent, candidate):
+            applied_proposals.append(dict(parent=parent, candidate=candidate, observation_index=observations))
+            return 0
 
         result = Confirmation()
-        self.check(self.lib.prima_confirm(
+        self.check(self.lib.prima_confirm_trace(
             Bytes.view(initial), Bytes.view(setup), actions, len(actions), checks, len(checks),
             gates, len(gates), Usage(**caps), recheck, callbacks.wrap(VERIFY, observe),
-            c.byref(result)), callbacks)
+            callbacks.wrap(APPLICATION, applied), c.byref(result)), callbacks)
         return dict(approved=bool(result.approved), exhausted=bool(result.exhausted),
-                    selected=result.selected, reason=result.reason.decode(), used=result.used.as_dict())
+                    selected=result.selected, reason=result.reason.decode(), used=result.used.as_dict(),
+                    applied_proposals=applied_proposals)
 
     def schedule(self, demands, handler):
         callbacks = Callbacks()
