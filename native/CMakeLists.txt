@@ -22,4 +22,12 @@ if(BUILD_TESTING)
     add_executable(prima_native_tests tests.cpp)
     target_link_libraries(prima_native_tests PRIVATE prima_act_native)
     add_test(NAME prima_native_tests COMMAND prima_native_tests)
+    add_executable(prima_prefix_parity prefix_parity.cpp)
+    target_include_directories(prima_prefix_parity PRIVATE vendor/prefix)
+    if(MINGW)
+        target_link_options(prima_prefix_parity PRIVATE -static)
+    endif()
+    add_test(NAME prima_prefix_parity COMMAND ${CMAKE_COMMAND} -E env
+             "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/../src" "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/prefix_parity.py" "$<TARGET_FILE:prima_prefix_parity>")
 endif()

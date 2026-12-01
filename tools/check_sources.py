@@ -101,6 +101,10 @@ def verify_upstream(item, repo, revision, reachable):
         allowed = variants + [crlf(variant) for variant in variants]
     if checkout not in allowed:
         raise ValueError(f"checkout differs from pinned Git bytes: {repo / path}")
+    if key := item.get("upstream_json_key"):
+        projection = json.dumps(json.loads(raw)[key], separators=(",", ":")) + "\n"
+        if sha256(projection.encode("utf-8")) != item["local_sha256"]:
+            raise ValueError(f"shipped projection differs from pinned JSON key {key!r}: {path}")
     return basis
 
 

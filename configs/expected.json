@@ -1,19 +1,65 @@
-{
-  "schema": 1,
-  "frontiers": {
-    "0": {
-      "answer": "P1",
-      "required": [
-        {"source_id": "1", "version": "1", "start": 0, "end": 24},
-        {"source_id": "3", "version": "1", "start": 0, "end": 23}
-      ]
-    },
-    "1": {
-      "answer": "P3",
-      "required": [
-        {"source_id": "1", "version": "1", "start": 0, "end": 24},
-        {"source_id": "3", "version": "2", "start": 0, "end": 23}
-      ]
-    }
+{"schema": 2, "labels": [
+  {
+    "scenario": "stable", "request": "stable", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "stable", "request": "comparator", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "retry", "request": "retry", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "retry", "request": "retry", "frontier": 1, "answer": "P3",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "2", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "tie", "request": "tie", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "incomplete", "request": "incomplete", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "budget", "request": "budget", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "omission", "request": "omission", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "packing", "request": "packing", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
   }
-}
+]}

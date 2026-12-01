@@ -7,7 +7,8 @@ from ._vendor.runtime import greedy
 from ._vendor.selector import Source, atomize, closure, graph_for, prompt
 from .evidence import DIAGNOSTICS, FINALS, PROFILE, SERVICE, confirmation_setup, count, tokenizer
 from .native import Usage
-from .request import IDS, load_plan, probe_tail
+from .prefix_replay import DEPTHS, prefix_exit
+from .request import DENSE, IDS, load_plan, probe_tail
 from .wire import answer, digest, encode, read_json, require
 
 
@@ -231,18 +232,25 @@ def check_costs(demand, remaining, attempt, snapshot, overrides, schema):
             and retrieval["pool_complete"] == (total == 100), "incorrect paid ranking")
     target = retrieval["target"]
     full100 = demand["policy"] == "full100"
-    require(target == 68 if probe else target in (32, 64, 100), "invalid retrieval target")
+    require(target == 68 if probe else target in DEPTHS, "invalid retrieval target")
     if not probe:
-        require(retrieval["threshold"] == (-1 if full100 else 0.30), "wrong declared policy")
+        threshold = -1 if full100 else 0.30
+        require(retrieval["threshold"] == threshold, "wrong declared policy")
+        expected_target, expected_paid, incomplete = prefix_exit(
+            DENSE, [logit for _, logit in paid], threshold, remaining["pairs"])
+        require((target, total) == (expected_target, expected_paid) and retrieval["incomplete"] is incomplete,
+                f"wrong PrefixRisk stage decision at depth {expected_paid}: "
+                f"expected target {expected_target}, {expected_paid} paid pairs, incomplete={incomplete}")
+    else:
+        expected_paid = max(depth for depth in (0, 32, 64, 68) if depth <= remaining["pairs"])
+        require(total == expected_paid and retrieval["incomplete"] is (expected_paid < 68),
+                "incorrect Probe68 budget exit")
     used = dict.fromkeys(Usage.keys, 0) | {"pairs": total}
     if retrieval["incomplete"]:
-        require(total < target and total in {32: (0,), 64: (32,), 68: (0, 32, 64), 100: (64, 96)}[target]
-                and remaining["pairs"] - total < min(32, target - total)
-                and attempt["decision"] == ("probe_incomplete" if probe else "prefix_incomplete")
+        require(attempt["decision"] == ("probe_incomplete" if probe else "prefix_incomplete")
                 and not {"confirmation", "packing", "candidates", "evidence", "artifact_sha256"} & attempt.keys(),
                 "incorrect budget-incomplete exit")
         return used, None
-    require(total == target and (not full100 or target == 100), "incorrect completed stage")
     wires = candidate_wires(demand, snapshot, attempt, ranking, schema)
     if not wires:
         require(attempt["decision"] == "base_prompt_overflow" and "confirmation" not in attempt
@@ -362,7 +370,11 @@ def replay(name, initial, demands, events, logits, data, schema):
 
 
 def audit(path):
-    schema, config, contents = read_bundle(path)
+    return audit_bundle(*read_bundle(path))
+
+
+def audit_bundle(schema, config, contents):
+    contents = contents.copy()
     initial, plan = load_plan(config)
     totals = dict(scenarios=len(plan), demands=0, published=0, missed=0, schema=schema,
                   verification="fixture_replay" if schema == 2 else "legacy_fixture_replay")

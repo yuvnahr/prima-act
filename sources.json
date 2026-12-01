@@ -152,6 +152,16 @@
     },
     {
       "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/improvement/fresh/reference_models.json",
+      "destination": "src/prima_act/assets/prefix_boost.json",
+      "kind": "derived",
+      "upstream_json_key": "BOOST",
+      "upstream_sha256": "fd9c731535a571c985b407f9461f74b0f5904eb711a235d6f77054e6470f1941",
+      "local_sha256": "e4d0cd0e48eb9ade94d34a5cd4bdd074163040884020330b6895e6919a148a0c",
+      "git_blob": "1b9ea2b99fe48dd45725c636ce0980bbe592f877"
+    },
+    {
+      "repository": "prefix-risk",
       "upstream_path": "PrefixRisk/study_runtime.cpp",
       "destination": null,
       "kind": "reference",

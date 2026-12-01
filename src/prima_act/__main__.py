@@ -1,4 +1,4 @@
-"""Run, audit or diagnose the deterministic integration fixture."""
+"""Run, audit and evaluate the deterministic integration fixture."""
 import argparse
 import json
 from pathlib import Path
@@ -15,9 +15,11 @@ def main():
     execute.add_argument("--library", type=Path)
     verify = commands.add_parser("audit", help="verify the sealed run and all publications")
     verify.add_argument("--run", type=Path, required=True)
-    evaluate = commands.add_parser("diagnose", help="score a sealed run with offline labels")
-    evaluate.add_argument("--run", type=Path, required=True)
-    evaluate.add_argument("--annotations", type=Path, required=True)
+    for name, help_text in (("diagnose", "report attempt evidence with offline labels"),
+                            ("summary", "score every offered demand with offline labels")):
+        evaluate = commands.add_parser(name, help=help_text)
+        evaluate.add_argument("--run", type=Path, required=True)
+        evaluate.add_argument("--annotations", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "run":
@@ -30,9 +32,10 @@ def main():
 
             result = audit(args.run)
         else:
-            from .diagnose import diagnose
+            from .diagnose import diagnose, summary
 
-            result = diagnose(args.run, read_json(args.annotations.read_bytes()))
+            evaluate = diagnose if args.command == "diagnose" else summary
+            result = evaluate(args.run, read_json(args.annotations.read_bytes()))
     except (OSError, ValueError, RuntimeError, TypeError, AttributeError, LookupError) as exc:
         parser.exit(1, f"{args.command} failed: {exc}\n")
     print(json.dumps(result, indent=2))

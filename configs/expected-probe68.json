@@ -1,0 +1,37 @@
+{"schema": 2, "labels": [
+  {
+    "scenario": "probe68", "request": "probe-exact", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "probe68", "request": "probe-short", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "probe68", "request": "probe-first-batch-denied", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "probe68", "request": "full100-capped", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  },
+  {
+    "scenario": "probe68", "request": "full100-complete", "frontier": 0, "answer": "P1",
+    "required": [
+      {"source_id": "1", "version": "1", "start": 0, "end": 24},
+      {"source_id": "3", "version": "1", "start": 0, "end": 23}
+    ]
+  }
+]}

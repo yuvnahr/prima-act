@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from prima_act.audit import audit
-from prima_act.diagnose import diagnose
+from prima_act.diagnose import diagnose, summary
 from prima_act.evidence import count, tokenizer
 from prima_act._vendor.selector import prompt
 from prima_act.native import Native
@@ -185,6 +185,9 @@ def test_probe68_policy_scores_lexical_tail_and_preserves_batch_budget(tmp_path)
     assert [t["reason"] for t in item["terminals"]][1:4] == [
         "probe_incomplete", "probe_incomplete", "prefix_incomplete"]
     assert audit(out)["published"] == 1
+    measured = summary(out, read(ROOT / "configs", "expected-probe68.json"))
+    assert (measured["numerator"], measured["denominator"], measured["fraction"]) == (1, 5, 0.2)
+    assert [row["success"] for row in measured["demands"]] == [True, False, False, False, False]
     exact["tail_ids"][0] = exact["batches"][-1]["pairs"][0][0] = 65
     replace_sealed_file(out, "scenario-0.json", encode(item))
     with pytest.raises(ValueError, match="incorrect lexical tail"):
@@ -198,16 +201,155 @@ def test_offline_labels_diagnose_omission_and_packing_without_changing_inference
     assert stable["feasible_support"] and not stable["actual_incumbent"]["complete"]
     assert stable["actual_approved"]["complete"] and stable["actual_approved"]["answer_matches"]
     assert stable["greedy"]["mask"] == stable["actual_incumbent"]["mask"]
-    assert report["omission", 1]["candidate_omission"] and not report["omission", 1]["packing_infeasible"]
-    assert not report["packing", 1]["candidate_omission"] and report["packing", 1]["packing_infeasible"]
+    assert stable["selector_missed_feasible_support"]
+    omission = report["omission", 1]
+    assert (omission["required_spans"], omission["required_atoms"], omission["required_coordinates"]) == (2, 2, 47)
+    assert (omission["pool_required_spans"], omission["pool_required_coordinates"]) == (1, 24)
+    assert omission["candidate_omission"] == [labels["labels"][0]["required"][1]]
+    assert not any(omission[key] for key in (
+        "feasible_support", "unrestricted_complete", "closed_complete", "packing_infeasible",
+        "optimal_complete_min", "optimal_complete_max", "complete_witness", "optimal_complete_witness"))
+    assert not any(omission[key]["complete"] for key in ("greedy", "optimal_representative", "actual_incumbent"))
+    assert omission["failures"] == ["candidate_omission"]
+    packing = report["packing", 1]
+    assert packing["pool_required_spans"] == 2 and packing["pool_required_coordinates"] == 47
+    assert not packing["candidate_omission"] and packing["packing_infeasible"]
+    assert packing["failures"] == ["packing_infeasible"]
+
+    measured = summary(smoke, labels)
+    assert (measured["numerator"], measured["denominator"], measured["fraction"]) == (3, 8, 0.375)
+    rows = {row["request"]: row for row in measured["demands"]}
+    assert {name for name, row in rows.items() if row["success"]} == {"stable", "comparator", "retry"}
+    assert (rows["retry"]["attempts"], rows["retry"]["attempt"], rows["retry"]["frontier"]) == (2, 2, 1)
+    assert rows["tie"]["failures"] == ["deadline"] and not rows["tie"]["before_deadline"]
     changed = deepcopy(labels)
-    changed["frontiers"]["0"]["answer"] = "P2"
-    changed["frontiers"]["0"]["required"].pop()
+    changed["labels"][0]["answer"] = "P2"
     changed_report = diagnose(smoke, changed)
     assert changed_report[0]["actual_incumbent"]["answer_matches"]
+    wrong = summary(smoke, changed)
+    assert wrong["numerator"] == 2 and wrong["denominator"] == 8 and wrong["published"] == measured["published"] == 3
+    wrong_stable = wrong["demands"][0]
+    assert wrong_stable["failures"] == ["wrong_answer"]
+    assert wrong_stable["publication"] == rows["stable"]["publication"]
+    assert wrong_stable["publication"]["answer"] == "P1"
     other = tmp_path / "repeat"
     run(config, other)
     assert {f.name: f.read_bytes() for f in smoke.iterdir()} == {f.name: f.read_bytes() for f in other.iterdir()}
+
+
+def test_versioned_gold_follows_history_and_question_across_reordering(config, tmp_path):
+    contact = "🧭 Service T uses tier A."
+    config["records"][1].update(text=contact, sha256=digest(contact.encode()))
+    config["caps"]["prompt_tokens"] = 500
+    config["scenarios"] = []
+    labels = []
+    gold = read(ROOT / "configs", "expected-legacy.json")
+    for value in ("P3", "P4"):
+        name = f"history-{value}"
+        rule = f"Café Tier A permits {value}."
+        demands = [dict(id=f"{name}-{service}", arrival=0, deadline=20,
+                        question=f"Which profile is permitted for service {service}?") for service in ("S", "T")]
+        config["scenarios"].append(dict(name=name, demands=demands, events=[
+            dict(record=dict(id=3, revision=2, text=rule, sha256=digest(rule.encode())))]))
+        for identity, demand in enumerate(demands, 1):
+            spans = deepcopy(gold["frontiers"]["1"]["required"])
+            spans[0]["source_id"] = str(identity)
+            labels.append(dict(scenario=name, request=demand["id"], frontier=1, answer=value, required=spans))
+    expected = {(row["scenario"], row["request"], row["frontier"]): row["answer"] for row in labels}
+    for index in range(2):
+        out = tmp_path / f"order-{index}"
+        run(config, out)
+        measured = summary(out, dict(schema=2, labels=labels))
+        assert measured["numerator"] == measured["denominator"] == 4
+        assert {(row["scenario"], row["request"], row["frontier"]): row["publication"]["answer"]
+                for row in measured["demands"]} == expected
+        with pytest.raises(ValueError, match=r"ambiguous legacy gold.*frontier 1.*different question or captured history"):
+            summary(out, gold)
+        config["scenarios"].reverse()
+        for scenario_data in config["scenarios"]:
+            scenario_data["demands"].reverse()
+        labels.reverse()
+    for scenario_data in config["scenarios"]:
+        scenario_data["demands"] = scenario_data["demands"][:1]
+    out = tmp_path / "same-question-different-history"
+    run(config, out)
+    with pytest.raises(ValueError, match=r"ambiguous legacy gold.*history-P4.*history-P3"):
+        summary(out, gold)
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("revision", "unknown captured source revision 3@999"),
+    ("bounds", "gold span out of bounds for 1@1"),
+    ("partial", "gold span must match one whole fixture atom"),
+    ("overlap", "gold span must match one whole fixture atom"),
+    ("repeated_span", "duplicate gold span"),
+    ("missing", "missing annotation label for scenario 'stable', request 'stable', frontier 0, attempt 1"),
+    ("duplicate", "duplicate annotation label"),
+    ("mismatch", "labels do not match any captured scenario/request/frontier"),
+])
+def test_annotations_reject_invalid_spans_or_identities(smoke, config, change, message):
+    labels = read(ROOT / "configs", "expected.json")
+    first = labels["labels"][0]
+    service = config["records"][0]["text"]
+    assert (len(service), len(service.encode("utf-16-le")) // 2) == (24, 25)
+    if change == "revision":
+        # Source 3 is absent from this pool. Its gold still requires validation.
+        next(row for row in labels["labels"] if row["request"] == "omission")["required"][1]["version"] = "999"
+    elif change == "bounds":
+        first["required"][0]["end"] = len(service.encode("utf-16-le")) // 2
+    elif change == "partial":
+        first["required"][0]["start"] = 1
+    elif change == "overlap":
+        first["required"].append(first["required"][0] | {"start": 1})
+    elif change == "repeated_span":
+        first["required"].append(first["required"][0])
+    elif change == "missing":
+        labels["labels"].pop(0)
+    elif change == "duplicate":
+        labels["labels"].append(first)
+    else:
+        labels["labels"].append(first | {"frontier": 1})
+    with pytest.raises(ValueError, match=message):
+        summary(smoke, labels)
+
+
+def test_all_gold_missing_and_graph_restriction(config, tmp_path):
+    omission, packing = config["scenarios"][-2:]
+    omission["logits"]["1"] = -10.0
+    config["scenarios"] = [omission, packing]
+    labels = read(ROOT / "configs", "expected.json")
+    labels["labels"] = labels["labels"][-2:]
+    labels["labels"][-1]["required"].pop(0)
+    out = tmp_path / "run"
+    run(config, out)
+    omitted, restricted = diagnose(out, labels)
+    assert (omitted["required_spans"], omitted["required_coordinates"]) == (2, 47)
+    assert (omitted["pool_required_spans"], omitted["pool_required_coordinates"]) == (0, 0)
+    assert len(omitted["candidate_omission"]) == 2 and omitted["failures"] == ["candidate_omission"]
+    assert omitted["complete_witness"] is None and not omitted["greedy"]["complete"]
+    assert restricted["unrestricted_complete"] and not restricted["closed_complete"]
+    assert not restricted["packing_infeasible"] and restricted["failures"] == ["graph_restriction"]
+
+
+def test_summary_uses_published_citations_even_when_prompt_contains_all_gold(config, tmp_path):
+    entry = config["scenarios"][0]
+    entry["demands"] = entry["demands"][:1]
+    entry["logits"] = {"3": 13.0}
+    config["scenarios"] = [entry]
+    config["caps"]["prompt_tokens"] = 500
+    labels = read(ROOT / "configs", "expected.json")
+    labels["labels"] = labels["labels"][:1]
+    distractor = config["records"][1]["text"]
+    labels["labels"][0]["required"].append(dict(source_id="2", version="1", start=0, end=len(distractor)))
+    out = tmp_path / "run"
+    run(config, out)
+    report, = diagnose(out, labels)
+    assert report["actual_approved"]["complete"] and report["actual_approved"]["support"] == 3
+    assessed = summary(out, labels)
+    row, = assessed["demands"]
+    assert (assessed["numerator"], assessed["denominator"], assessed["published"]) == (0, 1, 1)
+    assert row["answer_matches"] and row["failures"] == ["insufficient_citations"]
+    assert (row["cited_required_coordinates"], row["required_coordinates"]) == (47, 47 + len(distractor))
 
 
 def test_edit_before_demand_and_zero_window(tmp_path, config):
@@ -226,6 +368,13 @@ def test_edit_before_demand_and_zero_window(tmp_path, config):
     assert item["terminals"][1]["reason"] == "deadline"
     assert read(out, "answer-0-0.json")["answer"] == "P3"
     assert audit(out)["published"] == 1
+    labels = read(ROOT / "configs", "expected.json")
+    labels["labels"] = [row for row in labels["labels"] if row["request"] == "retry" and row["frontier"] == 1]
+    measured = summary(out, labels)
+    assert (measured["numerator"], measured["denominator"]) == (1, 2)
+    missed = measured["demands"][1]
+    assert missed["attempts"] == 0 and missed["attempt"] is missed["publication"] is None
+    assert missed["failures"] == ["expired_before_attempt"]
 
 
 def replace_sealed_file(path, name, payload):
@@ -251,6 +400,10 @@ def test_schema_one_is_explicitly_legacy(smoke, tmp_path):
     (tmp_path / "manifest.json").write_bytes(encode(manifest))
     assert audit(tmp_path) == dict(scenarios=7, demands=8, published=3, missed=5, schema=1,
                                    verification="legacy_fixture_replay")
+    legacy = read(ROOT / "configs", "expected-legacy.json")
+    measured = summary(tmp_path, legacy)
+    assert (measured["run_schema"], measured["annotation_schema"], measured["numerator"]) == (1, 1, 3)
+    assert all(row["packing"] is None for row in diagnose(tmp_path, legacy))
 
 
 def test_audit_rejects_wrong_event_identity_and_unreported_proposals(smoke, tmp_path):
@@ -296,7 +449,7 @@ def test_packing_reports_base_floor_and_preserves_charges(tmp_path, config, offs
     else:
         assert terminal["served"]
     assert audit(out)["published"] == int(cap == 300)
-    report, = diagnose(out, read(ROOT / "configs", "expected.json"))
+    report, = diagnose(out, read(ROOT / "configs", "expected-legacy.json"))
     assert report["packing"] == attempt["packing"]
     assert (report["actual_incumbent"] is None) is (cap < floor)
     assert report["candidate_omission"] == []
