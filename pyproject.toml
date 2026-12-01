@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prima-act"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = ["tokenizers==0.22.2"]
+
+[project.optional-dependencies]
+test = ["pytest>=9,<10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+prima_act = ["assets/*.json"]

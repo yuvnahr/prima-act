@@ -1,0 +1,7 @@
+native/vendor/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
+# Keep the original blank end-of-file line of the pinned controller.
+native/vendor/fresh/controller.hpp whitespace=-blank-at-eof,blank-at-eol,space-before-tab,cr-at-eol
+src/prima_act/_vendor/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
+src/prima_act/assets/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
+# Review the frozen model asset by digest.
+src/prima_act/assets/tokenizer.json -diff

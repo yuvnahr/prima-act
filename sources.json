@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "repositories": {
+    "release-fresh": {
+      "directory": "PRIMA_pre-print_algos_1",
+      "url": "https://github.com/yuvnahr/PRIMA_algos1.git",
+      "revision": "aa716032ad765ef0c912d77c25f2304ee1b1027e"
+    },
+    "prefix-risk": {
+      "directory": "PRIMA_pre-print_algos_2",
+      "url": "https://github.com/yuvnahr/PRIMA_algos2.git",
+      "revision": "f12f526da1b66a9a024f4fdc0b9dd05be12ae47f"
+    },
+    "evidence": {
+      "directory": "PRIMA_pre-print_algos_3",
+      "url": "https://github.com/yuvnahr/PRIMA_algos3.git",
+      "revision": "422bc487ae76e1edecc2f046c0e7b9a5ac24770e"
+    },
+    "temporal-confirm": {
+      "directory": "PRIMA_pre-print_algos_4",
+      "url": "https://github.com/yuvnahr/PRIMA_algos4.git",
+      "revision": "ce80ef73a657c66ed4d9030b97b26656c6ab57a6"
+    }
+  },
+  "files": [
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/controller.hpp",
+      "destination": "native/vendor/fresh/controller.hpp",
+      "kind": "copied",
+      "upstream_sha256": "a23c93036d36840fdae44929adbaa2dfdeb01d6e8edfa86837c55a347462408e",
+      "local_sha256": "a23c93036d36840fdae44929adbaa2dfdeb01d6e8edfa86837c55a347462408e"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/live_controller.hpp",
+      "destination": "native/vendor/fresh/live_controller.hpp",
+      "kind": "adapted",
+      "upstream_sha256": "9477e8576d58b08d9562b40074433197e6c31fdc72d92a1c607b3598c9a232b9",
+      "local_sha256": "0de2f132e42ced214c4b7cf19b895ed1394331cfcf19f940fe420a324722d57a"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/live_bench.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "99ed199b920cb28bc60d82153b32e91f02068013b719e112017e4912502744cc"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/graph_encoding.hpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "e6db118d91b506eba920d7dd26e31294993ce9a9246d1810efb30eb0af57d107"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/release_engine.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "ade3922c34698601e5d5c1180cf22e3c798f223712b5d36df87c36b3584e362a"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/live_tests.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "3b67767ce300b6c56a8127dc206323bad3db0af0a2968c007ccb3d687bb7baa6"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/chunk_encoding.hpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "6e3fc934b871a19ae849a2c8b8637b3958f3f1544b2c653c1c74f2f8b3911165"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/evidence/engine/algorithm.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "09b291e2613ea67d0f717d60b2b238975c98f2197d5723470044f9b4ef62c8d9"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/evidence/engine/feature_cutoff.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "8ef1745b76d00f12fd135dbdd058e70c4f4c99627186c4726bff4d7552ccc1ad"
+    },
+    {
+      "repository": "release-fresh",
+      "upstream_path": "release_fresh/evidence/engine/unicode_data.inc",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "a9ab10feb12ce26afb457e36d83aa9286f03461431bbfd9b55a1353516a93fec"
+    },
+    {
+      "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/algorithm.cpp",
+      "destination": "native/vendor/prefix/algorithm.cpp",
+      "kind": "copied",
+      "upstream_sha256": "3f70cb7322983c1fad3ed1056ab5eb1691bf6a8760326d36f4f86c949318aad1",
+      "local_sha256": "3f70cb7322983c1fad3ed1056ab5eb1691bf6a8760326d36f4f86c949318aad1"
+    },
+    {
+      "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/frozen_models.hpp",
+      "destination": "native/vendor/prefix/frozen_models.hpp",
+      "kind": "copied",
+      "upstream_sha256": "bbb3040d63ec7a6e2b0295daf1034b5fd3d7feb2dafc1f941aefef6269606dc7",
+      "local_sha256": "bbb3040d63ec7a6e2b0295daf1034b5fd3d7feb2dafc1f941aefef6269606dc7"
+    },
+    {
+      "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/study_runtime.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "84077817b5b81e3b42045522413140ee7cd06ee7f8729f5e357c2ed3d621ed56"
+    },
+    {
+      "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/tests.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "88fab0862e452789cee4e37ac3547a92eaf013caa914a44984e6a953ad13e041"
+    },
+    {
+      "repository": "prefix-risk",
+      "upstream_path": "PrefixRisk/verify_reference.py",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "420e5acfab2cf5cc3715794026d962adb76c8af0a6741ffc3c95960ab78f7a95"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/diagnostics.py",
+      "destination": "src/prima_act/_vendor/diagnostics.py",
+      "kind": "adapted",
+      "upstream_sha256": "068f2ed2a3116c74cda7ac3567e5863d3f8c1b3afc1c882a5b3bffcd0260480a",
+      "local_sha256": "5397cb5f88900ee582caa9515c4764517fc01738a8545b1cc3631c318a8ec139"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/runtime.py",
+      "destination": "src/prima_act/_vendor/runtime.py",
+      "kind": "adapted",
+      "upstream_sha256": "62aff7ef262bbae74e29fc7709bdd7df9080c79f04c62d091b959ea4987578a9",
+      "local_sha256": "caea242a6e1d3b3e856bb8b3409de36a42198a90632282be1bff08f1d5054404"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/historical/prototype/selector.py",
+      "destination": "src/prima_act/_vendor/selector.py",
+      "kind": "copied",
+      "upstream_sha256": "ce441cbda5b0609182aa78e2574e96fd8d41b2277d683cc2b43087f69125cd6b",
+      "local_sha256": "ce441cbda5b0609182aa78e2574e96fd8d41b2277d683cc2b43087f69125cd6b"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/certificates.py",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "c37a78aec5c3627cdc34de43c705c082870a54e9764d3e7f577bb3c492f0d2a8"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/tests/test_certificates.py",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "ad323ba35a6cd72b357f03c9227cf7098d59004cee1a43d27f7097862fa0d709"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/manifests/tokenizer_template.json",
+      "destination": "src/prima_act/assets/tokenizer_template.json",
+      "kind": "copied",
+      "upstream_sha256": "385d98aabc90ebbcc6a7eab2880097df97fc23cf11dcf8a61097488f99d3bfdc",
+      "local_sha256": "385d98aabc90ebbcc6a7eab2880097df97fc23cf11dcf8a61097488f99d3bfdc"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/historical/models/google--flan-t5-small/tokenizer.json",
+      "destination": "src/prima_act/assets/tokenizer.json",
+      "kind": "copied",
+      "upstream_sha256": "fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a",
+      "local_sha256": "fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/historical/LICENSES.md",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "2e0be9d420f21058b9a9a18077c40a16805fe93f05ce277da06b7418da585a49"
+    },
+    {
+      "repository": "evidence",
+      "upstream_path": "01_exact_diagnostics/historical/models/google--flan-t5-small/download_manifest.json",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "213484b2e911217668ee1d810199775ca8adaab103ed7dc9693131cf01a60214"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/controller.hpp",
+      "destination": "native/vendor/temporal/controller.hpp",
+      "kind": "copied",
+      "upstream_sha256": "f2884345b047450aa4560d5b3e06ed8bda2e3e97123fe761ee87df4a6a1d1725",
+      "local_sha256": "f2884345b047450aa4560d5b3e06ed8bda2e3e97123fe761ee87df4a6a1d1725"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/controller.cpp",
+      "destination": "native/vendor/temporal/controller.cpp",
+      "kind": "copied",
+      "upstream_sha256": "ae4bb6e2d9d118ff60b135f452dbbe4e15831b641339b06b7d46fdec8214fad0",
+      "local_sha256": "ae4bb6e2d9d118ff60b135f452dbbe4e15831b641339b06b7d46fdec8214fad0"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/bridge.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "a0bd8770020aeb4e9acb3e531f9a96e757a9fd5e698928519e3011b2599e3c08"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/build.py",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "cbcaf5a41f5c0c03ef7349d8a821b2f303555f832a3c64b890dfeb65a9f6bccf"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/tests/gate.cpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "a876969ce171268700d75f2fd1343f70dd636ae45c874754f8da1bcb300f17b7"
+    },
+    {
+      "repository": "temporal-confirm",
+      "upstream_path": "TemporalConfirm/v2/tests/reference.hpp",
+      "destination": null,
+      "kind": "reference",
+      "upstream_sha256": "4591c82927e4f29fb6cd9c12ef0b834d5bf81658d998ec6a31e61feb45374f11"
+    }
+  ]
+}

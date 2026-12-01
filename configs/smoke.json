@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "fixture": "versioned-join-v1",
+  "records": [
+    {"id": 1, "revision": 1, "text": "🧭 Service S uses tier A.", "sha256": "b8d76fc7662669098693ee9e40894db1b969c9482db963ed893d89f3718cb4c6"},
+    {"id": 2, "revision": 1, "text": "Café Tier A suggests P2.", "sha256": "8b72946bf3c229aca278369df6c95886aad1e385ea84e9f39535d400db7bf59d"},
+    {"id": 3, "revision": 1, "text": "Café Tier A permits P1.", "sha256": "45135defda378e5c001044d577e5daea9a5813f7f222d33fc3d01f1fdccb2324"}
+  ],
+  "caps": {
+    "pairs": 200, "prompt_tokens": 275, "work": 100, "applications": 12,
+    "verifications": 30, "primitives": 50, "bytes": 30000
+  },
+  "scenarios": [
+    {
+      "name": "stable",
+      "demands": [
+        {"id": "stable", "question": "Which profile is permitted for service S?", "arrival": 0, "deadline": 10},
+        {"id": "comparator", "question": "Which profile is permitted for service S?", "arrival": 4, "deadline": 15,
+         "policy": "full100", "recheck": true}
+      ]
+    },
+    {
+      "name": "retry",
+      "demands": [{"id": "retry", "question": "Which profile is permitted for service S?", "arrival": 0, "deadline": 20}],
+      "events": [{"encoding": {"request": "retry", "attempt": 1},
+                  "record": {"id": 3, "revision": 2, "text": "Café Tier A permits P3.", "sha256": "deb7b019479274822a6139e733e38c490dbe2bfd89439fc6b9fab6b42a24fb7a"}}]
+    },
+    {
+      "name": "tie",
+      "demands": [{"id": "tie", "question": "Which profile is permitted for service S?", "arrival": 0, "deadline": 4}],
+      "events": [{"encoding": {"request": "tie", "attempt": 1},
+                  "record": {"id": 3, "revision": 2, "text": "Café Tier A permits P3.", "sha256": "deb7b019479274822a6139e733e38c490dbe2bfd89439fc6b9fab6b42a24fb7a"}}]
+    },
+    {
+      "name": "incomplete",
+      "demands": [{"id": "incomplete", "question": "Which profile is permitted for service S?", "arrival": 0,
+                   "deadline": 20, "policy": "full100", "caps": {"pairs": 68}}]
+    },
+    {
+      "name": "budget",
+      "demands": [{"id": "budget", "question": "Which profile is permitted for service S?", "arrival": 0,
+                   "deadline": 20, "caps": {"work": 3}}]
+    },
+    {
+      "name": "omission",
+      "logits": {"3": -10.0},
+      "demands": [{"id": "omission", "question": "Which profile is permitted for service S?", "arrival": 0, "deadline": 20}]
+    },
+    {
+      "name": "packing",
+      "demands": [{"id": "packing", "question": "Which profile is permitted for service S?", "arrival": 0,
+                   "deadline": 20, "caps": {"prompt_tokens": 200}}]
+    }
+  ]
+}
