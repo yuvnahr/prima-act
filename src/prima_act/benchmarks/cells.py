@@ -1,0 +1,301 @@
+"""Frozen WikiFactDiff grids, resumable cells and separate audit and score stages."""
+import os
+from pathlib import Path
+from random import Random
+from uuid import uuid4
+
+from .._vendor.runtime import Source, atomize, graph_for, pack, utility_scores
+from .._vendor.selector import closure, prompt
+from ..wire import digest, encode, read_json, require
+from .data import citation, file_hash, source, valid_citation, write_json
+from .pilot import SEEDS, select_units, wiki_labels
+from .replay import NS, run_trace
+from .scoring import score_trace
+from .retrieval import Lexical, rerank
+from .serve import ARMS, DIAGNOSTICS, FINALS, INSTRUCTION, parse_candidate
+from .trace_audit import audit_trace
+
+
+def primary_blocks(units, deadline, rate, *, count, block_size=8, seed=17):
+    require(0 < count <= len(units) and block_size > 0 and deadline > 1 and rate > 0, "invalid registered trace dimensions")
+    interval = max(1, round(NS / rate))
+    selected = list(units[:count])
+    cases = [("stable", "irrelevant", "prearrival", "in_flight")[i % 4] for i in range(count)]
+    Random(seed).shuffle(cases)
+    blocks = []
+    for start in range(0, count, block_size):
+        demands, events = [], []
+        for j, unit in enumerate(selected[start:start + block_size]):
+            kind = cases[start + j]
+            arrival = (j + 1) * interval
+            demands.append(dict(id=unit["id"], lineage=unit["id"], group=unit["group"], question=unit["question"],
+                                arrival=arrival, deadline=arrival + deadline, stratum=kind))
+            if kind == "stable":
+                continue
+            if kind == "irrelevant":
+                edit = source(f"control:{unit['id']}", "1", "Housekeeping: a historical catalog entry was reformatted.",
+                              unit["edit"]["effective_at"])
+            else:
+                edit = unit["edit"]
+            time = arrival - max(1, interval // 4) if kind == "prearrival" else arrival + max(0, deadline // 2)
+            events.append(dict(id=f"edit:{unit['id']}", arrival=time, record=edit))
+        blocks.append(dict(id=f"{start // block_size:04d}", demands=demands, events=events))
+    return blocks
+
+
+def seal(path, filename, value):
+    partial = path / f".{filename}.{uuid4().hex}.partial"
+    write_json(partial, value)
+    os.replace(partial, path / filename)
+
+
+def materialize_cell(path, input_spec, records, serving, *, instrument=True):
+    """Run one immutable cell, preserving aborted journals for an explicit rerun."""
+    path = Path(path)
+    inputs_hash = digest(encode(input_spec))
+    if (path / "sealed.json").is_file():
+        sealed = read_json((path / "sealed.json").read_bytes())
+        require(sealed["inputs_sha256"] == inputs_hash, "resume attempted with different frozen cell inputs")
+        for name, sha in sealed["files"].items():
+            require(file_hash(path / name) == sha, f"sealed cell file differs: {name}")
+        return sealed
+    if path.exists():
+        previous = path / "attempts"
+        previous.mkdir(exist_ok=True)
+        partial = previous / uuid4().hex
+        partial.mkdir()
+        for file in sorted(path.iterdir()):
+            if file.name != "attempts":
+                file.rename(partial / file.name)
+    else:
+        path.mkdir(parents=True)
+    write_json(path / "inputs.json", input_spec)
+    journal_path = path / "partial-events.jsonl"
+    terminal_path = path / "partial-terminals"
+    terminal_path.mkdir()
+    with journal_path.open("xb") as output:
+        def journal(row):
+            output.write(encode(row) + b"\n")
+            output.flush()
+
+        def terminal(row):
+            seal(terminal_path, digest(encode(row["id"])) + ".json", row)
+
+        trace = run_trace(records, input_spec["demands"], input_spec["events"], serving.attempt, input_spec["arm"],
+                          input_spec["caps"], journal=journal if instrument else None, on_terminal=terminal)
+    write_json(path / "trace.json", trace)
+    verify_cell(path, records)
+    files = {name: file_hash(path / name) for name in ("inputs.json", "trace.json", "audit.json")}
+    receipt = dict(status="complete/audited", inputs_sha256=inputs_hash, files=files, clock=trace["clock"])
+    seal(path, "sealed.json", receipt)
+    return receipt
+
+
+def verify_cell(path, records, *, persist=True):
+    path = Path(path)
+    spec = read_json((path / "inputs.json").read_bytes())
+    trace = read_json((path / "trace.json").read_bytes())
+    require(spec["corpus_sha256"] == digest(encode(records)), "cell's public corpus differs from freeze")
+    result = audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"])
+    audit_inference(trace, spec, records)
+    result.update(inputs_sha256=file_hash(path / "inputs.json"), trace_sha256=file_hash(path / "trace.json"),
+                  inference_boundary="retained model logits, generation and verifier probabilities")
+    if persist:
+        write_json(path / "audit.json", result)
+    return result
+
+
+def audit_inference(trace, spec, records):
+    offers = {row["id"]: row for row in spec["demands"]}
+    by_event = {row["id"]: row["record"] for row in spec["events"]}
+    applied = [by_event[row["event"]] for row in trace["history"] if row["kind"] == "applied"]
+    initial = {(row["source_id"], row["revision"]): row for row in records}
+    index_cache = {}
+    for terminal in trace["rows"]:
+        pair_remaining = spec["caps"]["pairs"]
+        offer = offers[terminal["id"]]
+        for attempt in terminal["attempts"]:
+            frontier = attempt["frontier"]
+            cache_key = frontier, offer.get("as_of"), offer.get("archive", False)
+            if cache_key not in index_cache:
+                archive = initial | {(row["source_id"], row["revision"]): row for row in applied[:frontier]}
+                as_of = offer.get("as_of")
+                eligible = {key: row for key, row in archive.items() if not as_of or row["effective_at"] <= as_of}
+                latest = {row["source_id"]: row for row in sorted(eligible.values(), key=lambda item: item["effective_at"])}
+                current = eligible if offer.get("archive") else {(k, row["revision"]): row for k, row in latest.items()}
+                index_cache[cache_key] = current, None
+            current, lexical = index_cache[cache_key]
+            pool = [tuple(key) for key in attempt["dense_pool"]]
+            require(len(pool) == min(100, len(current)) == len(set(pool)) and set(pool) <= current.keys(),
+                    "retained neural pool contains an unavailable revision")
+            retrieval = attempt.get("retrieval")
+            if retrieval is not None:
+                policy = spec["arm"]["retrieval"]
+                tail = []
+                if policy == "probe68":
+                    if lexical is None:
+                        lexical = Lexical([current[key] for key in sorted(current)])
+                        index_cache[cache_key] = current, lexical
+                    tail = lexical.tail(offer["question"], pool)
+                by_position = dict(zip(retrieval["positions"], retrieval["logits"], strict=True))
+                expected = rerank(attempt["dense_scores"], pool, policy, pair_remaining, lambda batch: [
+                    by_position[i] for i in batch], tail=tail)
+                require(encode(expected) == encode(retrieval) and retrieval["batches"] == attempt["batches"]
+                        and attempt["charges"].get("pairs", 0) == expected["pairs"], "retained paid retrieval differs from policy")
+                pair_remaining -= expected["pairs"]
+            if packing := attempt.get("packing"):
+                ranking = [tuple(row) for row in attempt["ranking"]]
+                sources = [Source(f"S{i}", key[0], key[1], current[key]["text"]) for i, key in enumerate(ranking)]
+                atoms = atomize(sources)[:10]
+                graph = graph_for(sources, atoms)
+                require(packing["graph"] == {str(key): sorted(values) for key, values in graph.items()}
+                        and packing["utility"] == utility_scores(offer["question"], sources, atoms)
+                        and packing["tokens"] <= spec["caps"]["prompt_tokens"], "packing graph, utility or cap differs")
+                selected = packing["selected"]
+                require(packing["method"] == spec["arm"].get("packing", "closure")
+                        and (packing["method"] == "sentence" or set(selected) == closure(selected, graph)),
+                        "selected evidence violates the pack, graph or arm policy")
+                packed = pack(sources, atoms, selected, coalesce=packing["method"] == "coalesced")
+                selected = {row["label"]: citation(current[row["source_id"], row["version"]], row["start"], row["end"])
+                            for row in packed}
+                require(list(selected.values()) == attempt.get("packed_records", []), "captured packed spans differ")
+            generated = attempt.get("reader", [])
+            charges = attempt["charges"]
+            require(charges.get("reader_calls", 0) == len(generated)
+                    and charges.get("output_tokens", 0) == sum(reply["output_tokens"] for reply in generated),
+                    "reader token or call charges differ")
+            if generated:
+                require(attempt["prompt_sha256"] == digest(attempt["prompt"].encode())
+                        and attempt["prompt"] == prompt(offer["question"], packed) + INSTRUCTION
+                        and generated[0]["prompt"] == attempt["prompt"]
+                        and all(row["input_tokens"] <= spec["caps"]["prompt_tokens"] for row in generated),
+                        "reader prompt digest or cap differs")
+                expected = [parse_candidate(reply["text"], selected, terminal["id"], frontier) for reply in generated]
+                require(attempt["candidates"] == expected, "candidates differ from retained generation")
+            if confirmation := attempt.get("confirmation"):
+                used = confirmation["used"]
+                require(all(charges.get(key) == value for key, value in used.items())
+                        and used["work"] == 2 * used["applications"] + used["verifications"] + used["primitives"]
+                        and used["primitives"] == len(confirmation["observations"]), "confirmation charges differ")
+                check_confirmation(attempt, current, spec.get("entailment_threshold", 0.5))
+            if artifact := attempt["approved"]:
+                require(artifact in attempt["candidates"] and artifact["citations"]
+                        and all(valid_citation(span, current) and span in attempt["packed_records"] for span in artifact["citations"]),
+                        "approved citation was absent from the captured pack")
+
+
+def check_confirmation(attempt, current, threshold):
+    report = attempt["confirmation"]
+    candidates = attempt["candidates"]
+    wires = [encode(row).decode() for row in candidates]
+    proposal = len(wires) == 2 and wires[0] != wires[1]
+    setup = encode(dict(initial=wires[0], proposals=wires[1:] if proposal else [],
+                        diagnostics=DIAGNOSTICS, finals=FINALS))
+    paid = report["used"]
+    require(paid["applications"] == len(report["applied_proposals"]) <= 2, "incorrect proposal count")
+    require(paid["bytes"] == 0 or report["setup_bytes"] == len(setup), "invalid confirmation setup")
+    byte_cost = len(setup) if paid["bytes"] else 0
+    observations = report["observations"]
+    i, calls, last_approved = 0, 0, None
+    for operation in report["applied_proposals"]:
+        parent, child = operation["parent"], operation["candidate"]
+        require(proposal and {parent, child} == {0, 1} and 0 <= operation["observation_index"] <= len(observations),
+                "unpaid candidate application")
+        action = dict(name="reader-1", target=0, source=wires[child])
+        byte_cost += len(encode(dict(proposal=action, source=wires[parent]))) + len(encode(wires[child]))
+    while i < len(observations):
+        first = observations[i]
+        tests = FINALS if first["final"] else DIAGNOSTICS
+        suite = observations[i:i + len(tests)]
+        key = first["candidate"]
+        require(type(key) is int and 0 <= key < len(wires) and [row["obligation"] for row in suite] == tests
+                and all(row["candidate"] == key and row["final"] is first["final"] for row in suite),
+                "confirmation verifier suite differs")
+        artifact = candidates[key]
+        expected_citations = artifact["answer"] != "UNKNOWN" and bool(artifact["citations"]) and all(
+            valid_citation(span, current) for span in artifact["citations"])
+        for observation in suite:
+            obligation = observation["obligation"]
+            if obligation == "joint_entailment":
+                probabilities = observation["probabilities"]
+                require(len(probabilities) == len(artifact["claims"]) + 1
+                        and all(0 <= probability <= 1 for probability in probabilities), "invalid retained entailment outputs")
+                expected = all(probability >= threshold for probability in probabilities)
+            else:
+                expected = True if obligation == "identity" else expected_citations
+            require(observation["clean"] is expected and observation["passed"] is expected,
+                    "verifier operation differs from retained evidence")
+        outcomes = [item["passed"] for item in suite]
+        byte_cost += len(encode(dict(source=wires[key], tests=tests))) + len(encode(outcomes))
+        if first["final"] and all(outcomes):
+            last_approved = artifact
+        i += len(suite)
+        calls += 1
+    require(calls == paid["verifications"] and byte_cost == paid["bytes"] and attempt["approved"] == last_approved
+            and report["approved"] is (last_approved is not None), "confirmation result or serialized bytes differ")
+
+
+def score_cell(path, records, label_for):
+    path = Path(path)
+    receipt = read_json((path / "sealed.json").read_bytes())
+    require(all(file_hash(path / name) == sha for name, sha in receipt["files"].items()), "sealed input changed before scoring")
+    verify_cell(path, records, persist=False)
+    spec = read_json((path / "inputs.json").read_bytes())
+    trace = read_json((path / "trace.json").read_bytes())
+    score = score_trace(trace, spec["demands"], spec["events"], records, label_for)
+    existing = path / "score.json"
+    if existing.exists():
+        require(existing.read_bytes() == encode(score), "existing offline score differs from regenerating it")
+    else:
+        write_json(existing, score)
+    return score
+
+
+def run_primary(prepared, registration, out, serving):
+    require(registration["status"] == "frozen" and registration["primary"]["contrast"] == ["C", "B"],
+            "held-out execution needs a frozen primary registration")
+    prepared, out = Path(prepared), Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    files = ("corpus.public.json", "final.public.json", "final.truth.json")
+    for name in files:
+        require(file_hash(prepared / name) == registration["data"][name], f"frozen held-out bytes changed: {name}")
+    require(serving.worker.provenance == registration["model"], "running model differs from registration")
+    corpus = read_json((prepared / files[0]).read_bytes())
+    public = read_json((prepared / files[1]).read_bytes())
+    config = registration["primary"]
+    units = select_units(public, config["count"])
+    blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=config["count"])
+    label = wiki_labels(prepared / files[2])
+    arms = {key: ARMS[key] for key in ("A", "B", "C", "D")}
+    arms["B"] = arms["B"] | {"retrieval": config["fixed"]}
+    if config["fixed"] != "full100":
+        arms["Full100"] = ARMS["Full100"]
+    rows = []
+    corpus_hash = digest(encode(corpus))
+    reg_hash = digest(encode(registration))
+    grid = []
+    for repeat, seed in enumerate(SEEDS):
+        for block in blocks:
+            order = sorted(arms)
+            Random(seed + int(block["id"])).shuffle(order)
+            order = order[repeat:] + order[:repeat]
+            for name in order:
+                key = f"{block['id']}-{seed}-{name}"
+                grid.append(dict(key=key, block=block["id"], seed=seed, arm_name=name, arm=arms[name],
+                                 demands=block["demands"], events=block["events"], caps=registration["caps"],
+                                 corpus_sha256=corpus_hash, registration_sha256=reg_hash))
+    planned = out / "grid.json"
+    if planned.exists():
+        require(planned.read_bytes() == encode(grid), "existing primary grid differs from registration")
+    else:
+        write_json(planned, grid)
+    for spec in grid:
+        print(spec["key"], flush=True)
+        path = out / spec["key"]
+        materialize_cell(path, spec, corpus, serving)
+        score = score_cell(path, corpus, label)
+        rows.append(dict(key=spec["key"], block=spec["block"], seed=spec["seed"], arm=spec["arm_name"],
+                         strict_successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],
+                         seal_sha256=file_hash(path / "sealed.json"), rows=score["rows"]))
+    seal(out, "receipt.json", dict(status="complete/audited", cells=rows))
+    return dict(cells=len(rows), offers=sum(row["offered"] for row in rows))

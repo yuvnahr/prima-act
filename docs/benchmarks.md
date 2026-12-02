@@ -40,3 +40,23 @@ serving loop. The deterministic reader holds the model path constant.
 Both clocks use the same capture, byte ownership and certification path
 as the campaign replay. The B00 fixture also exercises the native
 Release Fresh scheduler.
+
+## Component and primary runs
+
+- `beir` reads the official ZIP and test qrels for SciFact, NFCorpus or FiQA.
+  It stores full logits for offline quality replay and labels sampled
+  paid scorer calls separately as timing. It exports per-query metrics and
+  TREC rankings for each arm.
+- `hotpot` preserves the original Unicode sentence coordinates and emits
+  answer/support predictions with the matching gold subset. Native
+  distractor and blind 100-candidate expansion are separate. Exact search
+  records feasible support alongside the reader and cited spans.
+- `correction` runs frozen controlled proposals against native confirmation
+  and the same strong final. `--natural` joins a separately sourced
+  adjudicated proposal file with case records and reference labels.
+- `primary` runs a frozen paired grid of WikiFactDiff trace blocks. Each
+  cell writes an event journal and atomic terminal records, then audits
+  paid work, chronology and exact published bytes. A subsequent invocation
+  reuses cells with verified seals and preserves an interrupted cell's
+  partial output before replaying it. `audit-cell` can replay the archive
+  without the inference environment.

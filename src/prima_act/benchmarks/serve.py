@@ -168,9 +168,11 @@ class Serving:
         barrier("post_final")
         return complete("approved" if final else confirmation["reason"], final)
 
-    def confirm(self, question, candidates, records, arm, caps):
+    def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=()):
         wires = [encode(candidate) for candidate in candidates]
         observations = []
+        scripted = iter(diagnostic_tape)
+
         def observe(wire, test, final):
             artifact = read_json(wire)
             obligation = (FINALS if final else DIAGNOSTICS)[test]
@@ -182,8 +184,11 @@ class Serving:
                 passed, probabilities = entailment_pass(self.worker, question, artifact, self.entailment_threshold)
             else:
                 passed = wire == encode(artifact)
+            clean = passed
+            if not final:
+                passed = next(scripted, passed)
             observations.append(dict(candidate=wires.index(wire), final=final, obligation=obligation,
-                                     passed=passed, probabilities=probabilities))
+                                     passed=passed, clean=clean, probabilities=probabilities))
             return 0 if passed else 1
 
         require(self.native is not None, "native TemporalConfirm library required for serving")

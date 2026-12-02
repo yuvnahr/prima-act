@@ -4,10 +4,13 @@ from collections import Counter
 import pytest
 
 from prima_act.benchmarks.data import COHORTS, citation, prepare_wiki, source
+from prima_act.benchmarks.cells import materialize_cell, score_cell, verify_cell
+from prima_act.benchmarks.components import hotpot_inputs, hotpot_metrics, judged_metrics
 from prima_act.benchmarks.races import ARMS as RACE_ARMS, race
 from prima_act.benchmarks.retrieval import rerank
 from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
 from prima_act.native import Native
+from prima_act.wire import digest, encode
 
 
 def test_wiki_splits_link_subjects_and_keep_truth_separate(tmp_path):
@@ -54,7 +57,7 @@ def test_post_encoding_deadline_and_retry_charge():
     assert json.loads(row["artifact"])["answer"] == "P2"
 
 
-def test_serving_charges_only_requested_pairs_and_uses_native_confirmation():
+def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_path):
     class Model:
         batches = []
 
@@ -89,3 +92,28 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation():
     assert used["reader_calls"] == 2 and used["output_tokens"] == 24
     assert result["approved"]["citations"] == [citation(records["000", "1"])]
     assert used["work"] == 2 * used["applications"] + used["verifications"] + used["primitives"]
+    corpus = list(records.values())
+    case = dict(demands=[dict(id="d", question="What is the service profile?", arrival=0, deadline=500_000_000)],
+                events=[], arm=ARMS["B"] | {"retrieval": "fixed68"}, caps=LIMITS, corpus_sha256=digest(encode(corpus)))
+    path = tmp_path / "cell"
+    path.mkdir()
+    (path / "partial-events.jsonl").write_bytes(b'{"truncated":')
+    materialize_cell(path, case, corpus, Serving(model, native))
+    assert next((path / "attempts").glob("*/partial-events.jsonl")).read_bytes() == b'{"truncated":'
+    audit = verify_cell(path, corpus, persist=False)
+    assert audit["publications"] == 1
+    def truth(demand, latest, _archive):
+        return dict(aliases=["P1"], support_sets=[[citation(latest["000"])]])
+    assert score_cell(path, corpus, truth)["successes"] == 1
+    assert materialize_cell(path, case, corpus, Serving(model, native))["status"] == "complete/audited"
+
+
+def test_beir_ranking_and_hotpot_unicode_offset_oracles():
+    result = judged_metrics(["noise", "a"], {"a": 2, "b": 1})
+    assert result["recall"] == 0.5 and result["mrr"] == 0.5 and result["ndcg"] < 0.5
+    item = dict(context=[["Title", ["🧭 Café.", " Café."]]], supporting_facts=[["Title", 1]], answer="The Café")
+    records, offsets, support = hotpot_inputs(item)
+    assert support == [offsets["Title"][1]]
+    assert support[0]["start"] == 7 and support[0]["text"] == " Café."
+    matches = hotpot_metrics("café", {("Title", 1)}, item)
+    assert matches["joint_em"] == matches["joint_f1"] == 1
