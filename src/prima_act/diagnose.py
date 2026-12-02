@@ -1,4 +1,6 @@
 """Compare audited attempt evidence and publications with offline gold."""
+from collections import Counter
+
 from ._vendor.diagnostics import diagnose as diagnose_rows, enumerate_subsets, is_complete
 from .annotations import coordinates, evaluation_inputs, span_key
 from .evidence import count
@@ -76,13 +78,16 @@ def summary(path, annotations):
             filename = terminal["file"]
             artifact = read_json(contents[filename])
             required = coordinates(gold["required"])
-            cited = required & coordinates(artifact["citations"])
+            published_coordinates = coordinates(artifact["citations"])
+            cited = required & published_coordinates
             row.update(fresh=artifact["frontier"] == terminal["frontier"] == last["applied"] == last["accepted"],
                        publication=dict(file=filename, sha256=terminal["sha256"], answer=artifact["answer"]),
                        expected_answer=gold["answer"],
                        answer_matches=artifact["answer"] == gold["answer"],
                        citations_cover_required=required == cited,
-                       required_coordinates=len(required), cited_required_coordinates=len(cited))
+                       required_coordinates=len(required), cited_required_coordinates=len(cited),
+                       cited_coordinates=len(published_coordinates),
+                       citation_precision=len(cited) / len(published_coordinates) if published_coordinates else None)
             row["failures"] = [reason for condition, reason in (
                 ("fresh", "stale_publication"), ("before_deadline", "deadline"),
                 ("answer_matches", "wrong_answer"), ("citations_cover_required", "insufficient_citations"),
@@ -93,9 +98,22 @@ def summary(path, annotations):
         rows.append(row)
     numerator = sum(row["success"] for row in rows)
     denominator = len(rows)
+    published = sum(row["served"] for row in rows)
+    unsafe = sum(row["served"] and not row["success"] for row in rows)
+    resources = Counter()
+    for row in rows:
+        resources.update(row["used"])
     return dict(summary_schema=1, run_schema=run_schema, annotation_schema=annotation_schema,
                 clock="simulated_fixture_ticks", costs=dict(pairs="physical fixture scorer pairs",
                     confirmation="simulated verifier work and serialized wire bytes"),
                 unvisited_labels=unvisited,
                 numerator=numerator, denominator=denominator, fraction=numerator / denominator,
-                published=sum(row["served"] for row in rows), demands=rows)
+                published=published, publication_coverage=published / denominator,
+                unsafe_publications=unsafe, unsafe_per_offered=unsafe / denominator,
+                unsafe_per_published=unsafe / published if published else None,
+                failure_counts=dict(Counter(reason for row in rows for reason in row["failures"])),
+                deadline_misses=sum(not row["before_deadline"] for row in rows),
+                resource_totals=dict(resources),
+                resources_per_offered={key: total / denominator for key, total in resources.items()},
+                resources_per_success={key: total / numerator for key, total in resources.items()} if numerator else None,
+                demands=rows)

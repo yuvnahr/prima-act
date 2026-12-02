@@ -350,6 +350,11 @@ def test_summary_uses_published_citations_even_when_prompt_contains_all_gold(con
     assert (assessed["numerator"], assessed["denominator"], assessed["published"]) == (0, 1, 1)
     assert row["answer_matches"] and row["failures"] == ["insufficient_citations"]
     assert (row["cited_required_coordinates"], row["required_coordinates"]) == (47, 47 + len(distractor))
+    assert (row["cited_coordinates"], row["citation_precision"]) == (47, 1.0)
+    assert assessed["publication_coverage"] == assessed["unsafe_per_offered"] == assessed["unsafe_per_published"] == 1
+    assert assessed["unsafe_publications"] == 1 and assessed["failure_counts"] == {"insufficient_citations": 1}
+    assert assessed["resource_totals"] == assessed["resources_per_offered"] == row["used"]
+    assert assessed["resources_per_success"] is None
 
 
 def test_edit_before_demand_and_zero_window(tmp_path, config):

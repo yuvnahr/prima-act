@@ -2,6 +2,14 @@
 
 ## Windows verification
 
+Run B00 and B01 against a committed revision and save the baseline, native test transcript, offline CLI reports and independent scores together.
+
+```powershell
+py -3.14 tools/verify_fixture.py --out runs/fixture-verification
+```
+
+Use `--wheelhouse` to install the locked dependencies offline. The verifier requires MinGW-w64 `g++` and Git on PATH and builds both revisions in fresh export directories. `commands.json` indexes the command logs and exit codes. `receipt.json` is written only after both fixture bundles are byte-identical to the pinned baseline and the independently joined per-demand scores agree.
+
 From the checkout root, use CPython 3.14.x and a C++17 compiler on PATH. Verification used CPython 3.14.8, MinGW-w64 GCC 15.2.0, CMake 4.5.1 and Ninja 1.13.2. Pick fresh output directories for reruns.
 
 ```powershell
@@ -107,6 +115,8 @@ Legacy annotation schema 1 uses `{"schema":1,"frontiers":{"0":{"answer":"P1","re
 `diagnose` still returns an array, with `report_schema: 2`, `annotation_schema` and `run_schema` on each row. Rows identify the scenario, request, frontier and attempt. `required_spans` (also `required_atoms` under the whole-atom contract) and `required_coordinates` describe the full gold. `pool_required_spans` and `pool_required_coordinates` describe what retrieval provided. Every completeness flag, optimal tie and witness uses the full counts. Candidate omission, an insufficient token budget, a graph restriction and the incumbent missing a feasible support set have distinct failure codes. Exact subset enumeration keeps its original prompt-cost and utility contract.
 
 `summary` reports `summary_schema: 1` and one row per offered demand. A success requires an audited publication with a fresh frontier, a certification tick strictly before the original deadline, a matching gold answer and coverage of all required versioned coordinates by the published citations. The evaluator reads the exact sealed answer file. Packed context only contributes to the attempt diagnostics. A wrong publication remains in the bundle and appears with its actual answer and failure reason in the summary. Rows include terminal reasons, attempted frontier, simulated ticks and cost counters.
+
+The summary includes publication coverage, unsafe publication rates over both offered and published demands, failure counts, deadlines missed at certification, citation precision against the registered required coordinates and resource totals. Per-success costs and the unsafe rate per publication are null when their denominators are zero. Fixture ticks have no conversion to wall-clock seconds.
 
 ## Fixture outcomes
 
