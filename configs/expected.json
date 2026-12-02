@@ -1,4 +1,4 @@
-{"schema": 2, "labels": [
+{"schema": 2, "scope": "offered_workload", "labels": [
   {
     "scenario": "stable", "request": "stable", "frontier": 0, "answer": "P1",
     "required": [

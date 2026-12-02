@@ -2,7 +2,11 @@
 from dataclasses import dataclass
 import hashlib
 import json
+from math import isfinite
 
+COST_UNITS = dict(pairs="physical fixture scorer pairs",
+                  confirmation="simulated verifier work and wire bytes",
+                  prompt="pinned tokenizer model tokens")
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
@@ -16,6 +20,15 @@ def digest(data):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def finite_number(value, field):
+    try:
+        if type(value) in (int, float) and isfinite(value):
+            return float(value)
+    except OverflowError:
+        pass
+    raise ValueError(f"{field} must be a finite number")
 
 
 def unique_keys(items):

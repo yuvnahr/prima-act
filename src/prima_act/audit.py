@@ -9,7 +9,7 @@ from .evidence import DIAGNOSTICS, FINALS, PROFILE, SERVICE, confirmation_setup,
 from .native import Usage
 from .prefix_replay import DEPTHS, prefix_exit
 from .request import DENSE, IDS, load_plan, probe_tail
-from .wire import answer, digest, encode, read_json, require
+from .wire import COST_UNITS, answer, digest, encode, read_json, require
 
 
 def read_bundle(path):
@@ -21,7 +21,9 @@ def read_bundle(path):
             and manifest["publication"] == "release_fresh_strict"
             and manifest["clock"] == "simulated_fixture_ticks", "unsealed or unknown run")
     require(manifest["tokenizer"] == tokenizer()[1], "tokenizer pin differs")
+    require(manifest.get("costs") == COST_UNITS, "incorrect declared cost units")
     files = manifest["files"]
+    require(isinstance(files, dict) and "input.json" in files, "bundle is missing its sealed input")
     require({p.name for p in path.iterdir()} == {*files, "manifest.json"}, "incorrect bundle file set")
     contents = {}
     for name, sha256 in files.items():
@@ -196,7 +198,8 @@ def confirmation_costs(demand, remaining, wires, report, schema):
     require(next(observed, None) is None, "unexpected verifier operation")
     if schema == 2:
         require(encode(report["applied_proposals"]) == encode(applications), "paid proposal trace differs from search")
-    require(encode(report["used"]) == encode(used) and report["setup_bytes"] == len(setup),
+    require(encode(report["used"]) == encode(used) and type(report["setup_bytes"]) is int
+            and report["setup_bytes"] == len(setup),
             "confirmation charges differ from serialized operations")
     require(report["approved"] is (selected is not None) and report["exhausted"] is bool(reason)
             and report["reason"] == reason and type(report["selected"]) is int
@@ -212,7 +215,7 @@ def check_costs(demand, remaining, attempt, snapshot, overrides, schema):
     if probe:
         require(schema == 2, "probe68 requires a schema 2 bundle")
         tail = tuple(IDS[position] for position in probe_tail(snapshot, demand["question"]))
-        require(retrieval["tail_ids"] == list(tail), "incorrect lexical tail selection")
+        require(encode(retrieval["tail_ids"]) == encode(list(tail)), "incorrect lexical tail selection")
         scoring_order = IDS[:64] + tail
     else:
         scoring_order = IDS
@@ -220,22 +223,26 @@ def check_costs(demand, remaining, attempt, snapshot, overrides, schema):
     for batch in batches:
         start = len(paid)
         length = min(32, len(scoring_order) - start)
-        require(length > 0 and batch["begin"] == start and len(batch["pairs"]) == length,
+        require(length > 0 and type(batch["begin"]) is int and batch["begin"] == start
+                and len(batch["pairs"]) == length,
                 "invalid physical batch")
         for i, (corpus_id, logit) in enumerate(batch["pairs"], start):
-            require(corpus_id == scoring_order[i] and logit == overrides.get(corpus_id, 1.0 + (corpus_id % 5) / 10),
+            require(type(corpus_id) is int and corpus_id == scoring_order[i] and type(logit) in (int, float)
+                    and logit == overrides.get(corpus_id, 1.0 + (corpus_id % 5) / 10),
                     "incorrect physical pair")
         paid.extend(batch["pairs"])
     ranking = [pair[0] for pair in sorted(paid, key=lambda pair: (-pair[1], pair[0]))[:10]]
     total = len(paid)
-    require(retrieval["paid"] == total <= remaining["pairs"] and ranking == retrieval["ranking"]
-            and retrieval["pool_complete"] == (total == 100), "incorrect paid ranking")
+    require(type(retrieval["paid"]) is int and retrieval["paid"] == total <= remaining["pairs"]
+            and encode(ranking) == encode(retrieval["ranking"]) and retrieval["pool_complete"] is (total == 100),
+            "incorrect paid ranking")
     target = retrieval["target"]
     full100 = demand["policy"] == "full100"
-    require(target == 68 if probe else target in DEPTHS, "invalid retrieval target")
+    require(type(target) is int and target in ((68,) if probe else DEPTHS), "invalid retrieval target")
     if not probe:
         threshold = -1 if full100 else 0.30
-        require(retrieval["threshold"] == threshold, "wrong declared policy")
+        require(type(retrieval["threshold"]) in (int, float) and retrieval["threshold"] == threshold,
+                "wrong declared policy")
         expected_target, expected_paid, incomplete = prefix_exit(
             DENSE, [logit for _, logit in paid], threshold, remaining["pairs"])
         require((target, total) == (expected_target, expected_paid) and retrieval["incomplete"] is incomplete,
@@ -326,8 +333,8 @@ def replay(name, initial, demands, events, logits, data, schema):
         counts[reader] = number
         attempt = attempts[reader][number - 1]
         remaining = {key: demand["caps"][key] - totals[reader][key] for key in totals[reader]}
-        require(attempt["snapshot"] == applied and attempt["number"] == number
-                and attempt["query_at"] == time and attempt["remaining_before"] == remaining,
+        require(encode([attempt["snapshot"], attempt["number"], attempt["query_at"], attempt["remaining_before"]])
+                == encode([applied, number, time, remaining]),
                 "incorrect snapshot or remaining caps")
         used, sha = check_costs(demand, remaining, attempt, snapshot, overrides, schema)
         for key, amount in used.items():
@@ -337,14 +344,14 @@ def replay(name, initial, demands, events, logits, data, schema):
         if sha:
             time += 1
             event("encoding", reader=reader, attempt=number)
-            offer(dict(request=demand["id"], attempt=number))
+            offer((demand["id"], number))
             time += 1
         event("check", reader=reader, attempt=number)
         reason = ("deadline" if time >= demand["deadline"] else attempt["decision"] if not sha else
                   "stale_frontier" if len(queue) != applied else "certified")
-        require(attempt["check_at"] == time and attempt["encoded"] is bool(sha)
-                and attempt["applied"] == applied and attempt["accepted"] == len(queue)
-                and attempt["result"] == reason, "strict publication check differs from history")
+        require(encode([attempt["check_at"], attempt["encoded"], attempt["applied"], attempt["accepted"],
+                        attempt["result"]]) == encode([time, bool(sha), applied, len(queue), reason]),
+                "strict publication check differs from history")
         if reason != "stale_frontier":
             finished[reader] = reason, time, applied, sha
         expire()
@@ -355,11 +362,13 @@ def replay(name, initial, demands, events, logits, data, schema):
     require(next(history, None) is None and counts == [len(rows) for rows in attempts],
             "unexpected scheduler events or attempts")
     for reader, (terminal, demand) in enumerate(zip(data["terminals"], demands)):
-        require(terminal["request"] == demand["id"] and terminal["offered_at"] == demand["arrival"]
-                and terminal["deadline"] == demand["deadline"] and terminal["used"] == totals[reader]
-                and terminal["attempts"] == counts[reader], "invalid terminal demand or ledger")
+        require(encode([terminal["request"], terminal["offered_at"], terminal["deadline"], terminal["used"],
+                        terminal["attempts"]])
+                == encode([demand["id"], demand["arrival"], demand["deadline"], totals[reader], counts[reader]]),
+                "invalid terminal demand or ledger")
         reason, checked, frontier, sha = finished[reader]
-        require((terminal["reason"], terminal["checked_at"], terminal["frontier"]) == (reason, checked, frontier),
+        require(encode([terminal["reason"], terminal["checked_at"], terminal["frontier"]])
+                == encode([reason, checked, frontier]),
                 "terminal differs from scheduler outcome")
         require(terminal["served"] is (reason == "certified"), "invalid terminal publication status")
         if terminal["served"]:
@@ -379,11 +388,14 @@ def audit_bundle(schema, config, contents):
     totals = dict(scenarios=len(plan), demands=0, published=0, missed=0, schema=schema,
                   verification="fixture_replay" if schema == 2 else "legacy_fixture_replay")
     for i, (name, demands, events, logits) in enumerate(plan):
-        data = read_json(contents.pop(f"scenario-{i}.json"))
+        filename = f"scenario-{i}.json"
+        require(filename in contents, f"bundle is missing scenario record: {filename}")
+        data = read_json(contents.pop(filename))
         totals["demands"] += len(demands)
         for reader, terminal, attempt in replay(name, initial, demands, events, logits, data, schema):
             filename = f"answer-{i}-{reader}.json"
             require(terminal["file"] == filename, "incorrect publication identity")
+            require(filename in contents, f"bundle is missing published answer: {filename}")
             wire = contents.pop(filename)
             selected = attempt["confirmation"]["selected"]
             require(wire == attempt["candidates"][selected]["wire"].encode() and

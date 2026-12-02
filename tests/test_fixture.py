@@ -285,7 +285,7 @@ def test_versioned_gold_follows_history_and_question_across_reordering(config, t
     ("repeated_span", "duplicate gold span"),
     ("missing", "missing annotation label for scenario 'stable', request 'stable', frontier 0, attempt 1"),
     ("duplicate", "duplicate annotation label"),
-    ("mismatch", "labels do not match any captured scenario/request/frontier"),
+    ("mismatch", "undeclared frontier in annotation"),
 ])
 def test_annotations_reject_invalid_spans_or_identities(smoke, config, change, message):
     labels = read(ROOT / "configs", "expected.json")
@@ -530,3 +530,179 @@ def test_callback_error_survives_native_boundary_and_next_call_runs():
         native.retrieve(DENSE, IDS, 0.30, 100, bad)
     result = native.retrieve(DENSE, IDS, 1, 100, lambda begin, count: [1.0] * count)
     assert result["paid"] == 32 and result["ranking"] == list(range(1, 11))
+
+
+@pytest.mark.parametrize("logits", [
+    {"1": 11, "01": -100}, {"01": -100, "1": 11}, {"+1": 11}, {"101": 0},
+    {1: 11}, {"1": True}, {"1": "11"}, {"1": float("inf")}, {"1": float("nan")}, {"1": 10**400},
+])
+def test_invalid_logits_fail_before_creating_bundle(tmp_path, config, logits):
+    config["scenarios"][0]["logits"] = logits
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError, match=r"scenario 'stable' logits\["):
+        run(config, out)
+    assert not out.exists()
+
+
+def test_reordered_valid_config_objects_round_trip(tmp_path, config):
+    config["scenarios"][0]["logits"] = {"3": 13, "1": 11, "2": 12.5}
+    run(config, tmp_path / "original")
+    config["scenarios"][0]["logits"] = dict(reversed(tuple(config["scenarios"][0]["logits"].items())))
+    config = dict(reversed(tuple(config.items())))
+    run(config, tmp_path / "reordered")
+    for original in (tmp_path / "original").iterdir():
+        assert (tmp_path / "reordered" / original.name).read_bytes() == original.read_bytes()
+    assert audit(tmp_path / "original") == audit(tmp_path / "reordered")
+
+
+@pytest.mark.parametrize(("level", "key", "value", "message"), [
+    ("config", "schema", True, "fixture schema"),
+    ("config", "schema", 1.0, "fixture schema"),
+    ("scenario", "event", [], "scenario 'retry'.*event"),
+    ("demand", "polciy", "full100", "demand 'retry'.*polciy"),
+    ("demand", "rechek", True, "demand 'retry'.*rechek"),
+    ("edit", "encodng", {}, "scenario 'retry' event 1.*encodng"),
+    ("edit", "encoding", None, "scenario 'retry' event 1 encoding hook"),
+    ("hook", "note", "edit", "scenario 'retry' event 1 encoding hook.*note"),
+    ("hook", "attempt", True, "invalid encoding hook"),
+])
+def test_configuration_field_errors_apply_in_run_and_replay(tmp_path, config, smoke, level, key, value, message):
+    retry = config["scenarios"][1]
+    edit = retry["events"][0]
+    objects = dict(config=config, scenario=retry, demand=retry["demands"][0], edit=edit, hook=edit["encoding"])
+    objects[level][key] = value
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError, match=message):
+        run(config, out)
+    assert not out.exists()
+    out.mkdir()
+    for file in smoke.iterdir():
+        (out / file.name).write_bytes(file.read_bytes())
+    replace_sealed_file(out, "input.json", encode(config))
+    with pytest.raises(ValueError, match=message):
+        audit(out)
+
+
+def test_one_frozen_gold_scores_expiry_and_unvisited_retry(tmp_path, config, smoke):
+    labels = read(ROOT / "configs", "expected.json")
+    stock = summary(smoke, labels)
+    assert (stock["numerator"], stock["unvisited_labels"]) == (3, 0)
+
+    def score(name, expected_missing):
+        out = tmp_path / name
+        run(config, out)
+        assert audit(out)["demands"] == 8
+        measured = summary(out, labels)
+        assert (measured["numerator"], measured["denominator"], measured["published"],
+                measured["unvisited_labels"]) == (2, 8, 2, 1)
+        missed = next(row for row in measured["demands"] if row["request"] == expected_missing)
+        assert missed["success"] is False and missed["publication"] is None
+        assert not any(row["request"] == expected_missing and row["frontier"] == 1 for row in diagnose(out, labels))
+        return out, missed
+
+    stable = config["scenarios"][0]["demands"][0]
+    stable["deadline"] = 0
+    zero, missed = score("zero-window", "stable")
+    assert missed["attempt"] is None and missed["attempts"] == 0
+    assert missed["expected_answer"] is None and missed["failures"] == ["expired_before_attempt"]
+    with pytest.raises(ValueError, match="labels do not match any captured"):
+        summary(zero, dict(schema=2, labels=labels["labels"]))
+    stable["deadline"] = 10
+    retry = config["scenarios"][1]["demands"][0]
+    retry["deadline"] = 5
+    no_retry, missed = score("expired-retry", "retry")
+    assert missed["attempt_frontier"] == 0 and missed["attempts"] == 1
+    assert missed["failures"] == ["deadline"]
+    assert read(smoke, "answer-1-0.json")["answer"] == "P3"
+
+    bad = deepcopy(labels)
+    bad["labels"][3]["required"][1]["version"] = "999"
+    with pytest.raises(ValueError, match="unknown declared source revision 3@999"):
+        summary(no_retry, bad)
+    bad["labels"][3]["required"][1]["version"] = "1"
+    with pytest.raises(ValueError, match="unknown captured source revision 3@1"):
+        summary(smoke, bad)
+    bad = deepcopy(labels)
+    bad["labels"][0]["request"] = "stabel"
+    with pytest.raises(ValueError, match="unknown offered scenario/request.*stabel"):
+        summary(zero, bad)
+    with pytest.raises(ValueError, match="missing annotation label.*stable"):
+        summary(smoke, labels | {"labels": labels["labels"][1:]})
+
+
+@pytest.mark.parametrize(("deadline", "pairs"), [(0, 100), (20, 0)])
+def test_valid_hook_is_left_unreached_without_encoding(tmp_path, config, deadline, pairs):
+    retry = config["scenarios"][1]
+    retry["demands"][0].update(deadline=deadline, caps={"pairs": pairs})
+    config["scenarios"] = [retry]
+    out = tmp_path / "unreached"
+    run(config, out)
+    data = scenario(out, 0)
+    assert not {"encoding", "offered", "accepted", "applied"} & {row["kind"] for row in data["history"]}
+    assert audit(out)["missed"] == 1
+
+
+def test_empty_evidence_gold_fails_before_scoring(smoke):
+    for name in ("expected.json", "expected-legacy.json"):
+        labels = read(ROOT / "configs", name)
+        stable = labels["labels"][0] if "labels" in labels else labels["frontiers"]["0"]
+        stable["required"] = []
+        for evaluate in (summary, diagnose):
+            with pytest.raises(ValueError, match="needs at least one required evidence span"):
+                evaluate(smoke, labels)
+
+
+@pytest.mark.parametrize(("field", "value", "message"), [
+    ("frontier", False, "terminal differs from scheduler"),
+    ("used", None, "invalid terminal demand or ledger"),
+    ("snapshot", False, "incorrect snapshot or remaining caps"),
+    ("remaining_before", None, "incorrect snapshot or remaining caps"),
+    ("paid", 32.0, "incorrect paid ranking"),
+    ("pool_complete", 0, "incorrect paid ranking"),
+    ("begin", False, "invalid physical batch"),
+    ("corpus_id", True, "incorrect physical pair"),
+    ("setup_bytes", None, "confirmation charges"),
+])
+def test_audit_rejects_resealed_scalar_type_changes(tmp_path, smoke, field, value, message):
+    for file in smoke.iterdir():
+        (tmp_path / file.name).write_bytes(file.read_bytes())
+    index = 3 if field in ("snapshot", "remaining_before", "corpus_id") else 0
+    data = scenario(tmp_path, index)
+    attempt = data["attempts"][0][0]
+    if field in ("frontier", "used"):
+        terminal = data["terminals"][0]
+        if field == "used":
+            terminal["used"]["work"] = float(terminal["used"]["work"])
+        else:
+            terminal[field] = value
+    elif field == "remaining_before":
+        attempt[field]["pairs"] = float(attempt[field]["pairs"])
+    elif field == "snapshot":
+        attempt[field] = value
+    elif field == "setup_bytes":
+        attempt["confirmation"][field] = float(attempt["confirmation"][field])
+    elif field == "corpus_id":
+        attempt["retrieval"]["batches"][0]["pairs"][0][0] = value
+    elif field == "begin":
+        attempt["retrieval"]["batches"][0][field] = value
+    else:
+        attempt["retrieval"][field] = value
+    replace_sealed_file(tmp_path, f"scenario-{index}.json", encode(data))
+    with pytest.raises(ValueError, match=message):
+        audit(tmp_path)
+
+
+@pytest.mark.parametrize("missing", ["input.json", "scenario-0.json", "answer-0-0.json"])
+def test_audit_rejects_partial_bundles_even_if_manifest_agrees(tmp_path, smoke, missing):
+    for file in smoke.iterdir():
+        if file.name != missing:
+            (tmp_path / file.name).write_bytes(file.read_bytes())
+    manifest = read(tmp_path, "manifest.json")
+    manifest["files"].pop(missing)
+    (tmp_path / "manifest.json").write_bytes(encode(manifest))
+    with pytest.raises(ValueError, match="bundle is missing"):
+        audit(tmp_path)
+    manifest["costs"]["pairs"] = "logical scorer pairs"
+    (tmp_path / "manifest.json").write_bytes(encode(manifest))
+    with pytest.raises(ValueError, match="incorrect declared cost units"):
+        audit(tmp_path)

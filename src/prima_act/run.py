@@ -4,11 +4,12 @@ from pathlib import Path
 from .evidence import tokenizer
 from .native import Native
 from .request import RequestHandler, load_plan
-from .wire import digest, encode, require
+from .wire import COST_UNITS, digest, encode, require
 
 
 def run(config, out, library=None):
     initial, plan = load_plan(config)
+    sealed_input = encode(config)
     native = Native(library)
     _, token_pin = tokenizer()
     out = Path(out)
@@ -20,7 +21,7 @@ def run(config, out, library=None):
             stream.write(data)
         files[name] = digest(data)
 
-    write("input.json", encode(config))
+    write("input.json", sealed_input)
     for index, (name, demands, events, logits) in enumerate(plan):
         handler = RequestHandler(native, initial, demands, events, logits)
         results = native.schedule(demands, handler)
@@ -44,8 +45,7 @@ def run(config, out, library=None):
               encode(dict(name=name, history=handler.history, attempts=handler.attempts, terminals=terminals)))
     manifest = dict(schema=2, status="complete", kind="deterministic_smoke_fixture", fixture=config["fixture"],
                     publication="release_fresh_strict", clock="simulated_fixture_ticks",
-                    costs=dict(pairs="physical fixture scorer pairs", confirmation="simulated verifier work and wire bytes",
-                               prompt="pinned tokenizer model tokens"), tokenizer=token_pin, files=files)
+                    costs=COST_UNITS.copy(), tokenizer=token_pin, files=files)
     with (out / "manifest.json").open("xb") as stream:
         stream.write(encode(manifest))
     return manifest

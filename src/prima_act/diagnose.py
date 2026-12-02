@@ -6,7 +6,7 @@ from .wire import read_json
 
 
 def diagnose(path, annotations):
-    run_schema, annotation_schema, _, demands = evaluation_inputs(path, annotations)
+    run_schema, annotation_schema, _, demands, _ = evaluation_inputs(path, annotations)
     reports = []
     for scenario, demand, _, attempts in demands:
         for attempt, gold in attempts:
@@ -60,7 +60,7 @@ def diagnose(path, annotations):
 
 
 def summary(path, annotations):
-    run_schema, annotation_schema, contents, demands = evaluation_inputs(path, annotations)
+    run_schema, annotation_schema, contents, demands, unvisited = evaluation_inputs(path, annotations)
     rows = []
     for scenario, demand, terminal, attempts in demands:
         last, gold = attempts[-1] if attempts else ({}, None)
@@ -96,5 +96,6 @@ def summary(path, annotations):
     return dict(summary_schema=1, run_schema=run_schema, annotation_schema=annotation_schema,
                 clock="simulated_fixture_ticks", costs=dict(pairs="physical fixture scorer pairs",
                     confirmation="simulated verifier work and serialized wire bytes"),
+                unvisited_labels=unvisited,
                 numerator=numerator, denominator=denominator, fraction=numerator / denominator,
                 published=sum(row["served"] for row in rows), demands=rows)

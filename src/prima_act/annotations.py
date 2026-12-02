@@ -20,20 +20,33 @@ def gold_fields(label, identity):
     require(isinstance(label, dict) and set(label) == {"answer", "required"}
             and isinstance(label["answer"], str) and label["answer"] and isinstance(label["required"], list),
             f"invalid gold at {identity}: expected answer and required span array")
+    require(label["required"], f"gold at {identity} needs at least one required evidence span")
     return label
 
 
-def validate_spans(spans, snapshot, identity):
-    records = {(str(record.id), str(record.revision)): record for record in snapshot.values()}
+def record_versions(records):
+    versions = {}
+    for record in records:
+        versions.setdefault((str(record.id), str(record.revision)), set()).add(record)
+    return versions
+
+
+def validate_spans(spans, records, identity, *, declared=False):
     seen = set()
+    source_versions = {}
     for span in spans:
         require(isinstance(span, dict) and set(span) == set(SPAN_FIELDS)
                 and isinstance(span["source_id"], str) and isinstance(span["version"], str)
                 and type(span["start"]) is int and type(span["end"]) is int,
                 f"invalid gold span at {identity}: {span!r}")
         source, version, start, end = key = span_key(span)
-        record = records.get((source, version))
-        require(record is not None, f"unknown captured source revision {source}@{version} at {identity}")
+        kind = "declared" if declared else "captured"
+        matches = records.get((source, version))
+        require(matches, f"unknown {kind} source revision {source}@{version} at {identity}")
+        require(len(matches) == 1, f"ambiguous {kind} source revision {source}@{version} at {identity}")
+        record, = matches
+        require(source_versions.setdefault(source, version) == version,
+                f"multiple gold revisions for source {source} at {identity}")
         require(0 <= start < end <= len(record.text),
                 f"gold span out of bounds for {source}@{version} at {identity}: [{start}, {end})")
         require((start, end) in segments(record.text),
@@ -54,7 +67,9 @@ def label_index(annotations):
                     and frontier == str(int(frontier)), f"invalid legacy annotation frontier {frontier!r}")
             labels[frontier] = gold_fields(label, f"legacy frontier {frontier}")
         return labels
-    require(set(annotations) == {"schema", "labels"} and isinstance(annotations["labels"], list),
+    require(annotations.keys() in ({"schema", "labels"}, {"schema", "labels", "scope"})
+            and isinstance(annotations["labels"], list)
+            and ("scope" not in annotations or annotations["scope"] == "offered_workload"),
             "schema 2 annotations need a labels array")
     labels = {}
     for row in annotations["labels"]:
@@ -74,18 +89,26 @@ def evaluation_inputs(path, annotations):
     labels = label_index(annotations)
     annotation_schema = annotations["schema"]
     initial, plan = load_plan(config)
+    frozen = annotations.get("scope") == "offered_workload"
+    if frozen:
+        workload = {(scenario, demand["id"]): events for scenario, demands, events, _ in plan for demand in demands}
+        for scenario, request, frontier in labels:
+            identity = scenario, request, frontier
+            require((scenario, request) in workload, f"unknown offered scenario/request in annotation {identity!r}")
+            require(frontier <= len(workload[scenario, request]), f"undeclared frontier in annotation {identity!r}")
     legacy_contexts = {}
     used = set()
     rows = []
     for index, (scenario, demands, events, _) in enumerate(plan):
         data = read_json(contents[f"scenario-{index}.json"])
         edits = {identity: record for identity, record, _ in events}
-        snapshots = [(initial, ())]
+        snapshots = [(record_versions(initial.values()), ())]
+        snapshot = initial.copy()
         for event in data["history"]:
             if event["kind"] == "applied":
                 record = edits[event["event"]]
-                records, history = snapshots[-1]
-                snapshots.append((records | {record.id: record}, (*history, record)))
+                snapshot[record.id] = record
+                snapshots.append((record_versions(snapshot.values()), (*snapshots[-1][1], record)))
         for demand, terminal, attempts in zip(demands, data["terminals"], data["attempts"]):
             labeled = []
             for attempt in attempts:
@@ -106,7 +129,18 @@ def evaluation_inputs(path, annotations):
                 used.add(key)
                 labeled.append((attempt, gold))
             rows.append((scenario, demand, terminal, labeled))
+    unvisited = 0
     if annotation_schema == 2:
         unmatched = labels.keys() - used
-        require(not unmatched, f"annotation labels do not match any captured scenario/request/frontier: {sorted(unmatched)!r}")
-    return run_schema, annotation_schema, contents, rows
+        if frozen:
+            for identity in sorted(unmatched):
+                scenario, request, frontier = identity
+                edits = (record for _, record, _ in workload[scenario, request]
+                         if frontier and record.revision > initial[record.id].revision)
+                declared = record_versions([*initial.values(), *edits])
+                validate_spans(labels[identity]["required"], declared, identity, declared=True)
+            unvisited = len(unmatched)
+        else:
+            require(not unmatched,
+                    f"annotation labels do not match any captured scenario/request/frontier: {sorted(unmatched)!r}")
+    return run_schema, annotation_schema, contents, rows, unvisited

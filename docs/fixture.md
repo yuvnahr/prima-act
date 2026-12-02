@@ -32,7 +32,7 @@ foreach ($name in 'smoke', 'probe68') {
 
 For a Release build at the default path, the editable installation searches `build/Release` and `build`. You can also pass `--library` to `run`. MSVC builds name the DLL `prima_act_native.dll`. To check the four source clones, set `PRIMA_SOURCE_ROOT` to their common parent and run `& $py tools/check_sources.py --upstream`. With no environment override, the tool uses the ignored local `.env` setting or the parent of this checkout.
 
-The reviewed schema-2 baseline is `b5ec46dc6809afebf80146a57592350099a1f377`. The archived schema-1 smoke was generated at `99228244a3d788e8ef0d431f585a4997b9dc6056`. Build each baseline from a separate Git archive and run its own CLI with its original fixture files. Use this checkout's evaluation commands on the saved schema-1 smoke.
+The pre-repair schema-2 baseline is `396bb0c2f3d21ed4c0dc5507248133824fa07f9c`. The archived schema-1 smoke was generated at `99228244a3d788e8ef0d431f585a4997b9dc6056`. Build each baseline from a separate Git archive and run its own CLI with its original fixture files. Use this checkout's evaluation commands on the saved schema-1 smoke.
 
 ```powershell
 $legacy = 'runs/followup-baseline'  # Path to an archived schema-1 smoke bundle
@@ -57,7 +57,8 @@ $env:PRIMA_SOURCE_ROOT = "$fresh\upstream-absent"
 py -3.14 -m venv .venv
 $py = (Resolve-Path .venv/Scripts/python.exe).Path
 & $py -m pip install --no-index --find-links $wheelhouse -r requirements-dev.txt
-& $py -m pip install --no-index --no-build-isolation '.[test]'
+& $py -m pip wheel --no-index --no-build-isolation --no-deps --wheel-dir wheels .
+& $py -m pip install --no-index --no-deps (Get-ChildItem wheels/prima_act-*.whl).FullName
 & $py -m pip check
 ```
 
@@ -65,21 +66,23 @@ Build, test and run both fixtures with the first command block, starting at the 
 
 ## Run and audit contracts
 
-- Input schema 1 uses fixture `versioned-join-v1` and declares records, demands, event hooks, caps, optional scorer logits and optional `tail_text`. The latter overrides public text for IDs 65–100. The online request uses versioned records, with no answer labels or required spans. The diagnostics command supplies those separately.
+- Input schema 1 uses fixture `versioned-join-v1` and declares records, demands, event hooks, caps, optional scorer logits and optional `tail_text`. Logits use canonical decimal string keys `"1"` to `"100"` and finite JSON numbers. `tail_text` overrides public text for IDs 65–100. Unknown config fields are errors. An edit without `encoding` is offered at tick 0. For an encoding-triggered edit, the `encoding` object has exactly `request` (a demand ID in the scenario) and integer `attempt` (1–8). A hook stays dormant if that attempt never reaches encoding. The online request uses versioned records. The offline annotation file supplies answer labels and required spans.
 - The scheduler applies admitted events in sequence and captures the applied frontier. Admission costs one simulated tick, queries cost two, encoding costs two, and a failed query idles one extra tick after the check. Strict certification requires the post-encoding sample to precede the original deadline and match the captured frontier. Stale approvals retry up to eight total attempts using the original deadline and remaining resources. Audit reconstructs round-robin dispatch, ordered event offers and admission, and expiries even when a demand never queries.
 - Each charged scorer pair is physical. `prefix` remains the default with the frozen stage policy. `full100` buys contiguous batches of up to 32; with a 68-pair cap it exits incomplete at 64. `probe68` buys the first 64 dense candidates and four distinct BM25 selections from positions 64–99. It uses corpus document frequencies, casefolded word counts, unique query terms and the upstream fixed document-length normalization (150). Lexical ties use dense position. The scored set ranks by decreasing logit, then increasing corpus ID. Any batch that cannot be funded is skipped in full and already paid pairs stay spent.
 - The evidence packer counts each complete prompt, including JSON record serialization and the tokenizer EOS, against the prompt cap. Each completed retrieval records a measured base count, cap and one of `base_prompt_overflow`, `no_support_fits`, or `selected_unverified`. Overflow ends the attempt without candidate or confirmation records. An affordable empty pack is a candidate with its measured cost. Offline reports distinguish missing required spans in the captured pool from complete support that exceeds the packing budget.
 - Confirmation charges include setup once per invocation, admitted proposal requests and replacements, and every diagnostic or strong-final suite request and response. Wire cost counts serialized UTF-8 bytes and work is `2 × applications + verifier calls + primitives`. Each verifier suite is one call and each test is one primitive. Reserved headroom controls admission. Only actual bytes are charged. Each record carries verifier observations and every paid proposal's parent, candidate and observation index. Audit recalculates the operation sequence and costs from canonical inputs and verifies the reported observations. The shipped v1 `prima_confirm` C entry point remains available. Python runs require the new DLL exporting `prima_confirm_trace`.
 - Run schema 2 seals its input, scenario records, terminal records and exact approved answer files with a manifest written last. `audit` verifies those checksums plus reconstruction of scheduling, confirmation, candidate atoms, fixture graph, utility scores and paid-ID ranking. For the default PrefixRisk policy it computes family 0 (BOOST) risk at completed depths 32 and 64, using the fixture's dense inputs and only the logits paid at that depth. It verifies the stop at probability ≤ 0.30, the attempted target and exact physical batches when budget runs out. A paid depth of 100 terminates immediately. Full100 selects the upstream threshold −1, and Probe68 follows its lexical policy. Offline checks use the pinned tokenizer and two-stage BOOST export and run with the native library absent.
-- Schema 1 uses the `legacy_fixture_replay` audit result. Its scheduler, ranked pairs, evidence inputs, observations, reconstructed ledger and publication checks still run. The original format lacks explicit packing dispositions and native proposal application events. Application charges are inferred from the original deterministic search; old synthetic empty candidates on base overflow remain a legacy representation. The diagnostics output shows the schema and reports `packing: null` for legacy attempts.
+- Both bundle schemas require the sealed cost units and integer ledger counters, IDs, times and frontiers. Schema 1 uses the `legacy_fixture_replay` audit result. Its scheduler, ranked pairs, evidence inputs, observations, reconstructed ledger and publication checks still run. The original format lacks explicit packing dispositions and native proposal application events. Application charges are inferred from the original deterministic search. Old synthetic empty candidates on base overflow remain a legacy representation. The diagnostics output shows the schema and reports `packing: null` for legacy attempts.
+- The direct Python adapter accepts nonnegative C `int` pair caps and corpus IDs, unsigned 64-bit confirmation caps and proposal targets within the diagnostic suite. The fixture clock accepts integer times from 0 to 1,000,000 inclusive. Out-of-range values raise an error before narrowing. A zero cap is valid. Verifiers return integer 0 (Pass), 1 (Fail) or 2 (Blocked). An exception or any other status aborts the adapter call.
 
 ## Offline annotations and reports
 
-Annotation schema 2 indexes each label by scenario, request and captured frontier. For example, the smoke file starts with this label.
+Annotation schema 2 indexes each label by scenario, request and frontier. The smoke file declares frozen gold for the offered workload.
 
 ```json
 {
   "schema": 2,
+  "scope": "offered_workload",
   "labels": [
     {
       "scenario": "stable", "request": "stable", "frontier": 0, "answer": "P1",
@@ -92,9 +95,11 @@ Annotation schema 2 indexes each label by scenario, request and captured frontie
 }
 ```
 
-Supply one label for every distinct captured triple, including incomplete retrievals. Attempts with the same triple share a label. A zero-attempt miss has no captured triple. Label order is immaterial. Duplicate or unmatched labels and missing captured labels fail evaluation. Answers and required spans enter only through the offline annotation file.
+Supply one label for every distinct captured triple, including incomplete retrievals. Attempts with the same triple share a label. Label order is immaterial. Duplicate labels and missing captured labels fail evaluation. Omit `scope` for exact-match mode, which also rejects every unmatched label.
 
-A required span uses string source IDs and revisions and half-open Unicode codepoint offsets into the exact captured revision. Each span must match one complete fixture atom. Partial spans, cross-atom ranges, overlaps and duplicates are invalid. Unknown revisions and bounds violations are annotation errors even if the record is absent from retrieval. A valid source atom absent from retrieval counts as candidate omission. Coordinate counts deduplicate by source, revision and codepoint.
+With `scope: "offered_workload"`, one frozen file can cover states visited across deadlines, budgets and retries. Every declared triple must name an offered scenario and demand and use a frontier no larger than that scenario's edit count. Captured labels are validated against the actual captured records. For an unvisited frontier 0 the initial records are known. At an unvisited positive frontier, validation checks that each required revision is defined unambiguously among the seed records and advancing edits for that scenario. It checks atom boundaries and one version per source. The event count and declared revisions cannot establish which edits would jointly be visible at that frontier or whether that request could capture it. `summary` reports the number of unmatched frozen labels in `unvisited_labels`. `diagnose` continues to report observed attempts. A request that expires before any attempt has an explicit unsuccessful terminal row and no attempt, expected answer or publication.
+
+The fully cited fixture requires at least one evidence span per label. A required span uses string source IDs and revisions and half-open Unicode codepoint offsets into the named revision. Each span must match one complete fixture atom. Partial spans, cross-atom ranges, overlaps and duplicates are invalid. Unknown revisions and bounds violations are annotation errors even if the record is absent from retrieval. A valid source atom absent from retrieval counts as candidate omission. Coordinate counts deduplicate by source, revision and codepoint.
 
 Legacy annotation schema 1 uses `{"schema":1,"frontiers":{"0":{"answer":"P1","required":[...]}}}`. It works when every observed use of a frontier has the same question and ordered applied edits. A collision across questions or histories fails with both identities. Unused legacy frontier entries are allowed so the original truth file works for single-truth subsets. Annotation schema and bundle schema are independent.
 

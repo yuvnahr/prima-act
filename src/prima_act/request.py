@@ -1,14 +1,13 @@
 """Request handling over the native scheduler's synchronous fixture callbacks."""
-from math import isfinite
-
 from ._vendor import probe_policy
 from .evidence import correction, select
-from .native import Usage
-from .wire import Record, digest, require
+from .native import MAX_TICK, Usage
+from .wire import Record, digest, finite_number, require
 
 CAPS = ("pairs", "prompt_tokens", *Usage.keys)
 DENSE = tuple(5.0 - i * 0.025 for i in range(100))
 IDS = tuple(range(1, 101))
+ID_KEYS = {str(i): i for i in IDS}
 
 
 def probe_tail(snapshot, question):
@@ -16,8 +15,24 @@ def probe_tail(snapshot, question):
     return index.select(question, tuple(i - 1 for i in IDS), 4)
 
 
+def fields(value, where, required, optional=()):
+    require(isinstance(value, dict), f"{where} must be an object")
+    extra = value.keys() - set(required) - set(optional)
+    missing = set(required) - value.keys()
+    require(not extra and not missing, f"{where}: unexpected keys {extra!r}, missing keys {missing!r}")
+
+
+def validate_caps(caps, where):
+    require(isinstance(caps, dict), f"{where} caps must be an object")
+    for key, value in caps.items():
+        limit = 10_000 if key == "pairs" else 2**63 - 1
+        require(key in CAPS and type(value) is int and 0 <= value <= limit, f"{where}: invalid cap {key!r}")
+
+
 def load_plan(config):
-    require(config["schema"] == 1 and config["fixture"] == "versioned-join-v1", "unknown fixture")
+    fields(config, "config", ("schema", "fixture", "records", "caps", "scenarios"), ("tail_text",))
+    require(type(config["schema"]) is int and config["schema"] == 1
+            and config["fixture"] == "versioned-join-v1", "unknown fixture schema or name")
     records = [Record(**row) for row in config["records"]]
     initial = {record.id: record for record in records}
     require(len(initial) == len(config["records"]) == 3 and set(initial) == {1, 2, 3},
@@ -28,45 +43,64 @@ def load_plan(config):
     for i in IDS[3:]:
         text = tail_text.get(str(i), f"Document {i} has no service rules.")
         initial[i] = Record(i, 1, text, digest(text.encode()))
+    validate_caps(config["caps"], "config")
     require(set(config["caps"]) == set(CAPS), "explicit default caps required")
     scenario_names = set()
     request_ids = set()
     plan = []
     for scenario in config["scenarios"]:
+        require(isinstance(scenario, dict), "scenario must be an object")
+        fields(scenario, f"scenario {scenario.get('name')!r}", ("name", "demands"), ("events", "logits"))
         name = scenario["name"]
         require(isinstance(name, str) and name and name not in scenario_names, "duplicate scenario")
         scenario_names.add(name)
         demands = []
         for demand in scenario["demands"]:
+            require(isinstance(demand, dict), f"scenario {name!r} demand must be an object")
+            where = f"scenario {name!r} demand {demand.get('id')!r}"
+            fields(demand, where, ("id", "arrival", "deadline", "question"), ("caps", "policy", "recheck"))
             request_id = demand["id"]
             require(isinstance(request_id, str) and 0 < len(request_id) <= 80 and request_id not in request_ids,
-                    "invalid or duplicate demand ID")
+                    f"{where}: invalid or duplicate demand ID")
             request_ids.add(request_id)
             arrival, deadline = demand["arrival"], demand["deadline"]
-            require(type(arrival) is int and type(deadline) is int and 0 <= arrival <= deadline <= 1_000_000,
-                    "invalid demand time")
-            caps = config["caps"] | demand.get("caps", {})
-            require(set(caps) == set(CAPS) and all(type(v) is int and 0 <= v <= 2**63 - 1 for v in caps.values())
-                    and caps["pairs"] <= 10_000, "invalid caps")
+            require(type(arrival) is int and type(deadline) is int and 0 <= arrival <= deadline <= MAX_TICK,
+                    f"{where}: invalid demand time")
+            overrides = demand.get("caps", {})
+            validate_caps(overrides, where)
+            caps = config["caps"] | overrides
             policy = demand.get("policy", "prefix")
             recheck = demand.get("recheck", False)
-            require(policy in ("prefix", "full100", "probe68") and type(recheck) is bool, "invalid policy")
+            require(policy in ("prefix", "full100", "probe68"), f"{where}: invalid policy")
+            require(type(recheck) is bool, f"{where}: recheck must be a boolean")
             question = demand["question"]
-            require(isinstance(question, str) and 0 < len(question.encode("utf-8")) <= 512, "invalid question")
+            require(isinstance(question, str) and 0 < len(question.encode("utf-8")) <= 512, f"{where}: invalid question")
             demands.append(dict(id=request_id, question=question, arrival=arrival, deadline=deadline,
                                 policy=policy, recheck=recheck, caps=caps))
         require(0 < len(demands) <= 64, "invalid demand count")
         events = []
+        demand_ids = {demand["id"] for demand in demands}
         for index, edit in enumerate(scenario.get("events", []), 1):
+            where = f"scenario {name!r} event {index}"
+            fields(edit, where, ("record",), ("encoding",))
             record = Record(**edit["record"])
-            hook = edit.get("encoding")
-            if hook is not None:
-                require(hook["request"] in {d["id"] for d in demands}
-                        and type(hook["attempt"]) is int and 1 <= hook["attempt"] <= 8, "invalid encoding hook")
-            require(index <= 64 and record.id <= 3, "invalid fixture edit")
+            hook = None
+            if "encoding" in edit:
+                trigger = edit["encoding"]
+                fields(trigger, f"{where} encoding hook", ("request", "attempt"))
+                request, attempt = trigger["request"], trigger["attempt"]
+                require(isinstance(request, str) and request in demand_ids
+                        and type(attempt) is int and 1 <= attempt <= 8, f"{where}: invalid encoding hook")
+                hook = (request, attempt)
+            require(index <= 64 and record.id <= 3, f"{where}: invalid fixture edit")
             events.append((index, record, hook))
-        logits = {int(k): float(v) for k, v in scenario.get("logits", {}).items()}
-        require(all(k in IDS and isfinite(v) for k, v in logits.items()), "invalid fixture logit")
+        raw_logits = scenario.get("logits", {})
+        require(isinstance(raw_logits, dict), f"scenario {name!r}: logits must be an object")
+        logits = {}
+        for key, value in raw_logits.items():
+            where = f"scenario {name!r} logits[{key!r}]"
+            require(isinstance(key, str) and key in ID_KEYS, f"{where}: expected a canonical corpus ID (1–100)")
+            logits[ID_KEYS[key]] = finite_number(value, where)
         plan.append((name, demands, events, logits))
     require(plan, "fixture requires at least one scenario")
     return initial, plan
@@ -171,7 +205,7 @@ class RequestHandler:
     def encoding(self, reader, time):
         number = len(self.attempts[reader])
         self.history.append(dict(kind="encoding", reader=reader, attempt=number, time=time))
-        trigger = dict(request=self.demands[reader]["id"], attempt=number)
+        trigger = (self.demands[reader]["id"], number)
         for event, record, hook in self.events:
             if hook == trigger:
                 self.accept(event, record, time)
