@@ -1,5 +1,5 @@
 """Disjoint paid-model calibration, development power and study freeze."""
-from collections import defaultdict
+from math import isfinite
 from pathlib import Path
 import stat
 
@@ -7,73 +7,154 @@ from ..wire import digest, encode, read_json, require
 from .components import judged_metrics
 from .data import file_hash, write_json
 from .pilot import SEEDS, select_units
+from .pilot_audit import audit_pilot
 from .retrieval import rerank
 from .statistics import binomial_upper, power
 
 
-def calibration(prepared, out, worker, *, count=512):
-    prepared, out = Path(prepared), Path(out)
-    out.mkdir(parents=True)
-    population = prepared / "calibration.public.json"
-    corpus = prepared / "corpus.public.json"
-    census = read_json((prepared / "census.json").read_bytes())
-    require(all(file_hash(file) == census["hashes"][file.name] for file in (population, corpus)),
-            "calibration data differs from census")
-    units = select_units(read_json(population.read_bytes()), count, seed=29)
+CALIBRATION_GROUPS = 512
+CALIBRATION_TARGET = 0.01
+CALIBRATION_POLICY = "BOOST family 0, threshold 0.30"
+
+
+def calibration_inputs(root, count):
+    require(type(count) is int and 0 < count <= CALIBRATION_GROUPS, "invalid calibration group count")
+    public, corpus = ((Path(root) / name).read_bytes() for name in ("calibration.public.json", "corpus.public.json"))
+    units = select_units(read_json(public), count, seed=29)
     require(len(units) == count, "insufficient disjoint calibration groups")
-    records = sorted(read_json(corpus.read_bytes()), key=lambda row: row["source_id"])
+    records = sorted(read_json(corpus), key=lambda row: row["source_id"])
+    identities = {record["source_id"] for record in records}
+    require(len(records) >= 100 and len(identities) == len(records) and len({unit["id"] for unit in units}) == count
+            and all(unit["id"] in identities for unit in units), "invalid calibration corpus or cohort identities")
+    return public, corpus, units, records
+
+
+def calibration_pool(records, dense):
+    require(len(dense) == 100
+            and all(len(row) == 2 and type(row[0]) is int and 0 <= row[0] < len(records)
+                    and type(row[1]) in (int, float) and isfinite(row[1]) for row in dense),
+            "calibration requires 100 real ranked candidates")
+    keys = [(-score, index) for index, score in dense]
+    require(len({index for index, _ in dense}) == 100 and keys == sorted(keys),
+            "calibration dense candidates or tie order changed")
+    return [records[index] for index, _ in dense]
+
+
+def calibration_observation(unit, pool, dense, logits):
+    require(len(logits) == 100 and all(type(value) in (int, float) and isfinite(value) for value in logits),
+            "calibration requires 100 finite logits")
+    docs = [record["source_id"] for record in pool]
+    scores = [score for _, score in dense]
+    policies = {policy: rerank(scores, docs, policy, 100, lambda batch: [logits[i] for i in batch])
+                for policy in ("prefix", "full100")}
+    truth = {unit["id"]: 1}
+    prefix, full = (judged_metrics(policies[key]["ranking"], truth) for key in ("prefix", "full100"))
+    harmed = any(prefix[metric] < full[metric] for metric in ("recall", "ndcg"))
+    return dict(id=unit["id"], group=unit["group"], harmed=harmed, prefix=prefix, full=full,
+                raw_logits=logits, dense=dense, pool=docs, paid_prefix=policies["prefix"]["pairs"])
+
+
+def calibration_decision(observations):
+    groups = len(observations)
+    harms = sum(row["harmed"] for row in observations)
+    upper = binomial_upper(harms, groups)
+    return dict(status="calibrated", groups=groups, harms=harms, upper95=upper, target=CALIBRATION_TARGET,
+                gate_passed=upper <= CALIBRATION_TARGET, fallback="full100", policy=CALIBRATION_POLICY)
+
+
+def audit_calibration(receipt, inputs, *, count=None):
+    count = receipt["groups"] if count is None else count
+    public, corpus, units, records = calibration_inputs(inputs, count)
+    require(receipt["calibration_sha256"] == digest(public) and receipt["corpus_sha256"] == digest(corpus)
+            and len(receipt["rows"]) == count, "calibration receipt differs from its frozen inputs or cohort size")
     observations = []
-    for unit in units:
+    for unit, row in zip(units, receipt["rows"], strict=True):
+        pool = calibration_pool(records, row["dense"])
+        replayed = calibration_observation(unit, pool, row["dense"], row["raw_logits"])
+        require(encode(replayed) == encode(row), f"calibration observation differs from replay: {unit['id']}")
+        observations.append(replayed)
+    decision = calibration_decision(observations)
+    require(encode(decision) == encode({key: receipt[key] for key in decision}), "calibration gate differs from replay")
+    return dict(decision, full_cohort=count == CALIBRATION_GROUPS,
+                evidence="replayed retained dense scores and reranker logits")
+
+
+def calibration_report(root):
+    plan = read_json((root / "plan.json").read_bytes())
+    receipt_path = root / "receipt.json"
+    receipt = read_json(receipt_path.read_bytes()) if receipt_path.is_file() else None
+    count = len(plan["offers"])
+    public, corpus, units, records = calibration_inputs(root / "inputs", count)
+    require(plan["policy"] == CALIBRATION_POLICY
+            and plan["data"] == {"calibration.public.json": digest(public), "corpus.public.json": digest(corpus)}
+            and plan["offers"] == [dict(id=unit["id"], group=unit["group"]) for unit in units],
+            "calibration plan differs from its frozen inputs")
+    rows = []
+    for i, path in enumerate(sorted((root / "observations").glob("*.json")), 1):
+        require(i <= count and path.name == f"{i:04d}.json", "calibration observation ledger differs from plan")
+        row = read_json(path.read_bytes())
+        pool = calibration_pool(records, row["dense"])
+        require(encode(row) == encode(calibration_observation(units[i - 1], pool, row["dense"], row["raw_logits"])),
+                f"calibration terminal differs from replay: {path.name}")
+        rows.append(row)
+    harms = sum(row["harmed"] for row in rows)
+    result = dict(planned=count, observed=len(rows), status="incomplete", observed_harms=harms,
+                  harm_count_lower=harms, harm_count_upper=harms + count - len(rows))
+    if receipt is not None:
+        require(len(rows) == count and receipt["rows"] == rows and receipt["model"] == plan["model"],
+                "calibration receipt differs from its observation ledger or model")
+        result.update(audit_calibration(receipt, root / "inputs", count=count), status="complete/audited")
+    return result
+
+
+def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS):
+    from .cells import seal
+
+    prepared, out = Path(prepared), Path(out)
+    public, corpus, units, records = calibration_inputs(prepared, count)
+    pins = {"calibration.public.json": digest(public), "corpus.public.json": digest(corpus)}
+    census = read_json((prepared / "census.json").read_bytes())
+    require(all(sha == census["hashes"][name] for name, sha in pins.items()), "calibration data differs from census")
+    archived = out / "inputs"
+    archived.mkdir(parents=True)
+    (archived / "calibration.public.json").write_bytes(public)
+    (archived / "corpus.public.json").write_bytes(corpus)
+    terminals = out / "observations"
+    terminals.mkdir()
+    write_json(out / "plan.json", dict(data=pins, model=worker.provenance, policy=CALIBRATION_POLICY,
+                                      offers=[dict(id=unit["id"], group=unit["group"]) for unit in units]))
+    observations = []
+    for i, unit in enumerate(units, 1):
+        print(f"Progress {i}/{count} {unit['id']}", flush=True)
         question = unit["question"]
         dense = worker.rank(question, records, 100)
-        pool = [records[i] for i, _ in dense]
-        scores = [v for _, v in dense]
-        docs = [doc["source_id"] for doc in pool]
-        logits = worker.rerank(question, [doc["text"] for doc in pool])
-        policies = {policy: rerank(scores, docs, policy, 100, lambda batch: [logits[i] for i in batch])
-                    for policy in ("prefix", "full100")}
-        truth = {unit["id"]: 1}
-        prefix, full = (judged_metrics(policies[key]["ranking"], truth) for key in ("prefix", "full100"))
-        harmed = any(prefix[metric] < full[metric] for metric in ("recall", "ndcg"))
-        observations.append(dict(id=unit["id"], group=unit["group"], harmed=harmed, prefix=prefix, full=full,
-                                 raw_logits=logits, dense=dense, pool=docs, paid_prefix=policies["prefix"]["pairs"]))
-    harms = sum(row["harmed"] for row in observations)
-    upper = binomial_upper(harms, count)
-    receipt = dict(status="calibrated", groups=count, harms=harms, upper95=upper, target=0.01, gate_passed=upper <= 0.01,
-                   fallback="full100", model=worker.provenance, calibration_sha256=file_hash(population),
-                   corpus_sha256=file_hash(corpus), policy="BOOST family 0, threshold 0.30", rows=observations)
-    write_json(out / "receipt.json", receipt)
+        pool = calibration_pool(records, dense)
+        logits = worker.rerank(question, [record["text"] for record in pool])
+        row = calibration_observation(unit, pool, dense, logits)
+        seal(terminals, f"{i:04d}.json", row)
+        observations.append(row)
+    receipt = dict(calibration_decision(observations), model=worker.provenance, calibration_sha256=pins["calibration.public.json"],
+                   corpus_sha256=pins["corpus.public.json"], rows=observations)
+    audit_calibration(receipt, archived, count=count)
+    seal(out, "receipt.json", receipt)
     return receipt
 
 
-def development_discordance(pilot_root, fixed):
-    differences = defaultdict(list)
-    for seed in SEEDS:
-        arms = [read_json((pilot_root / f"{policy}-warm-{seed}.json").read_bytes())["score"]["rows"]
-                for policy in (fixed, "prefix")]
-        paired = [{row["id"]: row["success"] for row in rows} for rows in arms]
-        require(paired[0].keys() == paired[1].keys(), "development pilot arms do not reconcile")
-        for key in paired[0]:
-            differences[key].append(paired[0][key] != paired[1][key])
-    require(differences, "pilot lacks matched development observations")
-    return sum(sum(values) / len(values) for values in differences.values()) / len(differences)
-
-
 def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by, code_revision, count=1024,
-           design_effect=1.0, estimation_only=False, race_gate=None):
+           design_effect=1.0, estimation_only=False, race_gate=None, alternate_models=None,
+           natural_public=None, natural_truth=None):
     prepared, pilot_root, output = Path(prepared), Path(pilot_root), Path(output)
     require(study.strip() and approved_by.strip() and len(code_revision) == 40, "study, signoff and code revision are required")
+    require(bool(natural_public) == bool(natural_truth), "B12 needs both public input and independent truth to freeze")
     require(race_gate is not None, "a verified B03 result is required before freeze")
     races = read_json(Path(race_gate).read_bytes())
     require(races["matrix_conditions"] == 270 and races["stress"]["offered"] >= 2000 and races["witnesses"]["strict_recovered"],
             "B03 assurance gate failed or incomplete")
     draft = read_json((pilot_root / "pilot.json").read_bytes())
     calibration_receipt = read_json(Path(calibration_path).read_bytes())
-    require(draft["status"] == "development_draft" and draft["distinct_units"] == 128
-            and calibration_receipt["status"] == "calibrated" and calibration_receipt["groups"] == 512
-            and calibration_receipt["model"] == draft["model"]
-            and calibration_receipt["calibration_sha256"] == file_hash(prepared / "calibration.public.json")
-            and calibration_receipt["corpus_sha256"] == file_hash(prepared / "corpus.public.json"), "pilot/calibration gate failed")
+    require(calibration_receipt["model"] == draft["model"], "pilot and calibration models differ")
+    pilot_audit = audit_pilot(prepared, pilot_root, require_full=True)
+    calibration_audit = audit_calibration(calibration_receipt, prepared, count=CALIBRATION_GROUPS)
     census = read_json((prepared / "census.json").read_bytes())
     files = ("corpus.public.json", "final.public.json", "final.truth.json", "development.public.json",
              "development.truth.json", "calibration.public.json", "exposure.json")
@@ -81,8 +162,7 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
     require(all(data[name] == census["hashes"][name] for name in files)
             and all(data[name] == sha for name, sha in draft["data"].items()), "frozen inputs differ from pilot or census")
     require(count <= census["counts"]["final"] and count >= 128, "requested final size is out of range")
-    q = development_discordance(pilot_root, draft["selected_fixed"])
-    calculation = power(q, count, design_effect=design_effect)
+    calculation = power(pilot_audit["discordance"], count, design_effect=design_effect)
     exposure = read_json((prepared / "exposure.json").read_bytes())
     unknown = sorted({cohort for row in exposure.values() for cohort in row["unknown"]})
     require(estimation_only or (calculation["powered"] and not unknown),
@@ -96,14 +176,21 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
                         primary=dict(contrast=["C", "B"], count=count, block_size=8, fixed=draft["selected_fixed"],
                                      deadline_ns=draft["primary_deadline_ns"], rate=draft["primary_rate"],
                                      mixture={"stable": 0.25, "irrelevant": 0.25, "prearrival": 0.25, "in_flight": 0.25},
-                                     point_gain=0.03, bootstrap_draws=10_000, bootstrap_seed=20261201),
-                        secondary=dict(count=min(128, count)),
-                        calibration=dict(gate_passed=calibration_receipt["gate_passed"],
-                                         upper95=calibration_receipt["upper95"], deployment_fallback="full100"),
+                                     point_gain=0.03, bootstrap_draws=10_000, bootstrap_seed=20261201,
+                                     efficiency=dict(measure="reader_cuda_stream_ns", yield_margin=-0.01, ratio_ceiling=0.85)),
+                        secondary=dict(count=min(128, count),
+                                       alternate_manifest_sha256=file_hash(alternate_models) if alternate_models else None),
+                        calibration=dict(gate_passed=calibration_audit["gate_passed"],
+                                         upper95=calibration_audit["upper95"], deployment_fallback=calibration_audit["fallback"]),
                         policies=dict(normalization="NFKC, casefold, collapse spaces", score="exact full support alternatives",
                                       release="post-encoding strict with original deadline and cumulative caps", receiver="local bytes"),
                         expected=dict(primary_demands=count * len(SEEDS) * (4 if draft["selected_fixed"] == "full100" else 5),
                                       primary_repeats=list(SEEDS)))
+    if natural_public:
+        from .natural import natural_grid
+        public, truth = Path(natural_public).read_bytes(), Path(natural_truth).read_bytes()
+        registration["natural"] = dict(public_sha256=digest(public), truth_sha256=digest(truth))
+        natural_grid(read_json(public), read_json(truth), registration, registration["natural"]["public_sha256"])
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json(output, registration)
     output.chmod(stat.S_IREAD)

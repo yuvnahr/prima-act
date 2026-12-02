@@ -1,10 +1,11 @@
 """Versioned public records and reproducible WikiFactDiff split preparation."""
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime
 import hashlib
 from pathlib import Path
 import re
 import unicodedata
+from uuid import uuid4
 
 from ..wire import digest, encode, read_json, require
 
@@ -40,7 +41,12 @@ def validate_source(record):
     require(isinstance(record, dict) and set(record) == {"source_id", "revision", "effective_at", "text", "sha256"}
             and all(isinstance(value, str) and (value or key == "text") for key, value in record.items()),
             "invalid public source record")
-    require(date.fromisoformat(record["effective_at"]).isoformat() == record["effective_at"], "invalid effective date")
+    at = record["effective_at"]
+    if at.endswith("Z"):
+        canonical = datetime.fromisoformat(at).isoformat(timespec="seconds").replace("+00:00", "Z")
+    else:
+        canonical = date.fromisoformat(at).isoformat()
+    require(canonical == at, "invalid effective date")
     require(digest(record["text"].encode("utf-8")) == record["sha256"], "source bytes differ from recorded SHA-256")
 
 
@@ -153,13 +159,43 @@ def wiki_rows(raw):
                 yield line.rstrip(b"\r\n")
 
 
-def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
+def verify_wiki_cache(out, preparation, files):
+    census = read_json((out / "census.json").read_bytes())
+    require(all(census.get(key) == value for key, value in preparation.items()) and census["hashes"].keys() == files,
+            "prepared WikiFactDiff manifest differs from its inputs or file list")
+    for name in sorted(files):
+        require(file_hash(out / name) == census["hashes"][name], f"prepared WikiFactDiff bytes changed: {name}")
+    return census
+
+
+def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT, cache=False):
     require(re.fullmatch(r"[a-f0-9]{40}", release) is not None, "WikiFactDiff release must be a pinned revision")
     require(cohorts.keys() == COHORTS and all(values is None or isinstance(values, list)
                                             and all(isinstance(v, str) for v in values) for values in cohorts.values()),
             "invalid upstream exposure registry")
     cohorts = {name: ({*values, *(normalize(value) for value in values)} if values is not None else None)
                for name, values in cohorts.items()}
+    preparation = dict(dataset="Orange/WikiFactDiff", configuration=WIKI_CONFIG, release=release,
+                       raw_sha256=file_hash(raw), target=counts, split_order=list(counts), salt=salt,
+                       exposure_registry_sha256=digest(encode({name: sorted(values) if values is not None else None
+                                                               for name, values in cohorts.items()})),
+                       adapter_sha256={name: digest(Path(__file__).with_name(name).read_text(encoding="utf-8").encode())
+                                       for name in ("data.py", "datasets.py")})
+    splits = (*counts, "replication")
+    files = {f"{split}.{kind}.json" for split in splits for kind in ("public", "truth")}
+    files.update(("corpus.public.json", "exposure.json"))
+    out = Path(out)
+    if cache:
+        out /= digest(encode(preparation))
+
+    def receipt(census, reused):
+        return dict(prepared=str(out.resolve()), counts=census["counts"], census_sha256=file_hash(out / "census.json"),
+                    reused=reused)
+
+    if out.exists():
+        require(cache, f"prepared output already exists: {out}")
+        return receipt(verify_wiki_cache(out, preparation, files), True)
+
     entries, rows, duplicates = {}, [], set()
     for number, line in enumerate(wiki_rows(raw), 1):
         raw_hash = digest(line)
@@ -199,9 +235,8 @@ def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
     assigned = stratified_groups({group: min(entries[key]["relation"] for key in keys)
                                   for group, keys in members.items() if group not in replication}, counts, salt)
     assigned.update(dict.fromkeys(replication, "replication"))
-    out = Path(out)
-    out.mkdir(parents=True)
-    for split in (*counts, "replication"):
+    payloads = {}
+    for split in splits:
         public, gold = [], []
         for key in sorted(entries):
             partition = assigned.get(groups[key])
@@ -215,13 +250,30 @@ def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
             gold.append(dict(id=key, time_semantics="latest", provenance=f"Orange/WikiFactDiff@{release}:{key}",
                              labels=[dict(aliases=[answer], support_sets=[[citation(record)]])
                                      for answer, record in zip(item["answers"], item["records"], strict=True)]))
-        write_json(out / f"{split}.public.json", dict(units=public))
-        write_json(out / f"{split}.truth.json", dict(units=gold))
-    write_json(out / "corpus.public.json", [entries[key]["records"][0] for key in sorted(entries)])
-    write_json(out / "exposure.json", exposure)
-    write_json(out / "census.json", dict(dataset="Orange/WikiFactDiff", configuration=WIKI_CONFIG, release=release,
-               raw_sha256=file_hash(raw), records=rows, attrition=dict(Counter(row["status"] for row in rows)),
-               raw_record_hashes="canonical projected Parquet fields" if Path(raw).suffix == ".parquet" else "JSONL line bytes",
-               salt=salt, group_sizes=dict(Counter(len(keys) for keys in members.values())),
-               counts=dict(Counter(assigned.values())), target=counts,
-               hashes={path.name: file_hash(path) for path in sorted(out.iterdir())}))
+        payloads[f"{split}.public.json"] = dict(units=public)
+        payloads[f"{split}.truth.json"] = dict(units=gold)
+    payloads["corpus.public.json"] = [entries[key]["records"][0] for key in sorted(entries)]
+    payloads["exposure.json"] = exposure
+    require(file_hash(raw) == preparation["raw_sha256"], "raw WikiFactDiff data changed during preparation")
+    stage = out.with_name(f".{out.name}.{uuid4().hex}.partial")
+    stage.mkdir(parents=True)
+    try:
+        for name, payload in payloads.items():
+            write_json(stage / name, payload)
+        census = dict(preparation, records=rows, attrition=dict(Counter(row["status"] for row in rows)),
+                      raw_record_hashes="canonical projected Parquet fields" if Path(raw).suffix == ".parquet" else "JSONL line bytes",
+                      group_sizes=dict(Counter(len(keys) for keys in members.values())), counts=dict(Counter(assigned.values())),
+                      hashes={name: file_hash(stage / name) for name in sorted(files)})
+        write_json(stage / "census.json", census)
+        try:
+            stage.rename(out)
+        except OSError:
+            if not cache or not out.is_dir():
+                raise
+            return receipt(verify_wiki_cache(out, preparation, files), True)
+    finally:
+        if stage.is_dir():
+            for name in (*files, "census.json"):
+                (stage / name).unlink(missing_ok=True)
+            stage.rmdir()
+    return receipt(census, False)

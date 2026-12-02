@@ -80,6 +80,8 @@ def audit_trace(trace, demands, events, arm, caps):
                     and attempt["accepted"] == item["accepted"] and attempt["applied"] == item["applied"]
                     and attempt["wire_bytes"] == len(payload)
                     and item["artifact_sha256"] == (digest(payload) if payload else None), "attempt bytes or clock differ")
+            require(all(attempt["started_at"] <= time <= attempt["checked_at"]
+                        for time in attempt.get("phase_times", {}).values()), "attempt barrier timestamp is out of bounds")
             if payload:
                 require(artifact["request"] == key and artifact["frontier"] == item["snapshot"], "wrong artifact identity")
             if item["time"] >= offer["deadline"]:

@@ -4,14 +4,18 @@ import csv
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import re
+from time import perf_counter_ns
 
 from ..wire import digest, encode, read_json, require
-from .data import connected_groups, normalize, source, write_json
+from .data import connected_groups, file_hash, normalize, source, valid_citation, write_json
 from .datasets import parquet_records
 from .replay import run_trace
+from .retrieval import words
 from .scoring import score_trace
-from .serve import ARMS, LIMITS
+from .serve import ARMS
 from .trace_audit import audit_trace
+
+VERSIONRAG_REVISION = "d19f2cc37d96dd936a2c18fad63618a55c8f43b2"
 
 
 def software_order(project, version):
@@ -24,6 +28,15 @@ def software_order(project, version):
     if project == "ros2" and version in ("humble", "iron", "jazzy", "kilted"):
         return Version(str(("humble", "iron", "jazzy", "kilted").index(version)))
     return Version(version)
+
+
+def versionqa_audit(root, legal):
+    with (root / "final_labels.csv").open(encoding="utf-8-sig", newline="") as stream:
+        labels = {row["audit_id"]: row for row in csv.DictReader(stream)}
+    with (root / "audit_sample.csv").open(encoding="utf-8-sig", newline="") as stream:
+        sample = [row for row in csv.DictReader(stream) if row["domain"] == ("legal" if legal else "software")]
+    require(len({int(row["evaluation_set_row"]) for row in sample}) == len(sample), "duplicate VersionQA audit row")
+    return {int(row["evaluation_set_row"]): row | {"verdict": labels[row["audit_id"]]["final_verdict"]} for row in sample}
 
 
 def versionqa_inputs(root, legal):
@@ -52,7 +65,8 @@ def versionqa_inputs(root, legal):
             version_dates = {version: (date(2000, 1, 1) + timedelta(days=i)).isoformat()
                              for i, version in enumerate(sorted(ordered, key=lambda value: (ordered[value], value)))}
         seen = set()
-        for row in sorted(versions, key=lambda item: item["chunk_id"]):
+        for row in sorted(versions, key=lambda item: (version_dates.get(item["version_raw"], ""),
+                                                        item["chunk_index"], item["chunk_id"])):
             version = row["version_raw"]
             if version not in version_dates:
                 continue
@@ -70,17 +84,23 @@ def versionqa_inputs(root, legal):
     with (root / "evaluation.csv").open(encoding="utf-8-sig", newline="") as stream:
         queries, answers = [], {}
         exact_seen = set()
-        for number, row in enumerate(csv.DictReader(stream), 1):
+        published_audit = versionqa_audit(root, legal)
+        for index, row in enumerate(csv.DictReader(stream)):
             row = {key.casefold(): value for key, value in row.items()}
             base = row["type"], row["question"]
-            identity = digest(encode([number, *base]))
+            identity = digest(encode([index + 1, *base]))
             if base in exact_seen:
                 excluded["repeated_question_text_retained"] += 1
             exact_seen.add(base)
             if not row["question"] or not row["answer"]:
                 excluded["malformed_question"] += 1
                 continue
-            queries.append(dict(id=identity, question=row["question"], category=row["type"], archive=True))
+            query = dict(id=identity, question=row["question"], category=row["type"], archive=True)
+            if audit := published_audit.get(index):
+                require(audit["question"] == row["question"] and audit["gold"] == row["answer"],
+                        "published reference audit differs from raw evaluation row")
+                excluded[f"released_reference_audit_{audit['verdict']}"] += 1
+            queries.append(query)
             answers[identity] = row["answer"]
     require(corpus and queries, "empty VersionQA release")
     return corpus, queries, answers, metadata, dict(excluded)
@@ -122,105 +142,403 @@ def arm_panel(registration):
             "no_version_filter": ARMS["B"] | {"retrieval": "hybrid"}}
 
 
-def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, stream=False, annotation=None, version_filter=False):
-    records = corpus
-    request = dict(demand, arrival=0, deadline=deadline)
-    events = []
-    if version_filter:
-        revisions = {record["revision"] for record in corpus
-                     if re.search(r"(?<![0-9A-Za-z.])v?" + re.escape(record["revision"]) + r"(?![0-9A-Za-z.])",
-                                  demand["question"])}
-        if revisions:
-            records = [row for row in corpus if row["revision"] in revisions]
+def version_hints(question, revisions):
+    return {revision for revision in revisions if re.search(r"(?<![0-9A-Za-z.])v?" + re.escape(revision)
+                                                            + r"(?![0-9A-Za-z]|\.[0-9A-Za-z])", question, re.IGNORECASE)}
+
+
+class LocalVersionGraph:
+    """Route by public titles and consecutive visible revisions only."""
+
+    def __init__(self, metadata):
+        self.documents = {(row["source_id"], row["revision"]): (row["group"], row["document"])
+                          for row in metadata.values()}
+
+    def route(self, question, visible):
+        started = perf_counter_ns()
+        query = " " + " ".join(words(question)) + " "
+        documents = defaultdict(lambda: defaultdict(dict))
+        for key, row in visible.items():
+            documents[self.documents[key]][key[1]][key] = row
+        named = {doc for doc in documents if self.matches(query, doc[1])}
+        if not named:
+            named = {doc for doc in documents if self.matches(query, doc[0])}
+        scoped = {doc: versions for doc, versions in documents.items() if not named or doc in named}
+        explicit = version_hints(question, {revision for versions in scoped.values() for revision in versions})
+        if (re.search(r"\b(change[ds]?|added|removed|replaced|introduced|amended|inserted|updated|modified|repealed)\b", query)
+                or (len(explicit) >= 2 and re.search(r"\b(differ(?:s|ence|ences)?|compare)\b", query))):
+            intent = "change"
+        elif re.search(r"\b(latest|oldest|first|last|list|available)\b.*\bversions?\b|\b(what|which)\b.*\bversions\b", query):
+            intent = "versions"
+        else:
+            intent = "content"
+        selected, edges = {}, 0
+        for doc, versions in scoped.items():
+            ordered = sorted(versions, key=lambda revision: (next(iter(versions[revision].values()))["effective_at"], revision))
+            hinted = [revision for revision in ordered if revision in explicit]
+            if explicit and not hinted:
+                continue
+            if intent == "versions":
+                candidates = hinted or ordered
+                if re.search(r"\b(latest|last)\b.*\bversion\b", query):
+                    candidates = candidates[-1:]
+                elif re.search(r"\b(oldest|first)\b.*\bversion\b", query):
+                    candidates = candidates[:1]
+                for revision in candidates:
+                    key = min(versions[revision])
+                    selected[key] = versions[revision][key]
+            elif intent == "change":
+                if len(hinted) >= 2:
+                    path = ordered[ordered.index(hinted[0]):ordered.index(hinted[-1]) + 1]
+                    pairs = list(zip(path, path[1:]))
+                else:
+                    pairs = [(before, after) for before, after in zip(ordered, ordered[1:]) if not hinted or after in hinted]
+                for before, after in pairs:
+                    old, new = versions[before], versions[after]
+                    for side, other in ((old, new), (new, old)):
+                        unchanged = {record["sha256"] for record in other.values()}
+                        selected.update((key, row) for key, row in side.items() if row["sha256"] not in unchanged)
+                    edges += 1
+            else:
+                for revision in hinted or ordered:
+                    selected.update(versions[revision])
+        if not selected:
+            selected = {key: row for versions in scoped.values() for revision, content in versions.items()
+                        if not explicit or revision in explicit for key, row in content.items()}
+        return selected, dict(intent=intent, named_documents=len(named), visible_documents=len(documents),
+                              explicit_versions=sorted(explicit), change_pairs=edges, routed_chunks=len(selected),
+                              routing_ns=perf_counter_ns() - started)
+
+    @staticmethod
+    def matches(question, public_name):
+        alias = re.sub(r"[^\w]+|_", " ", public_name).casefold().strip()
+        equivalents = {"golang": "go", "nodejs": "node js", "docker_engine": "docker"}
+        return bool(alias and (f" {alias} " in question or
+                              (public_name in equivalents and f" {equivalents[public_name]} " in question)))
+
+
+def transfer_label(label, corpus):
+    if label is None:
+        return
+    aliases, support = label["aliases"], label["support_sets"]
+    require(label.get("provenance") and isinstance(aliases, list)
+            and all(isinstance(alias, str) and alias.strip() for alias in aliases)
+            and isinstance(support, list) and (not aliases or bool(support))
+            and all(isinstance(spans, list) and spans and all(valid_citation(span, corpus) for span in spans)
+                    for spans in support),
+            "invalid independent transfer label or support span")
+
+
+def revision_prefix(corpus, through):
+    ordered = sorted(corpus, key=lambda row: row["effective_at"])
+    if through is not None:
+        require(isinstance(through, list) and len(through) == 2
+                and all(isinstance(value, str) and value for value in through),
+                "stream_after must name a public [source_id, revision]")
+        position = next((i for i, row in enumerate(ordered) if [row["source_id"], row["revision"]] == through), None)
+        require(position is not None, "stream_after revision is absent from public history")
+        return ordered[:position + 1]
+    return ordered
+
+
+def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, stream=False, annotation=None,
+                  version_filter=False, version_graph=None):
+    records, events = corpus, []
+    request = {key: demand[key] for key in ("id", "question", "as_of", "archive") if key in demand}
+    request.update(arrival=0, deadline=deadline)
+    through = annotation.get("stream_after") if stream and annotation is not None else None
     if stream:
-        by_date = sorted(enumerate(records), key=lambda item: (item[1]["effective_at"], item[0]))
+        ordered = revision_prefix(corpus, through)
+        transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in ordered})
         records = []
-        for i, (_, record) in enumerate(by_date):
+        for i, record in enumerate(ordered):
             events.append(dict(id=f"revision-{i}", arrival=i * 10_000, record=record))
         arrival = len(events) * 10_000
         request.update(arrival=arrival, deadline=arrival + deadline)
-    trace = run_trace(records, [request], events, serving.attempt, arm, caps, drain=False, ready_delay_ns=1_000_000)
+    elif annotation is not None:
+        transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in corpus})
+
+    attempt = serving.attempt
+    revisions = set()
+    if version_graph is not None:
+        def attempt(demand, visible, snapshot, arm, caps, account, phase):
+            selected, routing = version_graph.route(demand["question"], visible)
+            if not selected:
+                result = dict(frontier=snapshot, approved=None, reason="version_graph_empty", charges={})
+            else:
+                result = serving.attempt(demand, selected, snapshot, arm, caps, account, phase)
+            return dict(result, version_graph=routing)
+    elif version_filter:
+        revisions = version_hints(demand["question"], {record["revision"] for record in corpus})
+        if revisions:
+            def attempt(demand, visible, snapshot, arm, caps, account, phase):
+                selected = {key: row for key, row in visible.items() if key[1] in revisions}
+                if not selected:
+                    return dict(frontier=snapshot, approved=None, reason="version_filter_empty", charges={})
+                return serving.attempt(demand, selected, snapshot, arm, caps, account, phase)
+
+    trace = run_trace(records, [request], events, attempt, arm, caps, drain=False, ready_delay_ns=1_000_000)
     audit_trace(trace, [request], events, arm, caps)
     terminal, = trace["rows"]
     wire = read_json(terminal["artifact"]) if terminal["artifact"] else None
     assessed = None
-    if annotation:
-        assessed = score_trace(trace, [request], events, records, lambda *_: annotation)["rows"][0]
+    wrong_version = None
+    if annotation is not None:
+        assessed = score_trace(trace, [dict(request, group=demand.get("group", demand["id"]))], events, records,
+                               lambda *_: annotation)["rows"][0]
+        allowed = defaultdict(set)
+        for support in annotation["support_sets"]:
+            for span in support:
+                allowed[span["source_id"]].add(span["revision"])
+        if wire is not None and allowed:
+            wrong_version = any(span["source_id"] in allowed and span["revision"] not in allowed[span["source_id"]]
+                                for span in wire["citations"])
     candidate = wire["answer"] if wire else ""
+    explicitly_abstained = False
+    last = terminal["attempts"][-1] if terminal["attempts"] else {}
+    replies = last.get("reader", [])
+    if wire is None and terminal["checked_at"] < terminal["deadline"] and replies:
+        try:
+            explicitly_abstained = all(read_json(reply["text"].strip()) ==
+                                       {"answer": "UNKNOWN", "claims": [], "citations": []} for reply in replies)
+        except ValueError:
+            pass
     return dict(id=demand["id"], group=demand.get("group"), category=demand["category"],
-                published=wire is not None, native_normalized_exact=normalize(candidate) == normalize(expected),
-                strict=assessed, trace=trace)
+                published=wire is not None,
+                native_normalized_exact=(bool(wire) and normalize(candidate) == normalize(expected)
+                                         if expected is not None and through is None else None),
+                strict=assessed, wrong_version=wrong_version, abstained=explicitly_abstained,
+                version_filter=sorted(revisions), version_graph=last.get("version_graph"), stream_after=through, trace=trace)
 
 
-def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None):
-    out.mkdir(parents=True)
-    corpus, queries, answers, metadata, excluded = versionqa_inputs(root, legal)
-    provided = {} if annotations is None else read_json(Path(annotations).read_bytes())
-    require(provided.keys() <= answers.keys(), "strict VersionQA annotation references an unknown question")
+def retain_transfer_trace(out, row):
+    trace = row.pop("trace")
+    filename = "traces/" + digest(encode([row["id"], row["track"], row["arm"]])) + ".json"
+    path = out / filename
+    write_json(path, trace)
+    row.update(trace_path=filename, trace_sha256=file_hash(path))
+    return row
+
+
+def transfer_labels(path):
+    if path is None:
+        return {}, None
+    raw = Path(path).read_bytes()
+    return read_json(raw), digest(raw)
+
+
+def transfer_coverage(rows, annotation_sha256):
+    counts = {track: len({row["id"] for row in rows if row["track"] == track and row["strict"] is not None})
+              for track in ("static", "stream")}
+    missing = [track for track, count in counts.items() if count == 0]
+    return dict(strict_offers=counts, annotation_sha256=annotation_sha256,
+                coverage_reason=f"strict labels unavailable for {', '.join(missing)}" if missing else "")
+
+
+def published_versionrag(raw, data, answers, queries, audited):
+    document = read_json(raw)
+    models = document["models"]
+    require(document["revision"] == VERSIONRAG_REVISION
+            and document["data"] == {name: data[name] for name in ("evaluation.csv", "chunks.parquet")}
+            and all(isinstance(models.get(key), str) and models[key].strip() for key in ("generation", "embeddings"))
+            and type(document["index_ns"]) is int and document["index_ns"] >= 0,
+            "published VersionRAG artifact lacks matching data, revision or resource provenance")
+    by_id = {row["id"]: row for row in document["rows"]}
+    require(len(by_id) == len(document["rows"]) and by_id.keys() <= answers.keys(),
+            "published VersionRAG rows repeat or refer to another cohort")
+    for row in by_id.values():
+        require((row["answer"] is None or isinstance(row["answer"], str)) and
+                all(type(row[key]) is int and row[key] >= 0 for key in ("wall_ns", "input_tokens", "output_tokens")),
+                "published VersionRAG row lacks measured resource counts")
+    results = []
     for query in queries:
-        label = provided.get(query["id"])
-        if label:
-            require(label.get("group") and label.get("provenance") and label.get("time_semantics"),
+        key = query["id"]
+        if key in by_id:
+            row = by_id[key]
+            correct = bool(row["answer"] and normalize(row["answer"]) == normalize(answers[key]))
+            results.append(dict(id=key, category=query["category"], native_normalized_exact=correct,
+                                released_reference_audit=audited.get(key), **{field: row[field] for field in
+                                ("wall_ns", "input_tokens", "output_tokens")}))
+    return dict(source_sha256=digest(raw), revision=VERSIONRAG_REVISION, models=models, index_ns=document["index_ns"],
+                rows=results)
+
+
+def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None):
+    out.mkdir(parents=True)
+    (out / "traces").mkdir()
+    corpus, queries, answers, metadata, excluded = versionqa_inputs(root, legal)
+    audits = versionqa_audit(Path(root), legal)
+    audited = {digest(encode([index + 1, row["category"], row["question"]])): row["verdict"]
+               for index, row in audits.items()}
+    provided, annotation_sha256 = transfer_labels(annotations)
+    require(isinstance(provided, dict) and provided.keys() <= answers.keys(),
+            "strict VersionQA annotation references an unknown question")
+    reference = {(row["source_id"], row["revision"]): row for row in corpus}
+    for query in queries:
+        if query["id"] in provided:
+            label = provided[query["id"]]
+            require(isinstance(label, dict) and label.get("group") and label.get("provenance") and label.get("time_semantics"),
                     "strict transfer label lacks project or Act, provenance, or time semantics")
+            transfer_label(label, reference)
+            if label.get("stream_after") is not None:
+                require(label["time_semantics"] == "static_and_stream", "stream_after needs a strict stream label")
+                prefix = revision_prefix(corpus, label["stream_after"])
+                transfer_label(label, {(row["source_id"], row["revision"]): row for row in prefix})
             query["group"] = label["group"]
     if count is not None:
-        queries = sorted(queries, key=lambda row: digest(encode([17, row["category"], row["id"]])))[:count]
+        require(count > 0 and len(provided) <= count, "question budget would drop preregistered strict questions")
+        queries = sorted(queries, key=lambda row: (row["id"] not in provided,
+                         digest(encode([17, row["category"], row["id"]]))))[:count]
     write_json(out / "census.json", dict(source_revisions=len(corpus), offered=len(queries), excluded=excluded,
                                         independent_groups=sorted({row["group"] for row in queries if "group" in row}),
                                         source_granularity="released_chunk", strict_answers_available=len(provided)))
     write_json(out / "sources.json", metadata)
-    write_json(out / "public-questions.json", queries)
+    write_json(out / "public-questions.json", [{key: value for key, value in row.items() if key != "group"} for row in queries])
+    raw_files = {name: file_hash(Path(root) / name)
+                 for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv")}
+    arms = arm_panel(registration)
+    arms["local_version_graph"] = ARMS["B"] | {"retrieval": "hybrid"}
+    graph = LocalVersionGraph(metadata)
+    published = None
+    published_gold_pin = None
+    if versionrag_results:
+        external = Path(versionrag_results).read_bytes()
+        published = published_versionrag(external, raw_files, answers, queries, audited)
+        (out / "published-versionrag.json").write_bytes(external)
+        gold = out / "published-versionrag-gold.json"
+        write_json(gold, dict(answers=answers, audited=audited))
+        published_gold_pin = file_hash(gold)
+    write_json(out / "transfer-plan.json", dict(registration_sha256=digest(encode(registration)),
+               raw_files=raw_files, published_versionrag_sha256=published["source_sha256"] if published else None,
+               published_gold_sha256=published_gold_pin,
+               annotation_sha256=annotation_sha256, selected=[row["id"] for row in queries],
+               arms=arms))
     rows = []
-    for query in queries:
+    for i, query in enumerate(queries, 1):
+        print(f"Progress {i}/{len(queries)} VersionQA", flush=True)
         for track in ("static", "stream"):
-            for name, arm in arm_panel(registration).items():
+            for name, arm in arms.items():
                 label = provided.get(query["id"])
                 if track == "stream" and label and label.get("time_semantics") != "static_and_stream":
                     label = None
                 row = transfer_case(corpus, query, answers[query["id"]], serving, arm, registration["caps"],
                                     registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label,
-                                    version_filter=name == "version_hint_hybrid")
-                rows.append(dict(row, track=track, arm=name))
-    receipt = dict(domain="legal" if legal else "software", queries=len(queries), strict_labeled=len(provided), rows=rows)
+                                    version_filter=name == "version_hint_hybrid",
+                                    version_graph=graph if name == "local_version_graph" else None)
+                rows.append(retain_transfer_trace(out, dict(row, track=track, arm=name,
+                                                            released_reference_audit=audited.get(query["id"]))))
+    receipt = dict(domain="legal" if legal else "software", queries=len(queries), strict_labeled=len(provided), rows=rows,
+                   published_versionrag=published, **transfer_coverage(rows, annotation_sha256))
+    if published is None or len(published["rows"]) != len(queries):
+        gap = "published VersionRAG comparison unavailable for all matched questions"
+        receipt["coverage_reason"] = "; ".join(filter(None, (receipt["coverage_reason"], gap)))
     write_json(out / "receipt.json", receipt)
     return receipt
 
 
-def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None):
+def history_oracle(raw, cases):
+    if raw is None:
+        return []
+    released = read_json(Path(raw).read_bytes())
+    by_id = {row["question_id"]: row for row in released}
+    require(len(by_id) == len(released), "duplicate LongMemEval oracle question")
+    rows = []
+    for _, demand, offline, membership in cases:
+        key = demand["id"]
+        row = by_id.get(key)
+        require(row is not None and row["question"] == demand["question"] and row["answer"] == offline["answer"]
+                and row["question_type"] == demand["category"], "LongMemEval oracle question differs from cleaned release")
+        visible = set(row["haystack_session_ids"])
+        support = set(row["answer_session_ids"])
+        cleaned = set(offline["sessions"])
+        require(support <= visible, "LongMemEval oracle is missing an answer session")
+        rows.append(dict(id=key, category=demand["category"], oracle_sessions=len(visible), oracle_support=len(support),
+                         oracle_context_session_recall=1.0 if support else None,
+                         cleaned_sessions=len({item["session"] for item in membership.values()}),
+                         cleaned_support=len(cleaned), support_ids_match=cleaned == support))
+    return rows
+
+
+def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None):
     out.mkdir(parents=True)
+    (out / "traces").mkdir()
     input_rows = read_json(Path(raw).read_bytes())
     ids = [item["question_id"] for item in input_rows]
+    labels, annotation_sha256 = transfer_labels(annotations)
+    require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")
+    require(len(labels) <= count and len({key for key in ids if key in labels}) == len(labels), "invalid history label budget")
+    require(isinstance(upstream, (list, tuple)) and all(isinstance(key, str) for key in upstream)
+            and len(set(upstream)) == len(upstream) and set(upstream) <= set(ids), "invalid LongMemEval replication IDs")
     grouped = connected_groups(ids, ((item["question_id"], ["q:" + normalize(item["question"]),
                                  *("s:" + s for s in item["answer_session_ids"])]) for item in input_rows))
+    require(len({grouped[key] for key in labels}) == len(labels), "annotated histories must use independent groups")
     selected, excluded = {}, Counter()
-    for item in sorted(input_rows, key=lambda row: digest(encode([17, row["question_id"]]))):
+    for item in sorted(input_rows, key=lambda row: (row["question_id"] not in labels, row["question_id"] not in upstream,
+                                                    digest(encode([17, row["question_id"]])))):
         key = item["question_id"]
         try:
             records, question, offline, membership = history_inputs(item)
-        except (KeyError, ValueError, TypeError):
-            excluded["malformed_history"] += 1
+        except (KeyError, ValueError, TypeError) as exc:
+            reason = {"duplicate LongMemEval session ID": "duplicate_session_id",
+                      "post-question session in LongMemEval history": "post_question_session"}.get(str(exc), "malformed_history")
+            excluded[reason] += 1
             continue
         selected.setdefault(grouped[key], (records, question | {"group": grouped[key]}, offline, membership))
-    labels = {} if annotations is None else read_json(Path(annotations).read_bytes())
     cases = list(selected.values())[:count]
     require(cases, "no eligible history for transfer")
+    require(labels.keys() <= {demand["id"] for _, demand, _, _ in cases}, "annotated history is ineligible")
+    oracle_rows = history_oracle(oracle, cases)
+    for records, demand, _, _ in cases:
+        provided = labels.get(demand["id"], {})
+        require(isinstance(provided, dict) and provided.keys() <= {"static", "stream"}, "invalid history label tracks")
+        for track, label in provided.items():
+            require(isinstance(label, dict) and (track == "stream" or "stream_after" not in label), "invalid history label")
+            if "question" in label:
+                require(label.get("stream_after") is not None and isinstance(label["question"], str)
+                        and bool(label["question"].strip()), "invalid retimed public question")
+            visible = revision_prefix(records, label["stream_after"]) if label.get("stream_after") is not None else records
+            transfer_label(label, {(row["source_id"], row["revision"]): row for row in visible})
     write_json(out / "census.json", dict(offered=len(cases), groups=len(selected), excluded=dict(excluded),
-                                        cohort="native LongMemEval-S", strict_labeled=len(labels)))
+                                        cohort="native LongMemEval-S", strict_labeled=len(labels),
+                                        omitted_replication=sorted(set(upstream) - {demand["id"] for _, demand, _, _ in cases})))
+    write_json(out / "transfer-plan.json", dict(registration_sha256=digest(encode(registration)),
+               raw_sha256=file_hash(raw), annotation_sha256=annotation_sha256,
+               oracle_sha256=file_hash(oracle) if oracle is not None else None,
+               selected=[question["id"] for _, question, _, _ in cases],
+               retimed={key: {field: label["stream"][field] for field in ("stream_after", "question")
+                              if field in label["stream"]} for key, label in labels.items()
+                        if label.get("stream", {}).get("stream_after") is not None},
+               arms={key: arm_panel(registration)[key] for key in ("B", "C")}))
     rows = []
-    for records, demand, offline, membership in cases:
+    for i, (records, demand, offline, membership) in enumerate(cases, 1):
+        print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
         for track in ("static", "stream"):
+            label = labels.get(demand["id"], {}).get(track)
+            retimed = track == "stream" and label is not None and label.get("stream_after") is not None
+            question = demand
+            if retimed and "question" in label:
+                question = demand | {"question": label["question"]}
             for name in ("B", "C"):
                 arm = arm_panel(registration)[name]
-                label = labels.get(demand["id"], {}).get(track)
-                row = transfer_case(records, demand, offline["answer"], serving, arm, registration["caps"],
+                row = transfer_case(records, question, offline["answer"], serving, arm, registration["caps"],
                                     registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label)
                 terminal, = row["trace"]["rows"]
                 last = terminal["attempts"][-1] if terminal["attempts"] else {}
-                selected_sessions = {membership[key]["session"] for key, _ in last.get("ranking", [])}
-                supports = set(offline["sessions"])
+                ranked = {key for key, _ in last.get("ranking", [])}
+                selected_sessions = {membership[key]["session"] for key in ranked}
+                supports = set() if retimed else set(offline["sessions"])
+                turns = set() if retimed else set(offline["turns"])
+                independent = [{span["source_id"] for span in group} for group in label["support_sets"]] if label else []
+                retrieval_at = last.get("phase_times", {}).get("post_retrieval")
+                session_recall = len(selected_sessions & supports) / len(supports) if supports else None
                 row.update(track=track, arm=name, replication=demand["id"] in upstream,
-                           answerable=not offline["abstain"], session_recall=len(selected_sessions & supports) / len(supports)
-                           if supports else None, abstained=not row["published"])
-                rows.append(row)
-    write_json(out / "receipt.json", dict(histories=len(cases), rows=rows))
-    return dict(histories=len(cases), rows=rows)
+                           answerable=bool(label["aliases"]) if retimed else not offline["abstain"], session_recall=session_recall,
+                           session_recall_before_deadline=(session_recall if retrieval_at is not None
+                                                          and retrieval_at < terminal["deadline"]
+                                                          else 0 if supports else None),
+                           native_turn_recall=len(ranked & turns) / len(turns) if turns else None,
+                           turn_recall=max((len(ranked & group) / len(group) for group in independent), default=None))
+                rows.append(retain_transfer_trace(out, row))
+    receipt = dict(histories=len(cases), rows=rows, oracle=oracle_rows, **transfer_coverage(rows, annotation_sha256))
+    write_json(out / "receipt.json", receipt)
+    return receipt

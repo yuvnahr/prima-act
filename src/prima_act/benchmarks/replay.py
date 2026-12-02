@@ -106,7 +106,11 @@ class Stream:
                     selected = {key: eligible[key] for key in latest.values()}
             with self.ready:
                 self.log("capture", demand=request, snapshot=snapshot)
-            phase = lambda name: barrier(name, request, len(attempts) + 1)
+            phases = {}
+
+            def phase(name):
+                phases[name] = self.now()
+                barrier(name, request, len(attempts) + 1)
             result = attempt(demand, selected, snapshot, arm, caps, account, phase)
             artifact = result["approved"]
             before_encode = self.now()
@@ -120,7 +124,7 @@ class Stream:
                 checked = self.log("certificate", demand=request, applied=self.applied, accepted=accepted, snapshot=snapshot,
                                    artifact_sha256=digest(payload) if payload else None)
             result.update(started_at=started, checked_at=checked, accepted=accepted, applied=self.applied,
-                          encoding_ns=after_encode - before_encode, wire_bytes=len(payload or b""))
+                          encoding_ns=after_encode - before_encode, wire_bytes=len(payload or b""), phase_times=phases)
             attempts.append(result)
             if checked >= demand["deadline"]:
                 outcome = "deadline"
@@ -147,28 +151,37 @@ class Stream:
 
 
 def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_terminal=None, ready_delay_ns=50_000_000,
-              drain=True):
+              drain=True, observation_ns=0):
     require(demands and all(type(row["arrival"]) is int and 0 <= row["arrival"] <= row["deadline"] for row in demands),
             "invalid demand times")
     require(all(type(row["arrival"]) is int and 0 <= row["arrival"] for row in events), "invalid edit times")
-    schedule = sorted([(row["arrival"], 0, row["id"], row) for row in events] +
-                      [(row["arrival"], 1, row["id"], row) for row in demands])
+    schedule = sorted([(row["arrival"], 0, i, row) for i, row in enumerate(events)] +
+                      [(row["arrival"], 1, i, row) for i, row in enumerate(demands)])
+    require(type(observation_ns) is int and observation_ns >= 0, "invalid observation duration")
     origin = 0
     stream = Stream(records, lambda: perf_counter_ns() - origin, journal=journal)
     rows, errors = [], []
     cancelled = Event()
+    producer_done = False
 
     def produce():
+        nonlocal producer_done
         try:
             for arrival, kind, _, row in schedule:
-                delay = origin + arrival - perf_counter_ns()
-                if cancelled.wait(max(0, delay) / NS):
+                target = origin + arrival
+                while (delay := target - perf_counter_ns()) > 0:
+                    if cancelled.wait(delay / NS):
+                        return
+                if cancelled.is_set():
                     return
                 (stream.edit if kind == 0 else stream.offer)(row)
         except BaseException as exc:
             with stream.ready:
                 errors.append(exc)
-                stream.ready.notify()
+        finally:
+            with stream.ready:
+                producer_done = True
+                stream.ready.notify_all()
 
     thread = Thread(target=produce, name="benchmark-producer", daemon=True)
     origin = perf_counter_ns() + ready_delay_ns
@@ -180,12 +193,15 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
             on_terminal(row)
 
     try:
-        while len(rows) < len(demands):
+        while True:
             with stream.ready:
-                stream.ready.wait_for(lambda: stream.queue or errors or stream.applied < len(stream.events))
+                stream.ready.wait_for(lambda: stream.queue or errors or stream.applied < len(stream.events) or producer_done)
                 if errors:
                     raise errors[0]
                 stream.admit()
+                if producer_done and not stream.queue:
+                    require(len(rows) == len(demands), "producer finished without a terminal for every demand")
+                    break
                 work = stream.queue.popleft() if stream.queue else None
             if work:
                 stream.turn(work, attempt, arm, caps, lambda *_: None, finish)
@@ -195,7 +211,8 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
         thread.join()
     if errors:
         raise errors[0]
-    window_end = max(row["deadline"] for row in demands)
+    window_end = max(observation_ns, max(row["deadline"] for row in demands),
+                     max((row["arrival"] for row in events), default=0))
     delay = origin + window_end - perf_counter_ns()
     if drain and delay > 0:
         sleep(delay / NS)

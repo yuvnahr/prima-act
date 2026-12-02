@@ -1,0 +1,725 @@
+"""Regenerate release tables and registered decisions from retained artifacts."""
+import csv
+from collections import Counter, defaultdict
+from math import isclose
+from pathlib import Path, PurePosixPath
+import re
+
+from ..wire import digest, encode, read_json, require
+from .cells import audit_inference
+from .components import confirmation_totals, evidence_outcome, hotpot_inputs, timed_decision
+from .data import file_hash, write_json
+from .musique import musique_report
+from .natural import natural_tables
+from .pilot_audit import audit_pilot
+from .registration import calibration_report
+from .replay import NS
+from .secondary import factorial_contrasts, load_metrics, reference_prompts
+from .serve import ARMS
+from .statistics import bootstrap_cluster, paired_primary
+from .trace_audit import audit_trace
+from .terminal_audit import partial_terminals
+from .transfer import published_versionrag
+
+
+def read(path):
+    return read_json(path.read_bytes())
+
+
+def table(path, rows):
+    if not rows:
+        return
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    with path.open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def scored_receipt(path, verified):
+    """Join a completed stage to exactly one sealed result per planned cell."""
+    rows = read(path)["cells"]
+    keys = [row["key"] for row in rows]
+    require(len(keys) == len(set(keys)) and set(keys) == verified.keys(), "receipt does not cover its sealed grid")
+    for row in rows:
+        spec, score, seal_sha = verified[row["key"]]
+        require(row["arm"] == spec["arm_name"] and row["block"] == spec["block"] and row["seed"] == spec["seed"]
+                and row["offered"] == score["offered"] and row["rows"] == score["rows"]
+                and row["goodput"] == score["goodput_per_second"]
+                and row.get("seal_sha256", row.get("sha256")) == seal_sha,
+                f"receipt differs from sealed inputs and score for {row['key']}")
+    return rows
+
+
+def audit_stage_artifacts(run, matrix):
+    artifacts = {}
+    root = run.resolve()
+    for receipt in matrix:
+        if "artifact_scope" not in receipt:
+            continue
+        stage = receipt["id"]
+        artifact, sha = receipt["artifact"], receipt["sha256"]
+        require(receipt["artifact_scope"] == "run" and re.fullmatch(r"[A-Za-z0-9_-]+", stage),
+                f"invalid stage identifier or artifact scope: {stage}")
+        reported = {key: receipt.get(key) for key in ("controller_cpu_seconds", "worker_operation_cpu_seconds",
+                                                     "reader_cuda_stream_seconds")}
+        measured = defaultdict(int)
+        if pin := receipt.get("worker_resources_sha256"):
+            resource = (root / "logs" / f"{stage}.resources.jsonl").resolve()
+            require(resource.is_relative_to(root) and resource.is_file() and file_hash(resource) == pin,
+                    f"stage worker resource record differs from the matrix: {stage}")
+            for line in resource.read_bytes().splitlines():
+                worker = read_json(line)
+                if "controller_cpu_ns" in worker:
+                    value = worker["controller_cpu_ns"]
+                    require(type(value) is int and value >= 0 and "controller_cpu_seconds" not in measured,
+                            f"invalid controller CPU record: {stage}")
+                    measured["controller_cpu_seconds"] = value
+                    continue
+                for metric, value in worker["compute_ns"].items():
+                    require(type(value) is int and value >= 0, f"invalid worker resource value: {stage}")
+                    if metric.endswith("_cpu_ns"):
+                        measured["worker_operation_cpu_seconds"] += value
+                    if metric == "reader_cuda_stream_ns" and worker["device"] == "cuda":
+                        measured["reader_cuda_stream_seconds"] += value
+        require(all((type(value) in (int, float) and isclose(value, measured[key] / NS, abs_tol=1e-12)) if key in measured
+                    else value is None for key, value in reported.items()), f"stage resource totals differ from worker records: {stage}")
+        if artifact is None:
+            require(sha is None and receipt["status"] not in ("complete/audited", "partial"),
+                    f"stage needs a retained artifact: {stage}")
+            continue
+        name = PurePosixPath(artifact)
+        require(artifact and name.as_posix() == artifact and not name.is_absolute()
+                and ".." not in name.parts and ":" not in artifact and "\\" not in artifact,
+                f"invalid portable artifact path: {stage}")
+        path = (root / name).resolve()
+        require(path.is_relative_to(root) and path.is_file() and file_hash(path) == sha,
+                f"stage artifact differs from the matrix: {stage}")
+        artifacts[stage] = path
+    return artifacts
+
+
+def verify_primary_grid(grid, design):
+    config = design["primary"]
+    seeds = design["expected"]["primary_repeats"]
+    arms = {name: ARMS[name] for name in ("A", "B", "C", "D")}
+    arms["B"] = ARMS["B"] | {"retrieval": config["fixed"]}
+    if config["fixed"] != "full100":
+        arms["Full100"] = ARMS["Full100"]
+    pin = digest(encode(design))
+    blocks = defaultdict(list)
+    for spec in grid:
+        block, seed, arm = (spec[key] for key in ("block", "seed", "arm_name"))
+        require(arm in arms and spec["key"] == f"{block}-{seed}-{arm}" and spec["arm"] == arms[arm]
+                and spec["caps"] == design["caps"] and spec["registration_sha256"] == pin,
+                "primary cell differs from the frozen arm or registration")
+        blocks[block].append(spec)
+    pairings = {(seed, arm) for seed in seeds for arm in arms}
+    interval = max(1, round(NS / config["rate"]))
+    groups, identities, offered = set(), set(), 0
+    require(grid and len({spec["corpus_sha256"] for spec in grid}) == 1, "primary grid varies its initial corpus")
+    for cells in blocks.values():
+        first = cells[0]
+        require(len(cells) == len(pairings) and {(cell["seed"], cell["arm_name"]) for cell in cells} == pairings
+                and all(cell["demands"] == first["demands"] and cell["events"] == first["events"] for cell in cells),
+                "primary arms or repeats vary the planned offers or updates")
+        demands = first["demands"]
+        members = {row["group"] for row in demands}
+        ids = {row["id"] for row in demands}
+        first_arms = {next(cell["arm_name"] for cell in cells if cell["seed"] == seed) for seed in seeds}
+        require(len(first_arms) == len(seeds), "primary repeats must rotate their first arm")
+        require(0 < len(demands) == len(members) <= config["block_size"] and not groups.intersection(members)
+                and len(ids) == len(demands) and not identities.intersection(ids)
+                and all(row["arrival"] == i * interval and row["deadline"] == row["arrival"] + config["deadline_ns"]
+                        for i, row in enumerate(demands, 1)), "primary lineage or timing differs from the frozen design")
+        groups.update(members)
+        identities.update(ids)
+        offered += len(demands)
+    require(offered == config["count"] and offered * len(pairings) == design["expected"]["primary_demands"],
+            "primary offers differ from the frozen denominator")
+
+
+def campaign_report(run, out, registration=None):
+    run, out = Path(run), Path(out)
+    matrix = read(run / "matrix.json")
+    require(len({row["id"].casefold() for row in matrix}) == len(matrix), "duplicate campaign benchmark receipt")
+    artifacts = audit_stage_artifacts(run, matrix)
+    matrix = [row for row in matrix if row["id"] != "Report"]
+    expected = {row["id"]: row for row in matrix}
+    if census := artifacts.get("Prepared-Census"):
+        require("Prepare" in artifacts and read(artifacts["Prepare"])["census_sha256"] == file_hash(census),
+                "archived WikiFactDiff census differs from the verified split")
+    if archived := artifacts.get("Registration"):
+        require(registration is None or file_hash(registration) == file_hash(archived),
+                "supplied registration differs from the archived run registration")
+        registration = archived
+    out.mkdir(parents=True)
+    figures = out / "exhibits"
+    figures.mkdir()
+    summary = dict(benchmarks={key: row["status"] for key, row in expected.items()}, tables={}, primary=None)
+    design = read(registration) if registration else {}
+    if design:
+        summary["registration_sha256"] = file_hash(registration)
+    if any("artifact_scope" in row for row in matrix):
+        summary["tables"]["stages"] = [dict(row, argv=encode(row.get("argv", [])).decode("utf-8")) for row in matrix]
+    pilot = run / "B02"
+    pilot_complete = expected.get("B02-Audit", {}).get("status") == "complete/audited"
+    if pilot_complete or ((pilot / "inputs").is_dir() and (pilot / "pilot-plan.json").is_file()):
+        progress = audit_pilot(pilot / "inputs", pilot, require_full=pilot_complete)
+        summary["tables"]["pilot_cells"] = progress.pop("cells")
+        summary["tables"]["pilot_progress"] = [progress]
+    calibration = run / "Calibration"
+    calibration_complete = expected.get("Calibration", {}).get("status") == "complete/audited"
+    if calibration_complete or (calibration / "plan.json").is_file():
+        result = calibration_report(calibration)
+        require(not calibration_complete or (result["status"] == "complete/audited" and result["full_cohort"]),
+                "completed calibration is missing its audited 512-group cohort")
+        summary["tables"]["calibration"] = [result]
+    cases = []
+    verified = defaultdict(dict)
+    for card in ("B07", "B09", "B10", "B11", "B12"):
+        base = run / card
+        planned = base / "grid.json"
+        complete = expected.get(card, {}).get("status") == "complete/audited"
+        require(not complete or (planned.is_file() and (base / "receipt.json").is_file()),
+                f"completed benchmark lacks its grid or receipt: {card}")
+        if not planned.is_file():
+            continue
+        grid = read(planned)
+        keys = [spec["key"] for spec in grid]
+        require(len(keys) == len({key.casefold() for key in keys})
+                and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", key) and not key.endswith(".") for key in keys),
+                f"invalid or duplicate cell key for {card}")
+        if card == "B07" and design and "primary_repeats" in design["expected"]:
+            verify_primary_grid(grid, design)
+        if design and card in ("B09", "B10", "B11"):
+            registration_sha = digest(encode(design))
+            for spec in grid:
+                model = spec["model"]
+                if spec["worker"] == "alternate":
+                    model_matches = (card == "B11" and spec["settings"]["changed_role"] in ("reader", "reranker")
+                                     and model["manifest_sha256"] == design["secondary"]["alternate_manifest_sha256"])
+                else:
+                    model_matches = spec["worker"] == "registered" and model == design["model"]
+                require(spec["registration_sha256"] == registration_sha and model_matches,
+                        f"secondary grid does not match frozen registration: {card}")
+        for spec in grid:
+            directory = base / spec["key"]
+            sealed = directory / "sealed.json"
+            row = dict(card=card, key=spec["key"], planned=len(spec["demands"]), status="planned")
+            if sealed.is_file():
+                receipt = read(sealed)
+                require(receipt["status"] == "complete/audited"
+                        and receipt["files"].keys() == {"inputs.json", "trace.json", "audit.json"}
+                        and digest(encode(spec)) == receipt["inputs_sha256"] == receipt["files"]["inputs.json"]
+                        and all(file_hash(directory / name) == sha for name, sha in receipt["files"].items()),
+                        f"release audit digest differs for {card}/{spec['key']}")
+                row.update(status="complete/audited", sha256=file_hash(sealed))
+                score_path = directory / "score.json"
+                if score_path.exists():
+                    score = read(score_path)
+                    offered = {item["id"] for item in spec["demands"]}
+                    require(score["offered"] == row["planned"] == len(score["rows"]) == len(offered)
+                            and offered == {item["id"] for item in score["rows"]}
+                            and all(type(item["success"]) is bool for item in score["rows"])
+                            and score["successes"] == sum(item["success"] for item in score["rows"]),
+                            f"score denominator does not reconcile for {spec['key']}")
+                    row.update(successes=score["successes"], offered=score["offered"], score_sha256=file_hash(score_path))
+                    verified[card][spec["key"]] = spec, score, row["sha256"]
+                else:
+                    row["status"] = "sealed_unscored"
+            elif directory.exists():
+                row.update(status="incomplete", **partial_terminals(directory, spec))
+            cases.append(row)
+        require(not complete or len(verified[card]) == len(grid) > 0,
+                f"completed benchmark has an incomplete grid: {card}")
+    summary["cells"] = len(cases)
+    table(figures / "cells.csv", cases)
+
+    primary = run / "B07" / "receipt.json"
+    if primary.is_file():
+        cells = scored_receipt(primary, verified["B07"])
+        require(len(cells) == sum(row["card"] == "B07" for row in cases), "primary planned grid is incomplete")
+        if design:
+            require(all(spec["registration_sha256"] == digest(encode(design)) for spec, _, _ in verified["B07"].values())
+                    and sum(cell["offered"] for cell in cells) == design["expected"]["primary_demands"],
+                    "primary grid does not match frozen registration")
+        primary_spec = design.get("primary", {})
+        measure_cuda = design.get("model", {}).get("device") == "cuda"
+        enriched = []
+        for cell in cells:
+            spec, score, _ = verified["B07"][cell["key"]]
+            demands = {row["id"]: row for row in spec["demands"]}
+            trace = read(primary.parent / cell["key"] / "trace.json")
+            terminals = {row["id"]: row for row in trace["rows"]}
+            require(len(terminals) == len(trace["rows"]) and terminals.keys() == demands.keys(),
+                    "primary trace does not reconcile scored offers")
+            rows = []
+            for scored in score["rows"]:
+                demand = demands[scored["id"]]
+                terminal = terminals[scored["id"]]
+                require(scored["group"] == demand["group"], "scored lineage differs from primary grid")
+                reader_calls = [reply for attempt in terminal["attempts"] for reply in attempt.get("reader", ())]
+                times = [reply.get("cuda_stream_ns") for reply in reader_calls]
+                measured = sum(times) if measure_cuda and all(type(value) is int and value >= 0 for value in times) else None
+                rows.append(dict(scored, stratum=demand.get("stratum", "all"), reader_cuda_stream_ns=measured))
+            enriched.append(dict(cell, rows=rows, window_ns=trace["observation_window_ns"]))
+        cells = enriched
+        summary["primary"] = paired_primary(cells, draws=primary_spec.get("bootstrap_draws", 10_000),
+                                           seed=primary_spec.get("bootstrap_seed", 20261201),
+                                           mixture=primary_spec.get("mixture"), point_gain=primary_spec.get("point_gain", 0.03),
+                                           efficiency=primary_spec.get("efficiency"),
+                                           claim_resolution=design.get("inference") ==
+                                           "superiority_then_efficiency_then_transfer")
+        rows = []
+        for arm, values in summary["primary"]["arms"].items():
+            matching = [cell for cell in cells if cell["arm"] == arm]
+            scored = [row for cell in matching for row in cell["rows"]]
+            resource = Counter()
+            for row in scored:
+                resource.update(row["used"])
+            failure = Counter(reason for row in scored for reason in row["failures"] if row["published"])
+            measured = [row["reader_cuda_stream_ns"] for row in scored]
+            rows.append(dict(arm=arm, **values, strict_fraction=values["success"] / values["offered"],
+                             goodput_per_second=values["success"] * NS / sum(cell["window_ns"] for cell in matching),
+                             unsafe_per_offered=values["unsafe"] / values["offered"],
+                             unsafe_per_publication=values["unsafe"] / values["publication"] if values["publication"] else None,
+                             reader_cuda_seconds_per_offer=(sum(measured) / (NS * values["offered"])
+                                                            if all(value is not None for value in measured) else None),
+                             **{f"cost_per_offer_{key}": total / values["offered"] for key, total in resource.items()},
+                             **{f"release_{key}": total for key, total in failure.items()}))
+        summary["tables"]["primary"] = rows
+        summary["tables"]["primary_strata"] = [dict(stratum=stratum, arm=arm, **counts,
+                                                  strict_fraction=counts["success"] / counts["offered"])
+                                              for stratum, group in summary["primary"]["strata"].items()
+                                              for arm, counts in group.items()]
+
+    load = run / "B09" / "receipt.json"
+    if load.is_file():
+        rows = []
+        expiry = defaultdict(lambda: defaultdict(list))
+        for row in scored_receipt(load, verified["B09"]):
+            spec, score, _ = verified["B09"][row["key"]]
+            trace = read(load.parent / row["key"] / "trace.json")
+            metrics = load_metrics(spec, score, trace)
+            rows.append(metrics)
+            expiry[metrics["arm"], metrics["deadline_multiple"]][metrics["load_multiple"]].append(
+                metrics["expired_before_start"])
+        require(len(rows) == sum(row["card"] == "B09" for row in cases), "load planned grid is incomplete")
+        summary["tables"]["load_deadline"] = rows
+        bounds = []
+        for (arm, deadline), loads in sorted(expiry.items()):
+            clear = [value for value, counts in loads.items() if not any(counts)]
+            overflow = [value for value, counts in loads.items() if any(counts)]
+            lower, upper = max(clear, default=None), min(overflow, default=None)
+            bounds.append(dict(arm=arm, deadline_multiple=deadline, lowest_tested_load=min(loads),
+                               highest_tested_load=max(loads), highest_load_without_expiry=lower,
+                               lowest_load_with_expiry=upper,
+                               consistent_bracket=lower is None or upper is None or lower < upper))
+        summary["tables"]["load_expiry_bounds"] = bounds
+    factorial = run / "B10" / "receipt.json"
+    if factorial.is_file():
+        cells = scored_receipt(factorial, verified["B10"])
+        require(len(cells) == sum(row["card"] == "B10" for row in cases), "factorial planned grid is incomplete")
+        settings = design.get("primary", {})
+        receipt = read(factorial)
+        effects, interaction = factorial_contrasts(
+            cells, draws=settings.get("bootstrap_draws", 10_000), seed=settings.get("bootstrap_seed", 20261201))
+        require(effects == receipt["toggle_effects"] and interaction == receipt["retrieval_x_retry"],
+                "factorial receipt differs from paired sealed scores or the frozen bootstrap")
+        summary["tables"]["factorial_toggles"] = effects
+        summary["tables"]["factorial_interaction"] = [dict(contrast="retrieval_x_retry", point=interaction["point"],
+            ci95_lower=interaction["ci95"][0], ci95_upper=interaction["ci95"][1], clusters=interaction["clusters"],
+            draws=interaction["draws"], seed=interaction["seed"])]
+    robustness = run / "B11" / "receipt.json"
+    if robustness.is_file():
+        cells = scored_receipt(robustness, verified["B11"])
+        require(len(cells) == sum(row["card"] == "B11" for row in cases), "robustness planned grid is incomplete")
+        pairs = defaultdict(dict)
+        for cell in cells:
+            spec, score, _ = verified["B11"][cell["key"]]
+            demands = {row["id"]: row for row in spec["demands"]}
+            trace = read(robustness.parent / cell["key"] / "trace.json")
+            terminals = {row["id"]: row for row in trace["rows"]}
+            require(len(terminals) == len(trace["rows"]) and terminals.keys() == demands.keys(),
+                    "robustness trace does not reconcile the planned offers")
+            for row in score["rows"]:
+                demand = demands[row["id"]]
+                require(row["group"] == demand["group"], "robustness score differs from planned lineage")
+                group = pairs[cell["block"], cell["seed"], row["id"]]
+                require(cell["arm"] not in group, "duplicate robustness pair")
+                attempts = terminals[row["id"]]["attempts"]
+                rank = next((i for i, pair in enumerate(attempts[0]["dense_pool"], 1)
+                             if pair[0] == demand["lineage"]), None) if attempts else None
+                rank_band = "not_attempted" if not attempts else ("outside_pool" if rank is None else
+                             "ranks_65_100" if rank > 64 else "ranks_1_64")
+                group[cell["arm"]] = demand, row, cell["key"], rank, rank_band
+        arms = {cell["arm"] for cell in cells}
+        require("reference" in arms and len(arms) > 1 and all(group.keys() == arms for group in pairs.values()),
+                "incomplete robustness pairing")
+        strata, retrieval_strata = defaultdict(Counter), defaultdict(Counter)
+        witnesses = {}
+        for (block, seed, identity), group in sorted(pairs.items()):
+            demand, reference, reference_key, reference_rank, reference_band = group["reference"]
+            for arm, (variant, result, variant_key, variant_rank, variant_band) in sorted(group.items()):
+                if arm == "reference":
+                    continue
+                require(all(variant[key] == demand[key] for key in ("lineage", "group", "stratum", "arrival", "deadline")),
+                        "robustness comparison changes the paired workload")
+                delta = int(result["success"]) - int(reference["success"])
+                index = arm, demand["stratum"]
+                strata[index].update(pairs=1, reference_success=reference["success"], alternate_success=result["success"],
+                                     wins=delta > 0, losses=delta < 0, ties=delta == 0)
+                retrieval_strata[arm, reference_band, variant_band].update(pairs=1, reference_success=reference["success"],
+                    alternate_success=result["success"], wins=delta > 0, losses=delta < 0, ties=delta == 0)
+                if delta < 0:
+                    previous = witnesses.get(index)
+                    penalty = result["terminal_ns"] - reference["terminal_ns"]
+                    if previous is None or penalty > previous["terminal_delta_ns"]:
+                        witnesses[index] = dict(arm=arm, stratum=index[1], block=block, seed=seed, demand=identity,
+                                                reference_cell=reference_key, alternate_cell=variant_key,
+                                                reference_dense_rank=reference_rank, alternate_dense_rank=variant_rank,
+                                                alternate_outcome=result["outcome"],
+                                                alternate_failures="; ".join(result["failures"]), terminal_delta_ns=penalty)
+        summary["tables"]["robustness_slices"] = [dict(arm=arm, stratum=stratum, **counts,
+            yield_delta=(counts["alternate_success"] - counts["reference_success"]) / counts["pairs"])
+            for (arm, stratum), counts in sorted(strata.items())]
+        summary["tables"]["robustness_witnesses"] = [row for _, row in sorted(witnesses.items())]
+        summary["tables"]["robustness_retrieval_slices"] = [dict(arm=arm, reference_rank=base, alternate_rank=variant,
+            **counts, yield_delta=(counts["alternate_success"] - counts["reference_success"]) / counts["pairs"])
+            for (arm, base, variant), counts in sorted(retrieval_strata.items())]
+        tokenizer = read(robustness).get("tokenizer")
+        if tokenizer:
+            pin = tokenizer["alternate_manifest_sha256"]
+            require({spec["model"]["manifest_sha256"] for spec, _, _ in verified["B11"].values()
+                     if spec["settings"].get("changed_role") == "reader"} == {pin},
+                    "alternate tokenizer differs from the B11 reader grid")
+            expected = [item for item, _ in reference_prompts(robustness.parent, cells)]
+            require(len(expected) == len(tokenizer["rows"]), "tokenizer panel does not cover the retained reference prompts")
+            by_cap, counts = defaultdict(list), {}
+            for source, row in zip(expected, tokenizer["rows"], strict=True):
+                alternate_tokens = row["alternate_tokens"]
+                require(row == dict(source, alternate_tokens=alternate_tokens) and type(alternate_tokens) is int
+                        and alternate_tokens > 0 and counts.setdefault(source["prompt_sha256"], alternate_tokens) == alternate_tokens,
+                        "alternate tokenizer count does not match the retained prompt")
+                by_cap[source["cap"]].append((source["reference_tokens"], alternate_tokens))
+            summary["tables"]["robustness_tokenizer"] = [dict(cap=cap, prompts=len(tokens),
+                alternate_over_cap=sum(alternate > cap for _, alternate in tokens),
+                mean_token_delta=sum(alternate - reference for reference, alternate in tokens) / len(tokens),
+                max_alternate_tokens=max(alternate for _, alternate in tokens), alternate_manifest_sha256=pin)
+                for cap, tokens in sorted(by_cap.items())]
+    natural = run / "B12" / "receipt.json"
+    if natural.is_file():
+        rows, contrasts = natural_tables(natural.parent, scored_receipt(natural, verified["B12"]), verified["B12"], design)
+        summary["tables"]["natural_replay"] = rows
+        summary["tables"]["natural_contrast"] = contrasts
+    retrieval, retrieval_slices = [], []
+    for domain in ("scifact", "nfcorpus", "fiqa"):
+        path = run / "B04" / domain / "receipt.json"
+        if path.is_file():
+            receipt = read(path)
+            require(file_hash(path.with_name("logits.jsonl")) == receipt["cached_sha256"], "BEIR cached logits changed")
+            retrieval.extend(dict(dataset=domain, arm=arm, queries=receipt["queries"], pool_recall=receipt.get("pool_recall"),
+                                  no_positive_queries=receipt.get("no_positive_queries"), **value)
+                             for arm, value in receipt["fixtures"].items())
+            groups = defaultdict(list)
+            for row in receipt["rows"]:
+                if "lexical_overlap" not in row:
+                    continue
+                rank = row["first_relevant"]
+                bands = dict(dense_rank=("absent" if rank is None else "1-10" if rank <= 10 else
+                                        "11-32" if rank <= 32 else "33-64" if rank <= 64 else "65-100"),
+                             lexical_overlap=("none" if row["lexical_overlap"] == 0 else
+                                              "below_half" if row["lexical_overlap"] < 0.5 else "at_least_half"),
+                             question_length=("1-6" if row["length"] <= 6 else "7-12" if row["length"] <= 12 else "13_or_more"),
+                             positives=(str(row["positives"]) if row["positives"] < 2 else "2_or_more"))
+                for kind, band in bands.items():
+                    groups[kind, band].append(row)
+            for (kind, band), queries in sorted(groups.items()):
+                for arm in sorted(receipt["fixtures"]):
+                    n = len(queries)
+                    retrieval_slices.append(dict(dataset=domain, slice=kind, band=band, arm=arm, queries=n,
+                        pool_recall=sum(row["pool_recall"] for row in queries) / n,
+                        **{key: sum(row["metrics"][arm][key] for row in queries) / n for key in ("recall", "ndcg", "mrr", "pairs")}))
+    if retrieval:
+        summary["tables"]["retrieval"] = retrieval
+        arms = defaultdict(list)
+        for row in retrieval:
+            arms[row["arm"]].append(row)
+        summary["tables"]["retrieval_domains"] = [dict(arm=arm, domains=len(rows),
+            macro_recall=sum(row["recall"] for row in rows) / len(rows), macro_ndcg=sum(row["ndcg"] for row in rows) / len(rows),
+            worst_recall_domain=min(rows, key=lambda row: row["recall"])["dataset"],
+            worst_ndcg_domain=min(rows, key=lambda row: row["ndcg"])["dataset"],
+            efficient_on_all_three=(len(rows) == 3 and all(row.get("efficient_quality_preservation", False) for row in rows))
+                if arm in ("prefix", "probe68") else None) for arm, rows in sorted(arms.items())]
+    if retrieval_slices:
+        summary["tables"]["retrieval_slices"] = retrieval_slices
+    packing = run / "B05" / "receipt.json"
+    if packing.is_file():
+        panel = read(packing)
+        fields = ("required_coordinates", "retrieved_coordinates", "packed_coordinates", "cited_coordinates", "strict_success")
+        if "packing_metrics" not in panel:
+            summary["tables"]["evidence"] = [{key: row[key] for key in ("id", "track", *fields)} for row in panel["rows"]]
+        else:
+            directory = packing.parent
+            gold_path = directory / "gold-subset.json"
+            census_path = directory / "census.json"
+            census_pin = panel.get("census_sha256")
+            census_matches = file_hash(census_path) == census_pin or (
+                census_pin is None and expected["B05"]["status"] == "partial")
+            require(file_hash(gold_path) == panel["gold_sha256"] and census_matches,
+                    "Hotpot gold subset or exposure census changed")
+            gold = {item["_id"]: item for item in read(gold_path)}
+            census = read(census_path)
+            expected = {(identity, track) for identity in gold for track in ("native", "expanded")}
+            require(len(gold) == panel["offered"] and len(panel["rows"]) == len(expected)
+                    and {(row["id"], row["track"]) for row in panel["rows"]} == expected
+                    and len(census["offered"]) == len(gold) and set(census["offered"]) == gold.keys(),
+                    "Hotpot offers and gold subset differ")
+            methods = ("closure", "sentence", "coalesced")
+            predictions = {}
+            for track in ("native", "expanded"):
+                for method in methods:
+                    name = track if method == "closure" else f"{track}.{method}"
+                    path = directory / f"{name}.predictions.json"
+                    require(file_hash(path) == panel["prediction_hashes"][path.name], "Hotpot prediction file changed")
+                    predicted = read(path)
+                    require(predicted["answer"].keys() == predicted["sp"].keys() == gold.keys(), "Hotpot predictions omit offers")
+                    predictions[track, method] = predicted
+            evidence, by_arm = [], defaultdict(list)
+            for row in panel["rows"]:
+                identity, track = row["id"], row["track"]
+                item = gold[identity]
+                _, sentences, support = hotpot_inputs(item)
+                require(row["arms"].keys() == set(methods) and row["group"] == census["grouped"][identity],
+                        "Hotpot packing arms or paired lineage differ from the plan")
+                for method in methods:
+                    arm = row["arms"][method]
+                    filename = digest(encode([identity, track, method])) + ".json"
+                    trace_path = directory / "traces" / filename
+                    require(arm["trace"] == filename and file_hash(trace_path) == arm["trace_sha256"], "Hotpot release trace changed")
+                    artifact = read(trace_path)
+                    spec, trace = artifact["inputs"], artifact["trace"]
+                    require(len(spec["demands"]) == 1 and spec["demands"][0]["id"] == identity
+                            and spec["arm"]["strict"] and spec["arm"]["packing"] == method
+                            and spec["arm"]["retrieval"] == ("native_dense" if track == "native" else "prefix")
+                            and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == artifact["audit"],
+                            "Hotpot release trace differs from its static audit")
+                    terminal, = trace["rows"]
+                    diagnostic = arm["diagnostics"].get("coalesced" if method == "coalesced" else "per_atom")
+                    recomputed = evidence_outcome(terminal, item, sentences, support, diagnostic, packing=method)
+                    prediction = predictions[track, method]
+                    require(all(encode(arm[key]) == encode(value) for key, value in recomputed.items())
+                            and prediction["answer"][identity] == recomputed["answer"]
+                            and encode(prediction["sp"][identity]) == encode(recomputed["supports"]),
+                            "Hotpot prediction or failure attribution differs from its release trace")
+                    by_arm[track, method].append(recomputed)
+                    extra = ("unrestricted_coordinates", "closed_coordinates", "reader_correct", "published", "published_correct",
+                             "category", "prompt_tokens", "greedy_utility", "optimal_utility")
+                    evidence.append(dict(id=identity, group=row["group"], track=track, packing=method,
+                                         **{key: recomputed[key] for key in (*fields, *extra)}))
+            rows = []
+            for (track, method), arms in sorted(by_arm.items()):
+                metrics = {key: sum(arm["metrics"][key] for arm in arms) / len(arms) for key in arms[0]["metrics"]}
+                categories = dict(Counter(arm["category"] for arm in arms))
+                strict = sum(arm["strict_success"] for arm in arms)
+                require(panel["packing_metrics"][track][method] == dict(metrics, categories=categories, strict_successes=strict),
+                        "Hotpot packing totals do not reconcile")
+                rows.append(dict(track=track, packing=method, offered=len(arms), strict_successes=strict, **metrics,
+                                 **{f"count_{key}": value for key, value in categories.items()}))
+            summary["tables"]["evidence"] = evidence
+            summary["tables"]["evidence_arms"] = rows
+            indexed = {(row["track"], row["packing"], row["id"]): row for row in evidence}
+            contrasts = []
+            for track in ("native", "expanded"):
+                for comparator in ("sentence", "coalesced"):
+                    pairs = [(indexed[track, "closure", identity], indexed[track, comparator, identity]) for identity in sorted(gold)]
+                    matched = [dict(block=candidate["group"], weight=1,
+                                    delta=int(candidate["strict_success"]) - int(base["strict_success"]))
+                               for candidate, base in pairs if candidate["prompt_tokens"] == base["prompt_tokens"] > 0]
+                    interval = bootstrap_cluster(matched) if matched else None
+                    ci = interval["ci95"] if interval and interval["clusters"] > 1 else None
+                    contrasts.append(dict(track=track, comparator=comparator, offered_pairs=len(pairs),
+                        equal_measured_token_pairs=len(matched), independent_groups=len({row["group"] for row, _ in pairs}),
+                        strict_yield_delta=sum(int(c["strict_success"]) - int(b["strict_success"]) for c, b in pairs) / len(pairs),
+                        mean_prompt_token_delta=sum(c["prompt_tokens"] - b["prompt_tokens"] for c, b in pairs) / len(pairs),
+                        equal_token_strict_delta=interval["point"] if interval else None,
+                        equal_token_ci95_lower=ci[0] if ci else None, equal_token_ci95_upper=ci[1] if ci else None))
+            summary["tables"]["evidence_comparisons"] = contrasts
+    musique = run / "B05-MuSiQue"
+    if (musique / "receipt.json").is_file():
+        summary["tables"]["musique_sufficiency"] = [musique_report(musique)]
+    verification = run / "B06" / "receipt.json"
+    if verification.is_file():
+        receipt = read(verification)
+        confirmation, risk = [], []
+        if "by_track" in receipt:
+            require(receipt["cases"] == len(receipt["rows"])
+                    and receipt["by_track"].keys() == {row["track"] for row in receipt["rows"]},
+                    "confirmation coverage differs from retained proposals")
+        for track, arms in receipt.get("by_track", {"combined": receipt["totals"]}).items():
+            if "by_track" in receipt:
+                require(arms == confirmation_totals([row for row in receipt["rows"] if row["track"] == track]),
+                        "confirmation totals differ from retained proposals and decisions")
+            for arm, item in arms.items():
+                confirmation.append(dict(track=track, arm=arm, harm=item["harm"], repair=item["repair"],
+                    correct_starts=item["correct_starts"], faulty_starts=item["faulty_starts"], offered=item.get("offered"),
+                    correct_publications=item.get("correct_publications"), wrong_publications=item.get("wrong_publications"),
+                    work_per_repair=item.get("work_per_repair"), elapsed_ns=item.get("elapsed_ns"),
+                    **{f"count_{key}": value for key, value in item["transitions"].items()},
+                    **{f"false_approval_{key}": value for key, value in item.get("false_approvals_by_perturbation", {}).items()},
+                    **{f"semantic_{key}": value for key, value in item.get("semantic_confusion", {}).items()},
+                    **{f"used_{key}": value for key, value in item["used"].items()}))
+                risk.extend(dict(track=track, arm=arm, **row) for row in item.get("threshold_risk", []))
+        summary["tables"]["confirmation"] = confirmation
+        if risk:
+            summary["tables"]["confirmation_risk"] = risk
+        timed = defaultdict(Counter)
+        trace_directory = verification.parent / "timed-traces"
+        for row in receipt.get("rows", []):
+            if "timed" not in row:
+                continue
+            labels = {encode(item): correct for item, correct in zip(row["candidates"], row["proposal_labels"], strict=True)}
+            records = read(trace_directory / (digest(encode(row["id"])) + ".public.json"))
+            require({item["arm"] for item in row["timed"]} == {"ordinary", "recheck"} and len(row["timed"]) == 2,
+                    "timed confirmation does not cover both matched arms")
+            for item in row["timed"]:
+                filename = digest(encode([row["id"], item["arm"]])) + ".json"
+                trace_path = trace_directory / filename
+                require(item["trace"] == filename and item["sha256"] == file_hash(trace_path), "timed confirmation trace differs")
+                retained = read(trace_path)
+                spec, trace = retained["inputs"], retained["trace"]
+                require(spec["corpus_sha256"] == digest(encode(records))
+                        and spec["demands"][0]["id"] == row["id"] and spec["arm"]["recheck"] == (item["arm"] == "recheck")
+                        and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == retained["audit"],
+                        "timed confirmation differs from its retained audit")
+                audit_inference(trace, spec, records)
+                decision = timed_decision(trace, labels)
+                require(all(item[key] == value for key, value in decision.items()), "timed confirmation score differs")
+                timed[item["arm"]].update(offered=1, published=decision["published"], elapsed_ns=decision["elapsed_ns"],
+                    correct_publications=decision["final_correct"] is True, wrong_publications=decision["final_correct"] is False,
+                    needs_adjudication=decision["needs_adjudication"], **{f"outcome_{decision['outcome']}": 1},
+                    **{f"used_{key}": value for key, value in decision["used"].items()})
+        if timed:
+            summary["tables"]["confirmation_timed"] = [dict(arm=arm, **counts) for arm, counts in sorted(timed.items())]
+    transfer, version_routes, upstream_versionrag, transfer_pairs = [], [], [], []
+    for card in ("B08a-Software", "B08a-Legal", "B08b"):
+        path = run / card / "receipt.json"
+        if not path.exists():
+            continue
+        receipt = read(path)
+        if "strict_offers" in receipt:
+            plan = read(path.with_name("transfer-plan.json"))
+            expected_rows = {(identity, track, arm) for identity in plan["selected"]
+                             for track in ("static", "stream") for arm in plan["arms"]}
+            actual_rows = {(row["id"], row["track"], row["arm"]) for row in receipt["rows"]}
+            require(expected_rows == actual_rows and len(receipt["rows"]) == len(expected_rows)
+                    and receipt["annotation_sha256"] == plan["annotation_sha256"], f"incomplete transfer plan for {card}")
+            if plan.get("oracle_sha256"):
+                oracle = receipt["oracle"]
+                require([row["id"] for row in oracle] == plan["selected"]
+                        and all(0 <= row["oracle_support"] <= row["oracle_sessions"] for row in oracle),
+                        "LongMemEval oracle differs from the matched history cohort")
+                summary["tables"]["history_oracle_bound"] = oracle
+            for row in receipt["rows"]:
+                filename = "traces/" + digest(encode([row["id"], row["track"], row["arm"]])) + ".json"
+                retained = path.parent / filename
+                require(row["trace_path"] == filename and file_hash(retained) == row["trace_sha256"],
+                        f"transfer trace differs for {card}/{row['id']}")
+                if row["arm"] == "local_version_graph":
+                    attempts = read(retained)["rows"][0]["attempts"]
+                    require(row["version_graph"] == (attempts[-1].get("version_graph") if attempts else None),
+                            "version routing differs from its retained attempt")
+            if upstream := receipt.get("published_versionrag"):
+                directory = path.parent
+                source, gold = directory / "published-versionrag.json", directory / "published-versionrag-gold.json"
+                require(file_hash(source) == plan["published_versionrag_sha256"]
+                        and file_hash(gold) == plan["published_gold_sha256"], "VersionRAG comparison inputs changed")
+                truth = read(gold)
+                queries = read(directory / "public-questions.json")
+                require([query["id"] for query in queries] == plan["selected"]
+                        and upstream == published_versionrag(source.read_bytes(), plan["raw_files"], truth["answers"], queries, truth["audited"]),
+                        "VersionRAG comparison changed during report replay")
+                groups = defaultdict(list)
+                for row in upstream["rows"]:
+                    groups[row["category"]].append(row)
+                for category, observations in sorted(groups.items()):
+                    reviewed = [row for row in observations if row["released_reference_audit"] == "correct"]
+                    upstream_versionrag.append(dict(dataset=card, category=category, matched_questions=len(observations),
+                        native_exact=sum(row["native_normalized_exact"] for row in observations),
+                        author_reviewed=len(reviewed), author_reviewed_exact=sum(row["native_normalized_exact"] for row in reviewed),
+                        generation_model=upstream["models"]["generation"], embedding_model=upstream["models"]["embeddings"],
+                        index_ns=upstream["index_ns"], **{key: sum(row[key] for row in observations)
+                        for key in ("wall_ns", "input_tokens", "output_tokens")}))
+        strata = defaultdict(list)
+        for row in receipt["rows"]:
+            strata[row["track"], row["arm"], row["category"]].append(row)
+        for (track, arm, category), rows in sorted(strata.items()):
+            scored = [item["strict"] for item in rows if item["strict"] is not None]
+            reviewed = [row for row in rows if row.get("released_reference_audit") == "correct"]
+            native = [row for row in rows if row["native_normalized_exact"] is not None]
+            wrong_version = [row["wrong_version"] for row in rows if row.get("wrong_version") is not None]
+            answerability = [row for row in rows if "strict_offers" in receipt and type(row.get("answerable")) is bool]
+            predicted = sum(bool(row["abstained"]) for row in answerability)
+            unanswerable = sum(not row["answerable"] for row in answerability)
+            correct_abstentions = sum(row["abstained"] and not row["answerable"] for row in answerability)
+            recall = {}
+            for field in ("session_recall", "session_recall_before_deadline", "native_turn_recall", "turn_recall"):
+                known = [row[field] for row in rows if row.get(field) is not None]
+                recall[field] = sum(known) / len(known) if known else None
+                recall[f"{field}_offers"] = len(known)
+            routed = defaultdict(list)
+            for row in rows:
+                if route := row.get("version_graph"):
+                    routed[route["intent"]].append(route)
+            for intent, matches in sorted(routed.items()):
+                version_routes.append(dict(dataset=card, track=track, category=category, intent=intent, offers=len(matches),
+                    routed_chunks=sum(row["routed_chunks"] for row in matches), routing_ns=sum(row["routing_ns"] for row in matches),
+                    change_pairs=sum(row["change_pairs"] for row in matches)))
+            replication = [row for row in rows if row.get("replication")]
+            transfer.append(dict(dataset=card, track=track, arm=arm, category=category, offered=len(rows),
+                                 known_groups=len({row["group"] for row in rows if row["group"]}),
+                                 native_offers=len(native), native_exact=sum(row["native_normalized_exact"] for row in native),
+                                 author_reviewed_count=len(reviewed),
+                                 author_reviewed_exact=sum(row["native_normalized_exact"] is True for row in reviewed),
+                                 version_assessed=len(wrong_version), wrong_version_citations=sum(wrong_version),
+                                 abstention_offers=len(answerability), predicted_abstentions=predicted,
+                                 unanswerable=unanswerable, correct_abstentions=correct_abstentions,
+                                 abstention_precision=correct_abstentions / predicted if predicted else None,
+                                 abstention_recall=correct_abstentions / unanswerable if unanswerable else None,
+                                 replication_offers=len(replication),
+                                 replication_native_offers=sum(row["native_normalized_exact"] is not None for row in replication),
+                                 replication_native_exact=sum(row["native_normalized_exact"] is True for row in replication),
+                                 strict_labeled=len(scored), strict_successes=sum(row["success"] for row in scored),
+                                 cited_support_complete=sum(row.get("complete") is True for row in scored), **recall))
+        pairs = defaultdict(dict)
+        for row in receipt["rows"]:
+            if row["arm"] in ("B", "C") and row["strict"] is not None:
+                pairs[row["track"], row["id"]][row["arm"]] = row
+        for track in sorted({track for track, _ in pairs}):
+            matched = [arms for (kind, _), arms in pairs.items() if kind == track]
+            require(all(arms.keys() == {"B", "C"} and arms["B"]["group"] == arms["C"]["group"] for arms in matched),
+                    "transfer strict results do not match the paired offers")
+            sample = [dict(block=arms["C"]["group"], weight=1,
+                           delta=int(arms["C"]["strict"]["success"]) - int(arms["B"]["strict"]["success"])) for arms in matched]
+            if all(row["block"] for row in sample):
+                interval = bootstrap_cluster(sample)
+                ci = interval["ci95"] if interval["clusters"] > 1 else None
+                transfer_pairs.append(dict(dataset=card, track=track, matched=len(sample), independent_groups=interval["clusters"],
+                    strict_delta=interval["point"], lower95=ci[0] if ci else None, upper95=ci[1] if ci else None))
+    if transfer:
+        summary["tables"]["transfer"] = transfer
+    if transfer_pairs:
+        summary["tables"]["transfer_paired"] = transfer_pairs
+    if version_routes:
+        summary["tables"]["local_version_graph"] = version_routes
+    if upstream_versionrag:
+        summary["tables"]["published_versionrag"] = upstream_versionrag
+    for name, rows in summary["tables"].items():
+        table(figures / f"{name}.csv", rows)
+    if any(summary["tables"].get(key) for key in ("load_deadline", "retrieval", "evidence")):
+        from .plots import render_tables
+        render_tables(summary["tables"], figures)
+    summary["exhibit_sha256"] = {path.name: file_hash(path) for path in sorted(figures.iterdir())}
+    write_json(out / "summary.json", summary)
+    return {"benchmarks": summary["benchmarks"], "cells": len(cases), "exhibits": sorted(summary["tables"])}

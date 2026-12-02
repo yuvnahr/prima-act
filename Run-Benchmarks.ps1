@@ -1,0 +1,619 @@
+[CmdletBinding()]
+param(
+    [string]$DatasetRoot = 'datasets',
+    [string]$OutputRoot = 'runs/benchmarks',
+    [string]$Wheelhouse,
+    [string]$Registration,
+    [string]$PilotCheckpoint,
+    [string]$Study,
+    [string]$ApprovedBy,
+    [switch]$EstimationOnly,
+    [ValidateSet('auto', 'cpu', 'cuda')][string]$Device = 'auto',
+    [string]$WorkerPython,
+    [string]$AlternateModels,
+    [switch]$FixturesOnly
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'Continue'
+$root = $PSScriptRoot
+Push-Location $root
+$previousPythonPath = $env:PYTHONPATH
+$previousPath = $env:Path
+try {
+    $DatasetRoot = [IO.Path]::GetFullPath($DatasetRoot)
+    $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
+    $runName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $run = Join-Path $OutputRoot $runName
+    $logs = Join-Path $run 'logs'
+    New-Item -ItemType Directory -Path $logs -Force | Out-Null
+    $matrix = [Collections.Generic.List[object]]::new()
+
+    $cpu = @(Get-CimInstance Win32_Processor)
+    $os = Get-CimInstance Win32_OperatingSystem
+    $video = @(Get-CimInstance Win32_VideoController)
+    $freeRam = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+    $totalRam = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+    $cuda = @(if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
+        & nvidia-smi.exe --query-gpu=name,memory.total,memory.free,compute_cap,driver_version --format=csv,noheader,nounits
+    })
+    $freeVram = 0
+    if ($cuda.Count) {
+        $first = $cuda[0].Split(',')
+        if ($first.Count -eq 5) { [void][int]::TryParse($first[2].Trim(), [ref]$freeVram) }
+    }
+    if ($PilotCheckpoint -and -not $FixturesOnly) {
+        $PilotCheckpoint = [IO.Path]::GetFullPath($PilotCheckpoint)
+        $checkpointPlan = Join-Path $PilotCheckpoint 'pilot-plan.json'
+        if ($Device -eq 'auto' -and (Test-Path -LiteralPath $checkpointPlan -PathType Leaf)) {
+            $checkpointDevice = (Get-Content -LiteralPath $checkpointPlan -Raw | ConvertFrom-Json).model.device
+            if ($checkpointDevice -in @('cpu', 'cuda')) { $Device = $checkpointDevice }
+        }
+    }
+    if ($Device -eq 'auto') { $Device = if ($freeVram -ge 3072) { 'cuda' } else { 'cpu' } }
+    Write-Host ('CPU ' + (($cpu | ForEach-Object { "$($_.Name), $($_.NumberOfCores) cores, $($_.NumberOfLogicalProcessors) threads" }) -join ' | '))
+    Write-Host "RAM $freeRam GiB available / $totalRam GiB total"
+    if ($cuda.Count) {
+        Write-Host ('GPU ' + ($cuda -join ' | ') + ' (name, total MiB, free MiB, compute capability, driver)')
+    } else {
+        $names = ($video | ForEach-Object { $_.Name }) -join ' | '
+        Write-Host "GPU $names"
+    }
+    $fixtureHardware = $freeRam -ge 2 -and (Get-Command g++.exe -ErrorAction SilentlyContinue) -and
+        (Get-Command git.exe -ErrorAction SilentlyContinue)
+    $modelHardware = $freeRam -ge 4 -and ($Device -eq 'cpu' -or $freeVram -ge 3072)
+    $hardwareStatus = if ($fixtureHardware -and ($FixturesOnly -or $modelHardware)) { 'OK' } else { 'Needs attention' }
+    Write-Host "Hardware $hardwareStatus"
+    Write-Host "Proceeding with the combined sequential benchmark run. Results $run"
+    $gitRevision = if (Get-Command git.exe -ErrorAction SilentlyContinue) { & git rev-parse HEAD }
+    [ordered]@{
+        cpu = @($cpu | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors)
+        ram_available_gib = $freeRam
+        ram_total_gib = $totalRam
+        gpu = @($video | Select-Object Name, DriverVersion)
+        cuda = $cuda
+        device = $Device
+        revision = $gitRevision
+        hardware = $hardwareStatus
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $run 'hardware.json') -Encoding UTF8
+
+    function Write-Matrix {
+        $json = ConvertTo-Json -InputObject @($matrix.ToArray()) -Depth 10
+        $target = Join-Path $run 'matrix.json'
+        $pending = Join-Path $run 'matrix.partial'
+        [IO.File]::WriteAllText($pending, $json)
+        if ([IO.File]::Exists($target)) {
+            [IO.File]::Replace($pending, $target, (Join-Path $run 'matrix.previous.json'))
+        }
+        else { [IO.File]::Move($pending, $target) }
+    }
+
+    function Quote-WindowsArgument([string]$Argument) {
+        '"' + (($Argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    }
+
+    function Test-Python([string]$Executable, [string]$Code) {
+        $ErrorActionPreference = 'SilentlyContinue'
+        & $Executable -c $Code *> $null
+        return $LASTEXITCODE -eq 0
+    }
+
+    function Receipt([string]$Id, [string]$Name, [string]$Status, [string]$Reason, $Command, [double]$Seconds,
+                     [string]$Artifact, $StageProcessCpuSeconds) {
+        $stored = $null
+        $sha = $null
+        $controllerCpuSeconds = $null
+        $workerCpuSeconds = $null
+        $readerCudaSeconds = $null
+        $resources = Join-Path $logs "$Id.resources.jsonl"
+        $resourceSha = $null
+        if (Test-Path -LiteralPath $resources -PathType Leaf) {
+            foreach ($line in Get-Content -LiteralPath $resources -Encoding UTF8) {
+                $worker = $line | ConvertFrom-Json
+                if ($null -ne $worker.controller_cpu_ns) { $controllerCpuSeconds = $worker.controller_cpu_ns / 1e9 }
+                foreach ($metric in $worker.compute_ns.PSObject.Properties) {
+                    if ($metric.Name -like '*_cpu_ns') { $workerCpuSeconds += [long]$metric.Value / 1e9 }
+                    if ($worker.device -eq 'cuda' -and $metric.Name -eq 'reader_cuda_stream_ns') {
+                        $readerCudaSeconds += [long]$metric.Value / 1e9
+                    }
+                }
+            }
+            $resourceSha = (Get-FileHash -LiteralPath $resources -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        if ($Artifact -and (Test-Path -LiteralPath $Artifact -PathType Leaf)) {
+            $stored = [IO.Path]::GetFullPath($Artifact)
+            if (-not $stored.StartsWith($run + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+                $inputDirectory = Join-Path $run "inputs/$Id"
+                [void][IO.Directory]::CreateDirectory($inputDirectory)
+                $stored = Join-Path $inputDirectory (Split-Path -Leaf $Artifact)
+                Copy-Item -LiteralPath $Artifact -Destination $stored
+            }
+            $sha = (Get-FileHash -LiteralPath $stored -Algorithm SHA256).Hash.ToLowerInvariant()
+            $stored = $stored.Substring($run.Length + 1).Replace('\', '/')
+        }
+        $row = [ordered]@{
+            id = $Id
+            name = $Name
+            status = $Status
+            reason = $Reason
+            argv = @($Command)
+            elapsed_seconds = $Seconds
+            stage_process_cpu_seconds = $StageProcessCpuSeconds
+            controller_cpu_seconds = $controllerCpuSeconds
+            worker_operation_cpu_seconds = $workerCpuSeconds
+            reader_cuda_stream_seconds = $readerCudaSeconds
+            worker_resources_sha256 = $resourceSha
+            artifact_scope = 'run'
+            artifact = $stored
+            sha256 = $sha
+        }
+        $position = 0
+        while ($position -lt $matrix.Count -and $matrix[$position].id -ne $Id) { $position++ }
+        if ($position -eq $matrix.Count) { $matrix.Add($row) } else { $matrix[$position] = $row }
+        Write-Matrix
+        Write-Host "$Id $Status$(if ($Reason) { ' | ' + $Reason })"
+    }
+
+    function Get-PilotOfferProgress([string]$Directory) {
+        $planPath = Join-Path $Directory 'pilot-plan.json'
+        $cellRoot = Join-Path $Directory 'cells'
+        if (-not (Test-Path -LiteralPath $planPath) -or -not (Test-Path -LiteralPath $cellRoot)) { return }
+        try {
+            $plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+            $count = [int]$plan.count
+            $arms = @($plan.arms.PSObject.Properties).Count
+            $repeats = @($plan.seeds).Count
+            if ($count -lt 1 -or $arms -lt 1 -or $repeats -lt 1) { return }
+            $planned = 2 * [math]::Min(32, $count) + ($arms * $repeats + 1) * $count
+            $completed = 0
+            foreach ($cell in [IO.Directory]::EnumerateDirectories($cellRoot)) {
+                if ([IO.File]::Exists((Join-Path $cell 'sealed.json'))) {
+                    $spec = Get-Content -LiteralPath (Join-Path $cell 'inputs.json') -Raw | ConvertFrom-Json
+                    $completed += @($spec.demands).Count
+                    continue
+                }
+                $terminal = Join-Path $cell 'partial-terminals'
+                if ([IO.Directory]::Exists($terminal)) {
+                    foreach ($file in [IO.Directory]::EnumerateFiles($terminal, '*.json')) { $completed++ }
+                }
+            }
+            if ($completed -le $planned) { [pscustomobject]@{ completed = $completed; planned = $planned } }
+        } catch {
+            # The producer may still be writing the plan or preparing a cell.
+        }
+    }
+
+    function Invoke-Stage {
+        param(
+            [string]$Id, [string]$Name, [string]$Exe, [string[]]$Arguments,
+            [string]$Datasets = 'OK', [bool]$Hardware = $true, [bool]$Gpu = $false,
+            [int]$Estimate = 60, [string]$Missing, [string]$Artifact, [string]$Partial
+        )
+        $gpuLabel = if ($Gpu) { 'yes' } else { 'no' }
+        $hwLabel = if ($Hardware) { 'OK' } else { 'unavailable' }
+        Write-Host "$Id $Name | datasets $Datasets | hardware $hwLabel | GPU $gpuLabel"
+        $command = @($Exe) + $Arguments
+        if ($Missing -or -not $Hardware) {
+            if (-not $Missing) { $Missing = 'hardware preflight did not pass' }
+            Receipt $Id $Name 'blocked' $Missing $command 0 $Artifact
+            return $false
+        }
+        $stdout = Join-Path $logs "$Id.stdout.log"
+        $stderr = Join-Path $logs "$Id.stderr.log"
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $pilotBaseline = 0
+        if ($Id -eq 'B02') { $pilotBaseline = [int](Get-PilotOfferProgress (Split-Path -Parent $Artifact)).completed }
+        $process = $null
+        $outFile = $null
+        $errorFile = $null
+        $cpuSeconds = $null
+        try {
+            $argv = ($Arguments | ForEach-Object { Quote-WindowsArgument $_ }) -join ' '
+            $start = [Diagnostics.ProcessStartInfo]::new($Exe, $argv)
+            $start.WorkingDirectory = $root
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.EnvironmentVariables['PRIMA_STAGE_RESOURCES'] = Join-Path $logs "$Id.resources.jsonl"
+            $outFile = [IO.FileStream]::new($stdout, 'CreateNew', 'Write', 'ReadWrite', 1, $true)
+            $errorFile = [IO.FileStream]::new($stderr, 'CreateNew', 'Write', 'ReadWrite', 1, $true)
+            $process = [Diagnostics.Process]::Start($start)
+            $copyOut = $process.StandardOutput.BaseStream.CopyToAsync($outFile)
+            $copyError = $process.StandardError.BaseStream.CopyToAsync($errorFile)
+            $pilotProgress = $null
+            $nextPilotPoll = 0
+            do {
+                $elapsed = $clock.Elapsed.TotalSeconds
+                $percent = [int][math]::Min(95, 100 * $elapsed / [math]::Max(1, $Estimate))
+                $seconds = [int][math]::Max(0, $Estimate - $elapsed)
+                $last = Get-Content -LiteralPath $stdout -Tail 1 -ErrorAction SilentlyContinue
+                $display = if ($last -and $last.Length -lt 130) { $last } else { 'Running' }
+                if ($display -match '^Progress ([0-9]+)/([0-9]+) ' -and [int]$Matches[1] -gt 1) {
+                    $completed = [int]$Matches[1] - 1
+                    $planned = [int]$Matches[2]
+                    $percent = [int](100 * $completed / $planned)
+                    $seconds = [int]($elapsed * ($planned - $completed) / $completed)
+                }
+                if ($Id -eq 'B02') {
+                    if ($elapsed -ge $nextPilotPoll) {
+                        $pilotProgress = Get-PilotOfferProgress (Split-Path -Parent $Artifact)
+                        $nextPilotPoll = $elapsed + 5
+                    }
+                    if ($pilotProgress.completed -gt 0) {
+                        $completed = $pilotProgress.completed
+                        $planned = $pilotProgress.planned
+                        $percent = [int][math]::Min(99, 100 * $completed / $planned)
+                        if ($completed -gt $pilotBaseline) {
+                            $seconds = [int]($elapsed * ($planned - $completed) / ($completed - $pilotBaseline))
+                        }
+                        $display = "$completed of $planned offers recorded"
+                    }
+                }
+                $eta = if ($seconds -gt 0) { "ETA about ${seconds}s" } else { 'ETA pending' }
+                $activity = if ($Id -eq 'B00' -and $display -match '^(baseline-omission|audit-|diagnose-|summary-)') {
+                    'B01 Offline evaluator acceptance'
+                } else { "$Id $Name" }
+                Write-Progress -Activity $activity -Status "$display | $eta" -PercentComplete $percent
+                if (-not $process.HasExited) { Start-Sleep -Milliseconds 500 }
+            } while (-not $process.HasExited)
+            $process.WaitForExit()
+            try { $cpuSeconds = $process.TotalProcessorTime.TotalSeconds } catch { }
+            [Threading.Tasks.Task]::WaitAll(@($copyOut, $copyError))
+            $outFile.Dispose()
+            $errorFile.Dispose()
+            $outFile = $null
+            $errorFile = $null
+            Write-Progress -Activity "$Id $Name" -Completed
+            if ($process.ExitCode -ne 0) {
+                Get-Content -LiteralPath $stderr -Tail 8 | ForEach-Object { Write-Host $_ }
+                $evidence = if ($Artifact -and (Test-Path -LiteralPath $Artifact -PathType Leaf)) { $Artifact } else { $stderr }
+                Receipt $Id $Name 'failed' "exit $($process.ExitCode), see logs/$Id.stderr.log" $command $clock.Elapsed.TotalSeconds $evidence $cpuSeconds
+                return $false
+            }
+            if ($Artifact -and -not (Test-Path -LiteralPath $Artifact -PathType Leaf)) {
+                Receipt $Id $Name 'failed' "expected result file is missing at $Artifact" $command $clock.Elapsed.TotalSeconds $stderr $cpuSeconds
+                return $false
+            }
+            if (($Id -like 'B08*' -or $Id -in @('B05', 'B05-MuSiQue', 'B06', 'B11', 'B12')) -and -not $Partial) {
+                $coverageReceipt = Get-Content -Raw -LiteralPath $Artifact | ConvertFrom-Json
+                $Partial = $coverageReceipt.coverage_reason
+            }
+            $status = if ($Partial) { 'partial' } else { 'complete/audited' }
+            if (-not $Artifact) { $Artifact = $stdout }
+            Receipt $Id $Name $status $Partial $command $clock.Elapsed.TotalSeconds $Artifact $cpuSeconds
+            return $true
+        } catch {
+            Write-Progress -Activity "$Id $Name" -Completed
+            Receipt $Id $Name 'failed' $_.Exception.Message $command $clock.Elapsed.TotalSeconds $stderr $cpuSeconds
+            return $false
+        } finally {
+            if ($process) {
+                if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+                $process.Dispose()
+            }
+            if ($outFile) { $outFile.Dispose() }
+            if ($errorFile) { $errorFile.Dispose() }
+        }
+    }
+
+    $py = Join-Path $root '.venv/Scripts/python.exe'
+    $planned = if ($FixturesOnly) { @('B00', 'B01', 'B03') } else {
+        @('B00', 'B01', 'B02', 'B03', 'B04-scifact', 'B04-nfcorpus', 'B04-fiqa', 'B05', 'B05-MuSiQue', 'B06',
+          'B07', 'B08a-Software', 'B08a-Legal', 'B08b', 'B09', 'B10', 'B11', 'B12')
+    }
+    foreach ($id in $planned) { $matrix.Add([ordered]@{ id = $id; status = 'planned' }) }
+    Write-Matrix
+    $setupOk = Test-Path -LiteralPath $py
+    if (-not $setupOk) {
+        $launcher = 'py.exe'
+        $setupOk = Invoke-Stage -Id 'Setup-Python' -Name 'Create CPython 3.14 controller environment' -Exe $launcher `
+            -Arguments @('-3.14', '-m', 'venv', (Join-Path $root '.venv')) -Estimate 30
+    }
+    $env:PYTHONPATH = Join-Path $root 'src'
+    $env:Path = (Join-Path $root '.venv/Scripts') + [IO.Path]::PathSeparator + $env:Path
+    $bench = @('-m', 'prima_act.benchmarks')
+    $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
+    [void](Invoke-Stage -Id 'Benchmark-CLI' -Name 'Archive the benchmark command interface' -Exe $py `
+        -Arguments ($bench + '--help') -Missing $fixtureMissing -Estimate 10 `
+        -Artifact (Join-Path $logs 'Benchmark-CLI.stdout.log'))
+    $fixture = Join-Path $run 'fixtures'
+    Write-Host 'B01 Evaluator acceptance follows the B00 fixture runs in the same clean export.'
+    $fixtureArgs = @((Join-Path $root 'tools/verify_fixture.py'), '--out', $fixture)
+    if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', [IO.Path]::GetFullPath($Wheelhouse)) }
+    $fixturesOk = Invoke-Stage -Id 'B00' -Name 'Shipped tests and baseline fixture parity' -Exe $py -Arguments $fixtureArgs `
+        -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate 120 -Artifact (Join-Path $fixture 'receipt.json')
+    Write-Host "B01 Evaluator acceptance | datasets $(if ($fixturesOk) { 'OK' } else { 'needed' }) | hardware $hardwareStatus | GPU no"
+    if ($fixturesOk) {
+        Receipt 'B01' 'Evaluator acceptance' 'complete/audited' '' (@($py) + $fixtureArgs) 0 (Join-Path $fixture 'receipt.json')
+    } else {
+        Receipt 'B01' 'Evaluator acceptance' 'blocked' 'clean fixture and evaluator verification did not complete' @() 0 ''
+    }
+
+    $racePath = Join-Path $run 'B03'
+    $cacheOk = $false
+    $preparedOk = $false
+    $inferenceOk = $false
+    $pilotOk = $false
+    $calOk = $false
+    $preparedRoot = Join-Path $DatasetRoot 'prepared/wikifactdiff'
+    $prepared = $preparedRoot
+    $pilot = Join-Path $run 'B02'
+    $calibration = Join-Path $run 'Calibration'
+    $pilotEstimate = 10800
+    $primaryEstimate = 118800
+    if (-not $FixturesOnly) {
+        $naturalPublic = Join-Path $DatasetRoot 'natural/public.json'
+        $naturalTruth = Join-Path $DatasetRoot 'natural/truth.json'
+        $hasNatural = (Test-Path -LiteralPath $naturalPublic -PathType Leaf) -and
+            (Test-Path -LiteralPath $naturalTruth -PathType Leaf)
+        if (-not $Registration) { $Registration = Join-Path $DatasetRoot 'registration.json' }
+        $Registration = [IO.Path]::GetFullPath($Registration)
+        $cacheOk = Invoke-Stage -Id 'Datasets' -Name 'Acquire or verify shared public data' -Exe $py `
+            -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Datasets 'cache or one-time download' `
+            -Missing $fixtureMissing -Estimate 180 -Artifact (Join-Path $DatasetRoot 'datasets.json')
+        if ($cacheOk) {
+            $dataCheck = "import packaging, pyarrow, matplotlib; assert (packaging.__version__, pyarrow.__version__, matplotlib.__version__) == ('26.4', '23.0.1', '3.10.8')"
+            $dataOk = Test-Python $py $dataCheck
+            if (-not $dataOk) {
+                $dataOk = Invoke-Stage -Id 'DataInstall' -Name 'Install pinned data and figure environment' -Exe $py `
+                    -Arguments @('-m', 'pip', 'install', 'pyarrow==23.0.1', 'packaging==26.4', 'matplotlib==3.10.8') -Estimate 60
+            }
+            $exposure = Join-Path $DatasetRoot 'exposure.json'
+            if (-not (Test-Path -LiteralPath $exposure)) {
+                [IO.File]::WriteAllText($exposure, '{"release_fresh":null,"prefix_risk":null,"exact_diagnostics":null,"temporal_confirm":null,"prima_act":null}')
+            }
+            $prepare = $bench + @('prepare-wiki', '--raw', (Join-Path $DatasetRoot 'wikifactdiff/legacy.parquet'),
+                '--release', 'bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea', '--exposure', $exposure, '--out', $preparedRoot, '--cache')
+            $prepareLog = Join-Path $logs 'Prepare.stdout.log'
+            $prepareMissing = if (-not $dataOk) { 'the pinned data environment is unavailable' }
+            $preparedOk = Invoke-Stage -Id 'Prepare' -Name 'Build or verify the WikiFactDiff split' -Exe $py `
+                -Arguments $prepare -Missing $prepareMissing -Estimate 60 -Artifact $prepareLog
+            if ($preparedOk) {
+                try {
+                    $result = Get-Content -LiteralPath $prepareLog -Raw | ConvertFrom-Json
+                    $census = Join-Path $result.prepared 'census.json'
+                    if ((Get-FileHash -LiteralPath $census -Algorithm SHA256).Hash -ne $result.census_sha256) {
+                        throw 'Prepared WikiFactDiff census changed before archive'
+                    }
+                    Receipt 'Prepared-Census' 'WikiFactDiff split manifest' 'complete/audited' '' @() 0 $census
+                    $prepared = $result.prepared
+                } catch {
+                    $preparedOk = $false
+                    Receipt 'Prepared-Census' 'WikiFactDiff split manifest' 'failed' $_.Exception.Message @() 0 ''
+                }
+            }
+        }
+        if (-not $WorkerPython) { $WorkerPython = Join-Path $root '.model-venv/Scripts/python.exe' }
+        $WorkerPython = [IO.Path]::GetFullPath($WorkerPython)
+        $workerReady = Test-Path -LiteralPath $WorkerPython
+        if ($modelHardware -and $fixturesOk -and -not $workerReady) {
+            $workerReady = Invoke-Stage -Id 'WorkerPython' -Name 'Create isolated model environment' -Exe 'py.exe' `
+                -Arguments @('-3.10', '-m', 'venv', (Split-Path (Split-Path $WorkerPython))) -Estimate 45
+        }
+        $modelCache = Join-Path $DatasetRoot 'models'
+        $models = Join-Path $modelCache "models-$Device.json"
+        if ($modelHardware -and $fixturesOk -and $workerReady) {
+            $versionCheck = "from importlib.metadata import version; assert version('torch').startswith('2.9.1'); assert version('transformers') == '4.57.6'; assert version('bitsandbytes') == '0.49.2'"
+            if (-not (Test-Python $WorkerPython $versionCheck)) {
+                $workerReady = Invoke-Stage -Id 'WorkerPip' -Name 'Update the worker package installer' -Exe $WorkerPython `
+                    -Arguments @('-m', 'pip', 'install', 'pip==26.2.1') -Estimate 30
+                if ($workerReady) {
+                    $torch = if ($Device -eq 'cuda') {
+                        @('torch==2.9.1+cu126', '--index-url', 'https://download.pytorch.org/whl/cu126')
+                    } else {
+                        @('torch==2.9.1+cpu', '--index-url', 'https://download.pytorch.org/whl/cpu')
+                    }
+                    $workerReady = Invoke-Stage -Id 'WorkerTorch' -Name 'Install pinned PyTorch' -Exe $WorkerPython `
+                        -Arguments (@('-m', 'pip', 'install') + $torch + @('--extra-index-url', 'https://pypi.org/simple')) `
+                        -Gpu ($Device -eq 'cuda') -Estimate 900
+                }
+                if ($workerReady) {
+                    $workerReady = Invoke-Stage -Id 'WorkerRuntime' -Name 'Install pinned model runtime' -Exe $WorkerPython `
+                        -Arguments @('-m', 'pip', 'install', 'transformers==4.57.6', 'accelerate==1.12.0',
+                            'bitsandbytes==0.49.2', 'sentencepiece==0.2.1') -Estimate 180
+                }
+            }
+            if ($workerReady) {
+                $inferenceOk = Invoke-Stage -Id 'Models' -Name 'Acquire or reuse pinned model files' -Exe $py `
+                    -Arguments ($bench + @('models', '--root', $modelCache, '--device', $Device)) -Estimate 1800 -Artifact $models
+                if ($inferenceOk) {
+                    if (-not $AlternateModels) {
+                        $defaultAlternate = Join-Path $modelCache "models-$Device-alternate.json"
+                        if (-not (Test-Path -LiteralPath $Registration -PathType Leaf)) {
+                            $alternateOk = Invoke-Stage -Id 'Models-Alternate' -Name 'Acquire or reuse the pinned B11 reader' -Exe $py `
+                                -Arguments ($bench + @('models', '--root', $modelCache, '--device', $Device, '--alternate')) `
+                                -Estimate 300 -Artifact $defaultAlternate
+                            if ($alternateOk) { $AlternateModels = $defaultAlternate }
+                        } elseif (Test-Path -LiteralPath $defaultAlternate -PathType Leaf) {
+                            $frozen = Get-Content -LiteralPath $Registration -Raw | ConvertFrom-Json
+                            if ($frozen.secondary.alternate_manifest_sha256 -eq (Get-FileHash -LiteralPath $defaultAlternate).Hash) {
+                                $AlternateModels = $defaultAlternate
+                            }
+                        }
+                    }
+                    $native = Join-Path $run 'libprima_act_native.dll'
+                    Copy-Item -LiteralPath (Join-Path $fixture 'build-candidate/libprima_act_native.disabled') -Destination $native
+                    $workerArgs = @('--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native)
+                    & $WorkerPython -m pip freeze | Set-Content -LiteralPath (Join-Path $run 'worker-lock.txt') -Encoding UTF8
+                    if ($preparedOk) {
+                        $checkPath = Join-Path $run 'ModelCheck'
+                        $inferenceOk = Invoke-Stage -Id 'ModelCheck' -Name 'Measure actual worker and device fit' -Exe $py `
+                            -Arguments ($bench + @('check-models', '--prepared', $prepared, '--out', $checkPath) + $workerArgs) `
+                            -Gpu ($Device -eq 'cuda') -Estimate 180 -Artifact (Join-Path $checkPath 'receipt.json')
+                        if ($inferenceOk) {
+                            $probe = Get-Content -LiteralPath (Join-Path $checkPath 'receipt.json') -Raw | ConvertFrom-Json
+                            $stages = $probe.attempts[0].stages_ns.PSObject.Properties.Value
+                            $secondsPerOffer = ($stages | Measure-Object -Sum).Sum / 1e9
+                            $pilotEstimate = [int][math]::Max($pilotEstimate, $secondsPerOffer * 6 * (32 + 3 * 128))
+                            $primaryEstimate = [int][math]::Max($primaryEstimate, $secondsPerOffer * 12288 * 1.25 * 1.30)
+                            [ordered]@{
+                                sample_seconds_per_offer = $secondsPerOffer
+                                sample_size = 1
+                                pilot_estimated_seconds = $pilotEstimate
+                                primary_estimated_seconds = $primaryEstimate
+                            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'forecast.json') -Encoding UTF8
+                            Write-Host "Initial device forecast from one cold offer: B02 about $([math]::Round($pilotEstimate / 3600, 1)) h"
+                        }
+                    }
+                }
+            }
+        }
+        $needsPilot = if (-not ($preparedOk -and $inferenceOk)) { 'needs a verified corpus, fixture gate and model runtime' }
+        if ($PilotCheckpoint -and -not $needsPilot) {
+            $imported = Invoke-Stage -Id 'B02-Import' -Name 'Audit and import a saved development pilot' -Exe $py `
+                -Arguments ($bench + @('import-pilot', '--prepared', $prepared, '--checkpoint', $PilotCheckpoint,
+                    '--out', $pilot, '--models', $models, '--device', $Device)) `
+                -Estimate 300 -Artifact (Join-Path $logs 'B02-Import.stdout.log')
+            if ($imported) {
+                $workerArgs[$workerArgs.Count - 1] = Join-Path $pilot 'native.dll'
+            } else {
+                $needsPilot = 'the requested pilot checkpoint did not pass import'
+            }
+        }
+        $pilotOk = Invoke-Stage -Id 'B02' -Name 'Development inference and cost pilot' -Exe $py `
+            -Arguments ($bench + @('pilot', '--prepared', $prepared, '--out', $pilot) + $workerArgs) `
+            -Hardware $modelHardware -Gpu ($Device -eq 'cuda') -Datasets $(if ($preparedOk) { 'OK' } else { 'needed' }) `
+            -Missing $needsPilot -Estimate $pilotEstimate -Artifact (Join-Path $pilot 'pilot.json')
+        if ($pilotOk) {
+            $pilotOk = Invoke-Stage -Id 'B02-Audit' -Name 'Recompute development pilot settings' -Exe $py `
+                -Arguments ($bench + @('audit-pilot', '--run', $pilot, '--require-full')) `
+                -Estimate 300 -Artifact (Join-Path $logs 'B02-Audit.stdout.log')
+        }
+        if ($pilotOk) {
+            $calOk = Invoke-Stage -Id 'Calibration' -Name 'Disjoint PrefixRisk harm calibration' -Exe $py `
+                -Arguments ($bench + @('calibrate', '--prepared', $prepared, '--out', $calibration) + $workerArgs) `
+                -Estimate 5400 -Artifact (Join-Path $calibration 'receipt.json')
+        }
+    }
+
+    $raceOk = Invoke-Stage -Id 'B03' -Name 'Release race matrix and open-loop stress' -Exe $py `
+        -Arguments ($bench + @('race', '--out', $racePath)) -Missing $fixtureMissing -Estimate 10 `
+        -Artifact (Join-Path $racePath 'receipt.json')
+
+    if (-not $FixturesOnly) {
+        if (-not (Test-Path -LiteralPath $Registration) -and $ApprovedBy -and $Study -and $pilotOk -and $calOk -and $raceOk) {
+            $freeze = $bench + @('freeze', '--prepared', $prepared, '--pilot', $pilot, '--calibration',
+                (Join-Path $calibration 'receipt.json'), '--race-gate', (Join-Path $racePath 'receipt.json'),
+                '--study', $Study, '--approved-by', $ApprovedBy, '--out', $Registration)
+            if ($EstimationOnly) { $freeze += '--estimation-only' }
+            if ($AlternateModels) { $freeze += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
+            if ($hasNatural) { $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth) }
+            [void](Invoke-Stage -Id 'Freeze' -Name 'Verify the power calculation and write signed-off registration' -Exe $py `
+                -Arguments $freeze -Estimate 10 -Artifact $Registration)
+        }
+        $registered = Test-Path -LiteralPath $Registration -PathType Leaf
+        if ($registered) {
+            $signed = Get-Content -LiteralPath $Registration -Raw | ConvertFrom-Json
+            $registered = $signed.status -eq 'frozen' -and $signed.code_revision -eq $gitRevision
+            if ($registered) {
+                Write-Host 'Registration Archive the frozen run inputs | datasets OK | hardware OK | GPU no'
+                Receipt 'Registration' 'Frozen registration for this run' 'complete/audited' '' @() 0 $Registration
+                $Registration = Join-Path $run ($matrix | Where-Object { $_.id -eq 'Registration' }).artifact
+                $signed = Get-Content -LiteralPath $Registration -Raw | ConvertFrom-Json
+                $registered = $signed.status -eq 'frozen' -and $signed.code_revision -eq $gitRevision
+            }
+        }
+        $needsData = if (-not ($cacheOk -and $inferenceOk -and $raceOk)) { 'needs verified datasets, model runtime and B03 gate' }
+        $needsFreeze = if ($needsData) { $needsData } elseif (-not $registered) { 'needs operator-approved frozen registration for this Git revision' }
+        $gpu = $Device -eq 'cuda'
+        $dataLabel = if ($cacheOk) { 'OK' } else { 'needed' }
+        foreach ($name in @('scifact', 'nfcorpus', 'fiqa')) {
+            $destination = Join-Path $run "B04/$name"
+            $match = if ($registered) { $signed.primary.fixed } else { 'fixed64' }
+            [void](Invoke-Stage -Id "B04-$name" -Name "BEIR retrieval $name" -Exe $py -Hardware $modelHardware `
+                -Datasets $dataLabel -Missing $needsData -Estimate 7200 -Artifact (Join-Path $destination 'receipt.json') `
+                -Arguments ($bench + @('beir', '--name', $name, '--dataset', (Join-Path $DatasetRoot "beir/$name.zip"),
+                    '--matched', $match, '--out', $destination) + $workerArgs))
+        }
+        $hotpotPath = Join-Path $run 'B05'
+        $hotpotArgs = $bench + @('hotpot', '--dataset', (Join-Path $DatasetRoot 'hotpotqa/dev-distractor.json'), '--out', $hotpotPath)
+        $hotpotExposure = Join-Path $DatasetRoot 'labels/hotpot-exposure.json'
+        if (Test-Path -LiteralPath $hotpotExposure) { $hotpotArgs += @('--exposure', $hotpotExposure) }
+        [void](Invoke-Stage -Id 'B05' -Name 'HotpotQA evidence selection and cited answers' -Exe $py -Gpu $gpu `
+            -Hardware $modelHardware -Datasets $dataLabel -Missing $needsData -Estimate 14400 `
+            -Arguments ($hotpotArgs + $workerArgs) -Artifact (Join-Path $hotpotPath 'receipt.json'))
+        $musiquePath = Join-Path $run 'B05-MuSiQue'
+        [void](Invoke-Stage -Id 'B05-MuSiQue' -Name 'MuSiQue-Full paired paragraph sufficiency' -Exe $py -Gpu $gpu `
+            -Hardware $modelHardware -Datasets $dataLabel -Missing $needsData -Estimate 10800 `
+            -Arguments ($bench + @('musique', '--dataset-root', $DatasetRoot, '--out', $musiquePath) + $workerArgs) `
+            -Artifact (Join-Path $musiquePath 'receipt.json'))
+        $correctionPath = Join-Path $run 'B06'
+        $correctionArgs = $bench + @('correction', '--prepared', $prepared, '--out', $correctionPath)
+        $naturalLabels = Join-Path $DatasetRoot 'labels/correction-natural.json'
+        $coverage = 'controlled proposals only; blinded natural proposals unavailable'
+        if (Test-Path -LiteralPath $naturalLabels) { $correctionArgs += @('--natural', $naturalLabels); $coverage = '' }
+        [void](Invoke-Stage -Id 'B06' -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+            -Datasets $dataLabel -Missing $needsData -Estimate 10800 -Partial $coverage `
+            -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json'))
+        $primaryPath = Join-Path $run 'B07'
+        [void](Invoke-Stage -Id 'B07' -Name 'Primary WikiFactDiff paired replay' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+            -Datasets $dataLabel -Missing $needsFreeze -Estimate $primaryEstimate -Artifact (Join-Path $primaryPath 'receipt.json') `
+            -Arguments ($bench + @('primary', '--registration', $Registration, '--prepared', $prepared, '--out', $primaryPath) + $workerArgs))
+        foreach ($domain in @('Software', 'Legal')) {
+            $destination = Join-Path $run "B08a-$domain"
+            $folder = 'versionqa-' + $domain.ToLowerInvariant()
+            $labels = Join-Path $DatasetRoot "labels/$folder.json"
+            $transfer = $bench + @('versionqa', '--dataset', (Join-Path $DatasetRoot $folder), '--count', '100',
+                '--registration', $Registration, '--out', $destination)
+            if ($domain -eq 'Legal') { $transfer += '--legal' }
+            if (Test-Path -LiteralPath $labels) { $transfer += @('--annotations', $labels) }
+            $publishedVersionRag = Join-Path $DatasetRoot "labels/versionrag-$($domain.ToLowerInvariant()).json"
+            if (Test-Path -LiteralPath $publishedVersionRag -PathType Leaf) {
+                $transfer += @('--versionrag-results', $publishedVersionRag)
+            }
+            [void](Invoke-Stage -Id "B08a-$domain" -Name "VersionQA $domain transfer" -Exe $py -Gpu $gpu -Hardware $modelHardware `
+                -Datasets $dataLabel -Missing $needsFreeze -Estimate 14400 `
+                -Arguments ($transfer + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
+        }
+        $history = Join-Path $run 'B08b'
+        $historyArgs = $bench + @('history', '--dataset', (Join-Path $DatasetRoot 'longmemeval/s.json'),
+            '--oracle', (Join-Path $DatasetRoot 'longmemeval/oracle.json'),
+            '--registration', $Registration, '--out', $history)
+        $historyLabels = Join-Path $DatasetRoot 'labels/longmemeval.json'
+        $historyExposure = Join-Path $DatasetRoot 'labels/longmemeval-exposure.json'
+        $coverage = 'native history track only; independent turn and as-of labels unavailable'
+        if (Test-Path -LiteralPath $historyLabels) { $historyArgs += @('--annotations', $historyLabels); $coverage = '' }
+        if (Test-Path -LiteralPath $historyExposure) { $historyArgs += @('--exposure', $historyExposure) }
+        [void](Invoke-Stage -Id 'B08b' -Name 'LongMemEval history transfer' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+            -Datasets $dataLabel -Missing $needsFreeze -Estimate 10800 -Partial $coverage `
+            -Arguments ($historyArgs + $workerArgs) -Artifact (Join-Path $history 'receipt.json'))
+        $secondary = [ordered]@{ B09 = 'Load and tail latency'; B10 = 'Factorial ablations'; B11 = 'Robustness and model portability' }
+        foreach ($card in $secondary.Keys) {
+            $destination = Join-Path $run $card
+            $secondaryArgs = $bench + @('secondary', '--card', $card, '--prepared', $prepared,
+                '--registration', $Registration, '--out', $destination)
+            $coverage = ''
+            if ($card -eq 'B11') {
+                if ($AlternateModels) { $secondaryArgs += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
+                else { $coverage = 'same-model controls only; a second frozen model manifest is needed for portability' }
+            }
+            [void](Invoke-Stage -Id $card -Name $secondary[$card] -Exe $py -Gpu $gpu -Hardware $modelHardware `
+                -Datasets $dataLabel -Missing $needsFreeze -Estimate 36000 -Partial $coverage `
+                -Arguments ($secondaryArgs + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
+        }
+        $naturalPath = Join-Path $run 'B12'
+        if ($hasNatural) {
+            [void](Invoke-Stage -Id 'B12' -Name 'Natural edit trace replication' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+                -Datasets $dataLabel -Missing $needsFreeze -Estimate 14400 -Artifact (Join-Path $naturalPath 'receipt.json') `
+                -Arguments ($bench + @('natural', '--public', $naturalPublic, '--truth', $naturalTruth,
+                    '--registration', $Registration, '--out', $naturalPath) + $workerArgs))
+        } else {
+            $b12Hardware = if ($modelHardware) { 'OK' } else { 'unavailable' }
+            $b12Gpu = if ($gpu) { 'yes' } else { 'no' }
+            Write-Host "B12 Natural edit trace replication | datasets needed | hardware $b12Hardware | GPU $b12Gpu | optional"
+            Receipt 'B12' 'Natural edit trace replication' 'planned' 'optional source frame and independent labels unavailable' @() 0 ''
+        }
+    }
+    $reportPath = Join-Path $run 'report'
+    $reportArgs = $bench + @('report', '--run', $run, '--out', $reportPath)
+    [void](Invoke-Stage -Id 'Report' -Name 'Regenerate campaign receipts and paper exhibits' -Exe $py `
+        -Arguments $reportArgs -Missing $fixtureMissing -Estimate 15 -Artifact (Join-Path $reportPath 'summary.json'))
+    Write-Host "Benchmark run recorded in $run"
+    if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
+} finally {
+    $env:PYTHONPATH = $previousPythonPath
+    $env:Path = $previousPath
+    Pop-Location
+}

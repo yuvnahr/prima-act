@@ -42,8 +42,9 @@ def mcnemar(wins, losses):
 
 
 def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
-    """Rows are matched observations with a positive weight and independent block."""
-    require(rows and draws >= 1 and all(row["weight"] > 0 for row in rows), "empty paired sample or invalid weights")
+    """Resample matched blocks and recompute the weighted ratio in each draw."""
+    require(rows and draws >= 1 and all(row["weight"] > 0 and row.get("denominator", 1) >= 0 for row in rows),
+            "empty paired sample or invalid weights")
     clusters = defaultdict(lambda: [0.0, 0.0])
     strata = {}
     for row in rows:
@@ -51,12 +52,13 @@ def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
         stratum = row.get("block_stratum", "all")
         require(strata.setdefault(block, stratum) == stratum, "block crosses bootstrap strata")
         clusters[block][0] += row["delta"] * row["weight"]
-        clusters[block][1] += row["weight"]
+        clusters[block][1] += row.get("denominator", 1) * row["weight"]
     groups = defaultdict(list)
     for block, stratum in sorted(strata.items()):
         groups[stratum].append(clusters[block])
     rng = Random(seed)
     samples = []
+    undefined = 0
     for _ in range(draws):
         weighted_sum = weight = 0.0
         for group in groups.values():
@@ -64,44 +66,80 @@ def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
                 dx, wx = rng.choice(group)
                 weighted_sum += dx
                 weight += wx
-        samples.append(weighted_sum / weight)
+        if weight:
+            samples.append(weighted_sum / weight)
+        else:
+            undefined += 1
     total = sum(delta for delta, _ in clusters.values())
     weight = sum(weight for _, weight in clusters.values())
     leave_one_out = [(total - delta) / (weight - block_weight) for delta, block_weight in clusters.values()
                      if weight > block_weight]
-    return dict(point=total / weight, ci95=[quantile(samples, 0.025), quantile(samples, 0.975)],
-                lower95=quantile(samples, 0.05), upper95=quantile(samples, 0.95), clusters=len(clusters),
+    return dict(point=total / weight if weight else None,
+                ci95=[quantile(samples, 0.025), quantile(samples, 0.975)] if not undefined else None,
+                lower95=quantile(samples, 0.05) if not undefined else None,
+                upper95=quantile(samples, 0.95) if not undefined else None, clusters=len(clusters),
                 leave_one_out_range=[min(leave_one_out), max(leave_one_out)] if leave_one_out else None,
-                draws=draws, seed=seed)
+                draws=draws, seed=seed, undefined_draws=undefined)
 
 
-def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True):
-    indexed, counts, bad = {}, defaultdict(Counter), 0
+def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True, mixture=None, point_gain=0.03,
+                   efficiency=None):
+    indexed, counts, lineage_blocks, bad = {}, defaultdict(Counter), {}, 0
+    strata = defaultdict(lambda: defaultdict(Counter))
     for cell in cells:
         arm = cell["arm"]
         for row in cell["rows"]:
             key = cell["block"], cell["seed"], row["id"], arm
             require(key not in indexed, "duplicate scored pairing")
+            require(lineage_blocks.setdefault(row["group"], cell["block"]) == cell["block"],
+                    "a lineage crosses primary bootstrap blocks")
             indexed[key] = row
             counts[arm].update(offered=1, success=row["success"], publication=row["published"],
                                unsafe=row["published"] and not row["success"])
-            bad += arm != "A" and (row["fresh"] is False or row["timely"] is False)
+            strata[row.get("stratum", "all")][arm].update(offered=1, success=row["success"])
+            bad += arm != "A" and row["published"] and (row["fresh"] is not True or row["timely"] is not True)
     require("B" in counts and "C" in counts, "both primary arms must be present")
     pairs = {(block, repeat, demand) for block, repeat, demand, arm in indexed if arm in ("B", "C")}
-    rows = []
+    paired = []
     transitions = Counter()
     for block, repeat, demand in sorted(pairs):
         require((block, repeat, demand, "B") in indexed and (block, repeat, demand, "C") in indexed,
                 "missing paired row")
         base, candidate = (indexed[block, repeat, demand, name] for name in ("B", "C"))
         require(base["group"] == candidate["group"], "paired rows cross groups")
+        stratum = base.get("stratum", "all")
+        require(candidate.get("stratum", "all") == stratum, "paired rows cross workload strata")
         delta = int(candidate["success"]) - int(base["success"])
         transitions[delta] += 1
-        rows.append(dict(block=block, delta=delta, weight=1.0))
+        paired.append(dict(block=block, stratum=stratum, delta=delta, base=base, candidate=candidate))
+    represented = Counter(row["stratum"] for row in paired)
+    if mixture is not None:
+        require(represented.keys() == mixture.keys() and all(value > 0 for value in mixture.values())
+                and abs(sum(mixture.values()) - 1) < 1e-9, "observed strata differ from frozen primary mixture")
+    rows = [dict(block=row["block"], delta=row["delta"],
+                 weight=mixture[row["stratum"]] / represented[row["stratum"]] if mixture is not None else 1.0)
+            for row in paired]
     contrast = bootstrap_cluster(rows, draws=draws, seed=seed)
+    can_claim = claim_resolution and not bad and contrast["clusters"] > 1
+    efficiency_result = None
+    if efficiency is not None:
+        measure = efficiency["measure"]
+        require(measure == "reader_cuda_stream_ns" and -1 < efficiency["yield_margin"] <= 0
+                and 0 < efficiency["ratio_ceiling"] <= 1, "invalid frozen efficiency criterion")
+        costs = [(row["base"].get(measure), row["candidate"].get(measure)) for row in paired]
+        measured = all(type(value) is int and value >= 0 for pair in costs for value in pair)
+        ratio = bootstrap_cluster([dict(row, delta=c, denominator=b) for row, (b, c) in zip(rows, costs, strict=True)],
+                                  draws=draws, seed=seed) if measured else None
+        quality_pass = contrast["lower95"] > efficiency["yield_margin"]
+        cost_pass = bool(ratio is not None and ratio["upper95"] is not None
+                         and ratio["upper95"] < efficiency["ratio_ceiling"])
+        efficiency_result = dict(criterion=efficiency, quality_lower95=contrast["lower95"], cost_ratio=ratio,
+                                 quality_margin_passed=quality_pass, gpu_margin_passed=cost_pass,
+                                 supported=can_claim and quality_pass and cost_pass)
     independent_singletons = len({key[0] for key in pairs}) == len(pairs)
     return dict(arms={key: dict(value) for key, value in counts.items()}, contrast=contrast,
+                strata={key: {arm: dict(value) for arm, value in group.items()} for key, group in strata.items()},
                 wins=transitions[1], losses=transitions[-1], ties=transitions[0],
                 mcnemar_p=mcnemar(transitions[1], transitions[-1]) if independent_singletons else None,
-                invalid_strict_certifications=bad, useful_gain=claim_resolution and not bad and contrast["clusters"] > 1
-                and contrast["point"] >= 0.03 and contrast["ci95"][0] > 0)
+                invalid_strict_certifications=bad, useful_gain=can_claim
+                and contrast["point"] >= point_gain and contrast["ci95"][0] > 0, efficiency=efficiency_result)

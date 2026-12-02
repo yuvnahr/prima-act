@@ -2,10 +2,11 @@
 import json
 from pathlib import Path
 import sys
-from time import perf_counter
+from time import perf_counter, process_time_ns
 
 import torch
-from transformers import AutoModel, AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer, StoppingCriteria
+from transformers import (AutoModel, AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer,
+                          BitsAndBytesConfig, StoppingCriteria)
 import transformers
 
 
@@ -16,6 +17,7 @@ class Models:
         if device not in {"cpu", "cuda"} or device == "cuda" and not torch.cuda.is_available():
             raise ValueError(f"worker device unavailable: {device}")
         self.device = device
+        torch.set_num_threads(self.spec.get("cpu_threads", 4))
         self.loaded, self.vectors = {}, {}
         self.reader_tokenizer = None
 
@@ -52,8 +54,17 @@ class Models:
                     torch.cuda.empty_cache()
             tokenizer = self.reader_tokens() if role == "reader" else self.tokenizing(role)
             dtype = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}[spec["dtype"]]
+            device = spec.get("device", self.device)
+            quantization = spec.get("quantization")
+            options = {}
+            if quantization == "bnb-nf4":
+                options = dict(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                               bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype),
+                               device_map={"": device})
             model = auto_class.from_pretrained(self.root / spec["directory"], local_files_only=True,
-                                              dtype=dtype, use_safetensors=True).eval().to(self.device)
+                                              dtype=dtype, use_safetensors=True, **options).eval()
+            if not options:
+                model = model.to(device)
             self.loaded[role] = tokenizer, model, spec
         return self.loaded[role]
 
@@ -67,7 +78,7 @@ class Models:
         vectors = []
         for offset in range(0, len(texts), spec["batch_size"]):
             batch = tokenizer(texts[offset:offset + spec["batch_size"]], return_tensors="pt",
-                              padding=True, truncation=True, max_length=spec["max_length"]).to(self.device)
+                              padding=True, truncation=True, max_length=spec["max_length"]).to(model.device)
             values = model(**batch).last_hidden_state[:, 0].float()
             vectors.extend(torch.nn.functional.normalize(values, dim=-1).cpu())
         return vectors
@@ -75,6 +86,10 @@ class Models:
     def index(self, texts):
         self.vectors.update(zip(texts, self.encode(list(texts.values())), strict=True))
         return len(texts)
+
+    def retain(self, identities):
+        self.vectors = {key: self.vectors[key] for key in identities if key in self.vectors}
+        return len(self.vectors)
 
     def rank(self, question, indices, k):
         prefix = self.spec["models"]["encoder"]["query_prefix"]
@@ -86,11 +101,17 @@ class Models:
     def classification(self, role, first, second):
         tokenizer, model, spec = self.load(role, AutoModelForSequenceClassification)
         batch = tokenizer(first, second, return_tensors="pt", padding=True, truncation=True,
-                          max_length=spec["max_length"]).to(self.device)
+                          max_length=spec["max_length"]).to(model.device)
         return model(**batch).logits.float().cpu()
 
-    def rerank(self, question, texts):
-        return self.classification("reranker", [question] * len(texts), texts).flatten().tolist()
+    def rerank(self, question, texts, details=False):
+        questions = [question] * len(texts)
+        scores = self.classification("reranker", questions, texts).flatten().tolist()
+        if not details:
+            return scores
+        tokenizer, _, spec = self.loaded["reranker"]
+        lengths = tokenizer(questions, texts, truncation=False, return_length=True)["length"]
+        return dict(logits=scores, max_length=spec["max_length"], lengths=lengths)
 
     def entailment(self, premise, claims):
         logits = self.classification("verifier", [premise] * len(claims), claims)
@@ -107,8 +128,13 @@ class Models:
 
     def generate(self, prompt, max_new_tokens):
         tokenizer, model, spec = self.load("reader", AutoModelForCausalLM)
-        ids = self.reader_ids(prompt, "pt").to(self.device)
+        ids = self.reader_ids(prompt, "pt").to(model.device)
         before = perf_counter()
+        cuda_start = cuda_end = None
+        if model.device.type == "cuda":
+            cuda_start = torch.cuda.Event(enable_timing=True)
+            cuda_end = torch.cuda.Event(enable_timing=True)
+            cuda_start.record()
         if ids.shape[-1] + max_new_tokens > spec["max_length"]:
             raise ValueError("reader context exceeds frozen maximum")
         mask = torch.ones_like(ids)
@@ -126,6 +152,8 @@ class Models:
         marker = FirstToken()
         output = model.generate(ids, attention_mask=mask, do_sample=False, max_new_tokens=max_new_tokens,
                                 pad_token_id=tokenizer.eos_token_id, stopping_criteria=[marker])
+        if cuda_end is not None:
+            cuda_end.record()
         self.sync()
         elapsed = perf_counter() - before
         generated = output[0, ids.shape[-1]:]
@@ -133,21 +161,27 @@ class Models:
         return dict(text=tokenizer.decode(generated, skip_special_tokens=True), input_tokens=ids.shape[-1],
                     output_tokens=len(generated), generation_seconds=elapsed, time_to_first_token_seconds=prefill,
                     decode_seconds=elapsed - prefill,
+                    cuda_stream_ns=round(cuda_start.elapsed_time(cuda_end) * 1_000_000) if cuda_start else 0,
                     peak_gpu_bytes=torch.cuda.max_memory_allocated() if self.device == "cuda" else None)
 
 
 def main():
     models = Models(Path(sys.argv[1]), sys.argv[2])
     operations = {name: getattr(models, name) for name in
-                  ("profile", "reset", "index", "rank", "rerank", "entailment", "count", "generate")}
+                  ("profile", "reset", "index", "retain", "rank", "rerank", "entailment", "count", "generate")}
     for line in sys.stdin.buffer:
         try:
             request = json.loads(line)
-            operation = operations[request.pop("op")]
+            name = request.pop("op")
+            operation = operations[name]
+            cpu = process_time_ns()
             with torch.inference_mode():
                 result = operation(**request)
                 models.sync()
-            response = dict(result=result)
+            compute = {f"{name}_cpu_ns": process_time_ns() - cpu}
+            if name == "generate":
+                compute["reader_cuda_stream_ns"] = result["cuda_stream_ns"]
+            response = dict(result=result, compute=compute)
         except Exception as exc:
             response = dict(error=f"{type(exc).__name__}: {exc}")
         print(json.dumps(response, allow_nan=False), flush=True)

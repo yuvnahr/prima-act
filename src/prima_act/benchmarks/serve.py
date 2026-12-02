@@ -6,9 +6,9 @@ from math import isfinite
 from time import perf_counter_ns
 
 from .._vendor.runtime import Source, atomize, graph_for, greedy, utility_scores
-from ..native import Usage
+from ..native import Usage, WIRE_CAP
 from ..wire import digest, encode, read_json, require
-from .data import citation, valid_citation
+from .data import citation, normalize, valid_citation
 from .retrieval import Lexical, reciprocal_rank, rerank
 
 INSTRUCTION = ('\nReturn just JSON with "answer" (string), "claims" (a list of short factual statements supporting '
@@ -43,12 +43,14 @@ def parse_candidate(reply, selected, request, frontier):
 
 def entailment_pass(worker, question, artifact, threshold):
     premise = "\n".join(span["text"] for span in artifact["citations"])
-    joint = f"Question: {question}\nAnswer: {artifact['answer']}"
+    claims = artifact["claims"]
+    answer_in_claim = any(normalize(artifact["answer"]) in normalize(claim) for claim in claims)
+    joint = " ".join(claims) if claims else f"Question: {question}\nAnswer: {artifact['answer']}"
     hypotheses = [joint, *artifact["claims"]]
     scores = worker.entailment(premise, hypotheses)
     require(len(scores) == len(hypotheses) and all(isfinite(value) and 0 <= value <= 1 for value in scores),
             "invalid entailment probabilities")
-    return all(score >= threshold for score in scores), scores
+    return answer_in_claim and all(score >= threshold for score in scores), scores
 
 
 class Serving:
@@ -63,11 +65,19 @@ class Serving:
         self.lexical = None
         self.visible = None
 
+    def prepare_cell(self, records):
+        self.count.cache_clear()
+        self.visible = None
+        if hasattr(self.worker, "prepare"):
+            self.worker.prepare(records, reset=True)
+
     def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None):
         question, request = demand["question"], demand["id"]
         timing = {}
         trace = dict(frontier=frontier, stages_ns=timing, batches=[], candidates=[], charges={})
         used = Counter()
+        compute = getattr(self.worker, "compute", Counter())
+        initial_compute = compute.copy()
 
         def charge(key, value):
             require(type(value) is int and 0 <= value <= caps[key] - account[key] - used[key],
@@ -83,7 +93,7 @@ class Serving:
 
         def complete(reason, artifact=None):
             account.update(used)
-            trace.update(reason=reason, charges=dict(used), approved=artifact)
+            trace.update(reason=reason, charges=dict(used), approved=artifact, compute=dict(compute - initial_compute))
             return trace
 
         barrier("pre_retrieval")
@@ -122,6 +132,7 @@ class Serving:
                 return complete("pair_budget")
             ranking = retrieval["ranking"]
         trace["ranking"] = ranking
+        barrier("post_retrieval")
         sources = [Source(f"S{i}", key[0], key[1], records[key]["text"]) for i, key in enumerate(ranking)]
         atoms = atomize(sources)[:10]
         graph = graph_for(sources, atoms)
@@ -160,15 +171,31 @@ class Serving:
         trace.update(candidates=artifacts, reader=replies)
         if not artifacts:
             return complete("reader_budget")
-        final, confirmation = measure("verification", self.confirm, question, artifacts, records, arm,
-                                      {key: caps[key] - account[key] for key in Usage.keys})
-        for key, value in confirmation["used"].items():
-            charge(key, value)
-        trace["confirmation"] = confirmation
+        control = arm.get("confirmation_control")
+        require(control is None or control in ("sham", "recheck"), "unknown matched confirmation control")
+        modes = (False, True) if control else (arm["recheck"],)
+        decisions = []
+        for recheck in modes:
+            remaining = {key: caps[key] - account[key] - used[key] for key in Usage.keys}
+            final, confirmation = measure("verification", self.confirm, question, artifacts, records,
+                                          {"recheck": recheck}, remaining)
+            for key, value in confirmation["used"].items():
+                charge(key, value)
+            decisions.append(dict(approved=final, confirmation=confirmation, recheck=recheck))
+        if control:
+            trace["confirmation_control"] = decisions
+            decision = decisions[1 if control == "recheck" else 0]
+        else:
+            trace["confirmation"] = confirmation
+            decision = decisions[0]
+        final, confirmation = decision["approved"], decision["confirmation"]
         barrier("post_final")
-        return complete("approved" if final else confirmation["reason"], final)
+        return complete("approved" if final else confirmation["reason"] or "verification_rejected", final)
 
     def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=()):
+        if any(len(encode(candidate)) > WIRE_CAP for candidate in candidates):
+            return None, dict(reason="candidate_wire_limit", used=dict.fromkeys(Usage.keys, 0), observations=[],
+                              applied_proposals=[], setup_bytes=0, approved=False, selected=0, exhausted=False)
         wires = [encode(candidate) for candidate in candidates]
         observations = []
         scripted = iter(diagnostic_tape)

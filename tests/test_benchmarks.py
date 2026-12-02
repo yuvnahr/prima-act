@@ -1,17 +1,39 @@
 import json
+import sys
 from collections import Counter
+from contextlib import contextmanager
+from gzip import compress
+from io import BytesIO
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from prima_act.benchmarks.data import COHORTS, citation, prepare_wiki, source
-from prima_act.benchmarks.cells import materialize_cell, score_cell, verify_cell
-from prima_act.benchmarks.components import hotpot_inputs, hotpot_metrics, judged_metrics
+from prima_act.benchmarks.data import COHORTS, citation, file_hash, prepare_wiki, source, valid_citation, write_json
+from prima_act.benchmarks.cells import audit_inference, materialize_cell, score_cell, verify_cell
+from prima_act.benchmarks.components import (correction_panel, evidence_outcome, exact_packing, hotpot_inputs, hotpot_metrics,
+                                             hotpot_panel, judged_metrics, retrieval_panel)
+from prima_act.benchmarks.natural import natural_grid, natural_panel
+from prima_act.benchmarks.musique import musique_counts, musique_paragraphs, musique_prediction, paired_musique
+from prima_act.benchmarks.pilot import PILOT_ARMS, pilot, pilot_measurement, pilot_trace
+from prima_act.benchmarks.pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
 from prima_act.benchmarks.races import ARMS as RACE_ARMS, race
+from prima_act.benchmarks.registration import audit_calibration, calibration, calibration_report
+from prima_act.benchmarks import __main__ as benchmark_cli, cells, replay
+from prima_act.benchmarks import wikimedia
+from prima_act.benchmarks.report import campaign_report, verify_primary_grid
 from prima_act.benchmarks.retrieval import rerank
+from prima_act.benchmarks.secondary import (CORPUS_CONTROLS, alternate_factor, cell_corpus, cell_labels, experiment_specs,
+                                          factorial_contrasts, load_metrics, reference_prompts)
 from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
-from prima_act.benchmarks.statistics import binomial_upper, bootstrap_cluster, power
-from prima_act.benchmarks.transfer import history_inputs, software_order
+from prima_act.benchmarks.statistics import binomial_upper, bootstrap_cluster, paired_primary, power
+from prima_act.benchmarks import transfer
+from prima_act.benchmarks.transfer import history_inputs, history_panel, software_order, transfer_case
 from prima_act.native import Native
+from prima_act._vendor.runtime import Source, atomize
+from prima_act.benchmarks.scoring import coordinates
 from prima_act.wire import digest, encode
 
 
@@ -39,6 +61,23 @@ def test_wiki_splits_link_subjects_and_keep_truth_separate(tmp_path):
     assert json.loads((out / "replication.public.json").read_bytes())["units"][0]["id"] == "Q2/P1"
     assert json.loads((out / "census.json").read_bytes())["attrition"]["duplicate_lineage"] == 2
 
+    cache = tmp_path / "cache"
+    first = prepare_wiki(raw, cache, "5" * 40, exposure, cache=True)
+    assert first["reused"] is False
+    assert prepare_wiki(raw, cache, "5" * 40, exposure, cache=True) == dict(first, reused=True)
+    next_exposure = dict(exposure, prima_act=["Q2", "Q1"])
+    second = prepare_wiki(raw, cache, "5" * 40, next_exposure, cache=True)
+    assert second["prepared"] != first["prepared"] and second["counts"] == {"replication": 2}
+    assert file_hash(Path(first["prepared"]) / "census.json") == first["census_sha256"]
+    public = Path(second["prepared"]) / "final.public.json"
+    public.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="prepared WikiFactDiff bytes changed: final.public.json"):
+        prepare_wiki(raw, cache, "5" * 40, next_exposure, cache=True)
+    with raw.open("ab") as stream:
+        stream.write(b"\n{}\n")
+    revised = prepare_wiki(raw, cache, "5" * 40, exposure, cache=True)
+    assert revised["prepared"] != first["prepared"] and revised["counts"] == first["counts"]
+
 
 def test_real_pool_fixed68_completes_and_budget_keeps_paid_only():
     dense = [float(100 - i) for i in range(100)]
@@ -50,6 +89,49 @@ def test_real_pool_fixed68_completes_and_budget_keeps_paid_only():
     assert result["pairs"] == 64 and result["incomplete"]
 
 
+def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_path):
+    inputs = tmp_path / "prepared"
+    inputs.mkdir()
+    records = [source(f"doc{i:03d}", "1", f"Evidence {i}", "2022-01-01") for i in range(100)]
+    units = [dict(id=f"doc{i:03d}", group=f"group{i}", question=f"Question {i}") for i in (20, 90)]
+    write_json(inputs / "corpus.public.json", records)
+    write_json(inputs / "calibration.public.json", {"units": units})
+    write_json(inputs / "census.json", {"hashes": {path.name: file_hash(path) for path in inputs.iterdir()}})
+
+    class Worker:
+        provenance = {"fixture": True}
+
+        def rank(self, question, corpus, k):
+            assert question in {unit["question"] for unit in units} and k == len(corpus) == 100
+            return [[i, 1.0] for i in range(100)]
+
+        def rerank(self, question, texts):
+            assert texts == [row["text"] for row in records]
+            return [float(i) for i in range(100)]
+
+    run = tmp_path / "run"
+    out = run / "Calibration"
+    receipt = calibration(inputs, out, Worker(), count=2)
+    audited = calibration_report(out)
+    assert audited["status"] == "complete/audited" and audited["planned"] == audited["observed"] == 2
+    assert audited["upper95"] == receipt["upper95"] and audited["full_cohort"] is False
+    wrong_count = dict(receipt, harms=receipt["harms"] + 1)
+    with pytest.raises(ValueError, match="calibration gate differs"):
+        audit_calibration(wrong_count, out / "inputs")
+    chosen = dict(receipt["rows"][0], id="another-question")
+    with pytest.raises(ValueError, match="calibration observation differs"):
+        audit_calibration(dict(receipt, rows=[chosen, receipt["rows"][1]]), out / "inputs")
+
+    (out / "receipt.json").rename(out / "previous-receipt.json")
+    (out / "observations/0002.json").rename(out / "previous-observation.json")
+    write_json(run / "matrix.json", [dict(id="Calibration", status="failed")])
+    report = tmp_path / "report"
+    campaign_report(run, report)
+    partial, = json.loads((report / "summary.json").read_bytes())["tables"]["calibration"]
+    assert partial == dict(status="incomplete", planned=2, observed=1, observed_harms=int(receipt["rows"][0]["harmed"]),
+                           harm_count_lower=int(receipt["rows"][0]["harmed"]), harm_count_upper=int(receipt["rows"][0]["harmed"]) + 1)
+
+
 def test_post_encoding_deadline_and_retry_charge():
     trace = race("during_encode", 9, "relevant", 64, RACE_ARMS["strict_retry"])
     assert trace["rows"][0]["artifact"] is None and trace["rows"][0]["outcome"] == "deadline"
@@ -57,6 +139,35 @@ def test_post_encoding_deadline_and_retry_charge():
     row, = trace["rows"]
     assert row["used"]["pairs"] == 64 and [attempt["accepted"] for attempt in row["attempts"]] == [1, 1]
     assert json.loads(row["artifact"])["answer"] == "P2"
+
+
+def test_early_timer_wakeup_does_not_advance_offered_trace(monkeypatch):
+    class EarlyWake(Event):
+        first = True
+
+        def wait(self, timeout):
+            if self.first:
+                self.first = False
+                return False
+            return super().wait(timeout)
+
+    monkeypatch.setattr(replay, "Event", EarlyWake)
+    demand = dict(id="d", arrival=0, deadline=replay.NS)
+    trace = replay.run_trace([], [demand], [],
+                             lambda *_: dict(approved=None, reason="test"), ARMS["B"], LIMITS,
+                             drain=False)
+    assert trace["rows"][0]["offered_at"] >= demand["arrival"]
+
+
+def test_open_loop_applies_edits_even_after_the_last_terminal():
+    record = source("page", "1", "Before", "2022-01-01")
+    edit = dict(id="e", arrival=300_000_000, record=source("page", "2", "After", "2023-01-01"))
+    demand = dict(id="d", arrival=0, deadline=200_000_000)
+    trace = replay.run_trace([record], [demand], [edit],
+                             lambda *_: dict(approved=None, reason="fixture", frontier=0, charges={}),
+                             ARMS["B"], LIMITS, drain=False, observation_ns=500_000_000)
+    assert [entry["kind"] for entry in trace["history"]][-4:] == ["terminal", "edit_offered", "accepted", "applied"]
+    assert trace["observation_window_ns"] == 500_000_000
 
 
 def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_path):
@@ -109,6 +220,107 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     assert score_cell(path, corpus, truth)["successes"] == 1
     assert materialize_cell(path, case, corpus, Serving(model, native))["status"] == "complete/audited"
 
+    controls = []
+    for mode in ("sham", "recheck"):
+        matched = dict(case, arm=case["arm"] | {"confirmation_control": mode, "retry": False})
+        path = tmp_path / mode
+        materialize_cell(path, matched, corpus, Serving(model, native))
+        trace = json.loads((path / "trace.json").read_bytes())
+        attempt, = trace["rows"][0]["attempts"]
+        controls.append(attempt["charges"])
+        assert attempt["approved"] == attempt["confirmation_control"][int(mode == "recheck")]["approved"]
+        decisions = attempt["confirmation_control"]
+        assert attempt["charges"]["work"] == sum(decision["confirmation"]["used"]["work"] for decision in decisions)
+        decisions.reverse()
+        with pytest.raises(ValueError, match="matched confirmation decisions"):
+            audit_inference(trace, matched, corpus)
+    assert controls[0] == controls[1]
+
+    prepared, pilot_out = tmp_path / "prepared", tmp_path / "pilot" / "B02"
+    prepared.mkdir()
+    unit = dict(id="000", group="g", question="What is the service profile?", initial=corpus[0],
+                edit=source("000", "2", "Service profile is P2.", "2023-01-01"))
+    generated = {"corpus.public.json": corpus, "development.public.json": {"units": [unit]},
+                 "development.truth.json": {"units": [dict(id="000", provenance="test",
+                     labels=[dict(aliases=["P1"], support_sets=[[citation(corpus[0])]])])]}}
+    for name, data in generated.items():
+        (prepared / name).write_bytes(encode(data))
+    (prepared / "census.json").write_bytes(encode({"hashes": {name: digest(encode(data)) for name, data in generated.items()}}))
+    manifest = tmp_path / "models.json"
+    write_json(manifest, {"test": "pilot"})
+    model.provenance = {"device": "cpu", "manifest_sha256": file_hash(manifest)}
+    engine = Serving(model, native)
+    archive_pilot_inputs(prepared, pilot_out)
+    archive_pilot_library(native.lib._name, pilot_out)
+    cold = pilot(prepared, pilot_out, engine, count=1, cold_only=True)
+    assert cold["cold_offers"] == 1 and not (pilot_out / "pilot.json").exists()
+    partial = audit_pilot(prepared, pilot_out)
+    assert (partial["status"], partial["audited_blocks"], partial["cold_offers"]) == ("incomplete", 1, 1)
+    exhibit = pilot_out / "full100-cold.json"
+    pending = pilot_out / "pending-cold.json"
+    exhibit.rename(pending)
+    write_json(pilot_out.parent / "matrix.json", [dict(id="B02", status="partial")])
+    progress_out = tmp_path / "progress"
+    campaign_report(pilot_out.parent, progress_out)
+    progress = json.loads((progress_out / "summary.json").read_bytes())["tables"]
+    assert progress["pilot_progress"][0]["retained_offers"] == 1
+    assert progress["pilot_cells"][0]["status"] == "incomplete"
+    assert len(progress["pilot_cells"]) == 21
+    resumed = tmp_path / "resumed" / "B02"
+    with pytest.raises(ValueError, match="no completed, audited block"):
+        import_pilot(prepared, pilot_out, resumed, manifest, "cpu")
+    pending.rename(exhibit)
+    imported = import_pilot(prepared, pilot_out, resumed, manifest, "cpu")
+    assert imported["imported_blocks"] == imported["imported_offers"] == 1
+    assert file_hash(resumed / "native.dll") == file_hash(native.lib._name)
+    before = len(model.batches)
+    assert pilot(prepared, resumed, engine, count=1, cold_only=True) == cold
+    assert len(model.batches) == before
+    draft = pilot(prepared, pilot_out, engine, count=1)
+    before = len(model.batches)
+    assert pilot(prepared, pilot_out, engine, count=1) == draft
+    assert len(model.batches) == before
+    assert draft["distinct_units"] == 1
+    assert draft["results"]["fixed68"]["offered"] == 3
+    assert draft["results"][draft["selected_fixed"]]["low_load_offers"] > 0
+    assert PILOT_ARMS["prefix"] == ARMS["C"] and PILOT_ARMS["probe68"] == ARMS["D"]
+    audited = audit_pilot(prepared, pilot_out)
+    assert (audited["status"], audited["audited_blocks"]) == ("complete/audited", 21)
+    assert audited["primary_deadline_ns"] == draft["primary_deadline_ns"] and audited["primary_rate"] == draft["primary_rate"]
+    with pytest.raises(ValueError, match="required development cohort"):
+        audit_pilot(prepared, pilot_out, require_full=True)
+    (pilot_out / "pilot.json").write_bytes(encode(dict(draft, primary_deadline_ns=draft["primary_deadline_ns"] + 1)))
+    with pytest.raises(ValueError, match="draft settings differ"):
+        audit_pilot(prepared, pilot_out)
+
+
+def test_pilot_repeats_share_stable_and_edited_truth_with_spaced_offers():
+    units = [dict(id=f"q{i}", group=f"g{i}", question="What is the profile?",
+                  initial=source(f"q{i}", "1", "P1", "2022-01-01"),
+                  edit=source(f"q{i}", "2", "P2", "2023-01-01")) for i in range(6)]
+    index = {unit["id"]: unit["initial"] for unit in units}
+    records, demands = pilot_trace(index, units, 17, 100)
+    other_records, other_demands = pilot_trace(index, units, 29, 100)
+    assert records == other_records
+    assert [row["arrival"] for row in demands] == [0, 100, 200, 300, 400, 500]
+    assert [row["id"] for row in demands] != [row["id"] for row in other_demands]
+    assert {row["id"]: row["stratum"] for row in demands} == {row["id"]: row["stratum"] for row in other_demands}
+    assert sum(row["revision"] == "2" for row in records) == 3
+
+
+def test_pilot_low_load_uses_scheduled_overlap_without_discarding_dispatch_latency():
+    sequence = [(0, 20, 30), (25, 40, 46), (50, 55, 59)]
+    terminals, score = [], []
+    for i, (scheduled, started, checked) in enumerate(sequence):
+        first = dict(started_at=started, checked_at=checked, stages_ns={}, encoding_ns=0, compute={})
+        terminals.append(dict(id=str(i), attempts=[first], terminal_at=checked + 1))
+        score.append(dict(id=str(i), scheduled_at=scheduled, answerable=True))
+    trace = dict(rows=terminals, index_prepare_ns=0)
+    measurement = pilot_measurement(trace, {"rows": score}, interval=25)
+    assert measurement["low_load_ns"] == [30, 9]
+    assert measurement["service_ns"] == [10, 6, 4]
+    assert pilot_measurement(trace, {"rows": score}, interval=0)["low_load_ns"] == []
+
 
 def test_beir_ranking_and_hotpot_unicode_offset_oracles():
     result = judged_metrics(["noise", "a"], {"a": 2, "b": 1})
@@ -119,6 +331,106 @@ def test_beir_ranking_and_hotpot_unicode_offset_oracles():
     assert support[0]["start"] == 7 and support[0]["text"] == " Café."
     matches = hotpot_metrics("café", {("Title", 1)}, item)
     assert matches["joint_em"] == matches["joint_f1"] == 1
+    with pytest.raises(ValueError, match="outside its source"):
+        hotpot_inputs(dict(item, supporting_facts=[["Title", -1]]))
+
+
+def test_exact_evidence_separates_graph_from_cap_and_keeps_timeout_unresolved():
+    item = dict(context=[["P", ["First sentence.", " Second sentence."]]], supporting_facts=[["P", 0]], answer="First")
+    (record,), sentences, support = hotpot_inputs(item)
+    sources = [Source("S0", record["source_id"], record["revision"], record["text"])]
+    atoms = atomize(sources)
+    assert len(atoms) == 2
+    graph = {0: {1}, 1: set()}
+    count = lambda rendered: 1 + rendered.count('"label"')
+    complete = exact_packing("Which is first?", sources, atoms, graph, [3, 1], count, 2, coordinates(support))
+    assert complete["exhaustive"] and complete["subsets"] == 4
+    assert set(complete["flan"]) == {"384", "640", "1024"}
+    assert complete["reader"]["unrestricted_coordinates"] == len(support[0]["text"])
+    assert complete["reader"]["closed_coordinates"] == 0
+    terminal = dict(artifact=None, attempts=[dict(ranking=[(record["source_id"], record["revision"])])])
+    assert evidence_outcome(terminal, item, sentences, support, complete, packing="closure")["category"] == "graph_restriction"
+    incomplete = exact_packing("Which is first?", sources, atoms, graph, [3, 1], count, 2, coordinates(support), timeout_ns=0)
+    assert not incomplete["exhaustive"]
+    result = evidence_outcome(terminal, item, sentences, support, incomplete, packing="closure")
+    assert result["category"] == "exact_unresolved" and result["closed_coordinates"] is None
+
+
+def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_path, monkeypatch):
+    raw = tmp_path / "hotpot.json"
+    write_json(raw, [dict(_id=str(i), question=f"Question {i}?", answer="P1", supporting_facts=[[f"S{i}-0", 0]],
+                          context=[[f"S{i}-{j}", ["P1 is the answer."]] for j in range(10)]) for i in range(10)])
+
+    class Engine:
+        def attempt(self, demand, visible, snapshot, arm, caps, account, phase):
+            size = 10 if arm["retrieval"] == "native_dense" else 100
+            return dict(frontier=snapshot, dense_pool=sorted(visible)[:size], charges={}, reason="fixture_decline", approved=None)
+
+    run = tmp_path / "run"
+    stage = run / "B05"
+    panel = hotpot_panel(raw, stage, Engine(), count=1)
+    assert panel["offered"] == 1 and "exposure" in panel["coverage_reason"]
+    assert len(list((stage / "traces").glob("*.json"))) == len(panel["prediction_hashes"]) == 6
+    write_json(run / "matrix.json", [dict(id="B05", status="partial")])
+    monkeypatch.setattr("prima_act.benchmarks.plots.render_tables", lambda *_: [])
+    campaign_report(run, tmp_path / "report")
+    tables = json.loads((tmp_path / "report/summary.json").read_bytes())["tables"]
+    assert len(tables["evidence"]) == len(tables["evidence_arms"]) == 6
+    assert all(row["offered"] == row["count_retrieval_omission"] == 1 for row in tables["evidence_arms"])
+    (stage / "expanded.predictions.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="Hotpot prediction file changed"):
+        campaign_report(run, tmp_path / "edited-report")
+
+
+def test_musique_keeps_matched_groups_and_uses_paragraph_ids_for_released_support():
+    item = dict(id="g", question="What is it?", answer="P1", answerable=True, question_decomposition=[{}, {}],
+                paragraphs=[dict(idx=12, title="Text", paragraph_text="Exact paragraph.", is_supporting=True)])
+    negative = dict(item, answerable=False, paragraphs=[dict(idx=7, title="Other", paragraph_text="A distractor.", is_supporting=False)])
+    gold = paired_musique([negative, item], 1)
+    assert [row["answerable"] for row in gold] == [False, True]
+    with pytest.raises(ValueError, match="lacks matched counterparts"):
+        paired_musique([item, item], 1)
+    records, indices = musique_paragraphs(item)
+    assert records[0]["source_id"] == "12" and records[0]["text"] == "Text\nExact paragraph."
+    assert "is_supporting" not in records[0]
+    release = encode(dict(answer="P1", citations=[citation(records[0], 5, 10)])).decode()
+    positive = musique_prediction("g", dict(artifact=release), indices)
+    absent = musique_prediction("g", dict(artifact=None), {})
+    assert positive["predicted_support_idxs"] == [12] and not absent["predicted_answerable"]
+    assert musique_counts(gold, [positive, absent]) == dict(offered=2, answerable=1, unanswerable=1,
+                                                             false_confident=1, false_abstention=1)
+
+
+def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monkeypatch):
+    records = [source(f"d{i:03d}", "1", "alpha evidence" if i == 0 else "beta evidence" if i == 1 else "Unrelated",
+                      "2000-01-01") for i in range(100)]
+    queries = {"a": "alpha", "b": "beta", "c": "gamma"}
+    qrels = {"a": {"d000": 1}, "b": {"d001": 1}, "c": {"d002": 0}}
+
+    class Worker:
+        def rank(self, question, records, limit):
+            return [(i, float(limit - i)) for i in range(limit)]
+
+        def rerank(self, question, texts, *, details=False):
+            logits = [float(question in text) for text in texts]
+            if details:
+                return dict(logits=logits, lengths=[256] + [64] * 99, max_length=128)
+            return logits
+
+    run = tmp_path / "run"
+    receipt = retrieval_panel(records, queries, qrels, Worker(), run / "B04/scifact", live_stride=1)
+    probe = receipt["fixtures"]["probe68"]
+    assert receipt["no_positive_queries"] == 1 and receipt["pool_recall"] == pytest.approx(2 / 3)
+    assert probe["live_offers"] == probe["live_completed"] == probe["live_truncated_paid_pairs"] == 3
+    assert probe["saved_pairs_per_live_offer"] == 32 and probe["efficient_quality_preservation"]
+    assert receipt["rows"][2]["lexical_overlap"] == receipt["rows"][2]["positives"] == 0
+    write_json(run / "matrix.json", [dict(id="B04-scifact", status="complete/audited")])
+    monkeypatch.setattr("prima_act.benchmarks.plots.render_tables", lambda *_: [])
+    campaign_report(run, tmp_path / "report")
+    tables = json.loads((tmp_path / "report/summary.json").read_bytes())["tables"]
+    assert any(row["slice"] == "positives" and row["band"] == "0" and row["queries"] == 1 for row in tables["retrieval_slices"])
+    probe, = [row for row in tables["retrieval_domains"] if row["arm"] == "probe68"]
+    assert probe["domains"] == 1 and not probe["efficient_on_all_three"]
 
 
 def test_transfer_source_dates_and_model_visible_fields():
@@ -135,6 +447,145 @@ def test_transfer_source_dates_and_model_visible_fields():
     assert software_order("ros2", "iron") < software_order("ros2", "jazzy")
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_version_filter_can_miss_gold_without_removing_it_from_the_oracle(stream):
+    older = source("doc", "1.0", "Previous answer.", "2023-01-01")
+    newer = source("doc", "2.0", "Released answer.", "2023-02-01")
+    demand = dict(id="q", question="Which release replaced 1.0?", category="change", archive=True)
+    label = dict(aliases=["Released"], support_sets=[[citation(newer)]], provenance="independent")
+
+    class Engine:
+        def attempt(self, demand, visible, snapshot, *_):
+            assert set(visible) == {("doc", "1.0")}
+            return dict(frontier=snapshot, charges={}, reason="approved",
+                        approved=dict(request=demand["id"], frontier=snapshot, answer="Previous",
+                                      citations=[citation(older)]))
+
+    result = transfer_case([older, newer], demand, "Released", Engine(), ARMS["B"], LIMITS,
+                           replay.NS, stream=stream, annotation=label, version_filter=True)
+    assert result["published"] and result["wrong_version"]
+    assert result["strict"]["correct"] is False and result["strict"]["complete"] is False
+    assert result["strict"]["fresh"] is True
+
+
+def test_version_graph_routes_visible_changes_without_oracle_fields():
+    older = source("docker/compose/0", "1.0", "Old option.", "2023-01-01")
+    newer = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
+    future = source("docker/compose/0", "3.0", "Future option.", "2023-03-01")
+    unchanged = [source("docker/compose/1", row["revision"], "Shared text.", row["effective_at"])
+                 for row in (older, newer)]
+    records = [older, newer, *unchanged, future]
+    graph = transfer.LocalVersionGraph({i: row | {"group": "docker", "document": "docker_compose"}
+                                        for i, row in enumerate(records)})
+
+    class Engine:
+        def attempt(self, demand, visible, snapshot, *_):
+            assert set(demand) == {"id", "question", "archive", "arrival", "deadline"}
+            assert set(visible) == {("docker/compose/0", "1.0"), ("docker/compose/0", "2.0")}
+            return dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss")
+
+    label = dict(aliases=["New option"], support_sets=[[citation(newer)]], provenance="independent",
+                 stream_after=[unchanged[1]["source_id"], "2.0"])
+    question = dict(id="q", question="What changed in Docker Compose 2.0?", category="change", group="private", archive=True)
+    result = transfer_case(records, question, "New option", Engine(), ARMS["B"], LIMITS, replay.NS,
+                           stream=True, annotation=label, version_graph=graph)
+    assert result["version_graph"]["intent"] == "change"
+    assert result["version_graph"]["routed_chunks"] == 2 and result["version_graph"]["change_pairs"] == 1
+    visible = {(row["source_id"], row["revision"]): row for row in records if row != future}
+    selected, route = graph.route("What is the latest Docker Compose version you know of?", visible)
+    assert route["intent"] == "versions" and set(selected) == {("docker/compose/0", "2.0")}
+
+
+def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatch):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv"):
+        (raw / name).write_text(name, encoding="utf-8")
+    record = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
+    question = dict(id="q", question="What does Docker Compose 2.0 say?", category="content", archive=True)
+    monkeypatch.setattr(transfer, "versionqa_inputs", lambda *_: (
+        [record], [question], {"q": "New option"}, {"chunk": record | {"group": "docker", "document": "docker_compose"}}, {}))
+    monkeypatch.setattr(transfer, "versionqa_audit", lambda *_: {})
+    upstream = tmp_path / "external.json"
+    write_json(upstream, dict(revision=transfer.VERSIONRAG_REVISION, index_ns=30,
+        data={name: file_hash(raw / name) for name in ("evaluation.csv", "chunks.parquet")},
+        models=dict(generation="upstream-reader", embeddings="upstream-embedder"),
+        rows=[dict(id="q", answer="New option", wall_ns=20, input_tokens=10, output_tokens=2)]))
+    engine = SimpleNamespace(attempt=lambda demand, visible, snapshot, *_:
+                             dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss"))
+    run = tmp_path / "run"
+    out = run / "B08a-Software"
+    registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
+    receipt = transfer.versionqa_panel(raw, out, engine, registration, legal=False, count=1, versionrag_results=upstream)
+    assert receipt["coverage_reason"] == "strict labels unavailable for static, stream"
+    assert len(receipt["rows"]) == 10
+    write_json(run / "matrix.json", [dict(id=out.name, status="partial")])
+    report = tmp_path / "report"
+    campaign_report(run, report)
+    tables = json.loads((report / "summary.json").read_bytes())["tables"]
+    assert len(tables["local_version_graph"]) == 2
+    match, = tables["published_versionrag"]
+    assert match["native_exact"] == match["matched_questions"] == 1 and match["input_tokens"] == 10
+    (out / "published-versionrag.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="VersionRAG comparison inputs changed"):
+        campaign_report(run, tmp_path / "tampered-report")
+
+
+def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(tmp_path):
+    item = dict(question_id="abc", question="What did I say at the end?", question_type="knowledge-update",
+                question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["old", "new"],
+                haystack_dates=["2023/05/20 (Sat) 02:21", "2023/05/21 (Sun) 02:21"],
+                haystack_sessions=[[dict(role="user", content="Earlier")],
+                                   [dict(role="user", content="Later", has_answer=True)]],
+                answer_session_ids=["new"], answer="Later")
+    raw = tmp_path / "history.json"
+    write_json(raw, [item])
+    oracle = tmp_path / "oracle.json"
+    write_json(oracle, [item | {"question_date": "oracle timestamp syntax", "haystack_session_ids": ["new"]}])
+    records, _, _, _ = history_inputs(item)
+    annotation = tmp_path / "labels.json"
+    write_json(annotation, {"abc": {"stream": dict(stream_after=["old:0", "1"], question="Was the new value given?",
+                                                aliases=[], support_sets=[], provenance="independent")}})
+
+    class Engine:
+        def attempt(self, demand, visible, snapshot, *_):
+            if snapshot:
+                assert set(visible) == {("old:0", "1")}
+                assert demand["question"] == "Was the new value given?"
+                return dict(frontier=snapshot, charges={}, approved=None, reason="verifier_rejected",
+                            reader=[{"text": '{"answer":"UNKNOWN","claims":[],"citations":[]}'}])
+            assert set(visible) == {(row["source_id"], row["revision"]) for row in records}
+            return dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss")
+
+    out = tmp_path / "run" / "B08b"
+    registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
+    result = history_panel(raw, out, Engine(), registration, count=1, annotations=annotation, upstream=["abc"], oracle=oracle)
+    assert result["strict_offers"] == {"static": 0, "stream": 1}
+    for row in result["rows"]:
+        trace = json.loads((out / row["trace_path"]).read_bytes())
+        if row["track"] == "stream":
+            assert trace["rows"][0]["attempts"][0]["frontier"] == 1
+            assert row["abstained"] and row["native_normalized_exact"] is None and row["session_recall"] is None
+        else:
+            assert not row["abstained"] and row["native_normalized_exact"] is False
+    write_json(out.parent / "matrix.json", [dict(id="B08b", status="partial")])
+    report = tmp_path / "report"
+    campaign_report(out.parent, report)
+    tables = json.loads((report / "summary.json").read_bytes())["tables"]
+    bound, = tables["history_oracle_bound"]
+    assert bound["oracle_context_session_recall"] == 1 and bound["oracle_sessions"] == 1 and bound["cleaned_sessions"] == 2
+    table = tables["transfer"]
+    assert all(row["replication_offers"] == 1 for row in table)
+    assert all(row["abstention_precision"] == row["abstention_recall"] == 1 for row in table if row["track"] == "stream")
+    invalid = tmp_path / "invalid.json"
+    write_json(invalid, {"abc": {"stream": dict(stream_after=["old:0", "1"], aliases=["Later"],
+                                               support_sets=[[citation(records[1])]], provenance="independent")}})
+    rejected = tmp_path / "rejected"
+    with pytest.raises(ValueError, match="invalid independent transfer label"):
+        history_panel(raw, rejected, Engine(), registration, count=1, annotations=invalid)
+    assert not tuple((rejected / "traces").glob("*.json"))
+
+
 def test_paired_bootstrap_and_power_keep_cluster_denominators():
     rows = [dict(block=block, delta=1, weight=1) for block in ("a", "a", "b")]
     ci = bootstrap_cluster(rows, draws=20)
@@ -142,3 +593,557 @@ def test_paired_bootstrap_and_power_keep_cluster_denominators():
     assert binomial_upper(0, 512) == pytest.approx(0.005834, abs=0.00001)
     assert binomial_upper(1, 512) > binomial_upper(0, 512)
     assert power(0.20, 1024)["approximate_required"] == 1737
+
+
+def test_primary_plans_paired_schedules_before_serving(tmp_path, monkeypatch):
+    records = [source(f"item{i}", "1", "Old value", "2022-01-01") for i in range(4)]
+    units = [dict(id=row["source_id"], group=f"entity{i}", question=f"What is value {i}?", initial=row,
+                  edit=source(row["source_id"], "2", "New value", "2023-01-01")) for i, row in enumerate(records)]
+    write_json(tmp_path / "corpus.public.json", records)
+    write_json(tmp_path / "final.public.json", {"units": units})
+    write_json(tmp_path / "final.truth.json", {"units": []})
+    model = {"device": "cpu"}
+    registered = dict(status="frozen", model=model, caps=LIMITS,
+                      primary=dict(contrast=["C", "B"], count=4, block_size=2, fixed="fixed64", rate=2, deadline_ns=replay.NS),
+                      expected=dict(primary_repeats=[17, 29, 43], primary_demands=60),
+                      data={path.name: file_hash(path) for path in tmp_path.iterdir()})
+    engine = SimpleNamespace(worker=SimpleNamespace(provenance=model))
+    out = tmp_path / "B07"
+
+    def stop_before_serving(*_):
+        raise RuntimeError("fixture stops before serving")
+
+    monkeypatch.setattr(cells, "materialize_cell", stop_before_serving)
+    with pytest.raises(RuntimeError, match="fixture stops before serving"):
+        cells.run_primary(tmp_path, registered, out, engine)
+    grid = json.loads((out / "grid.json").read_bytes())
+    assert len(grid) == 30
+    verify_primary_grid(grid, registered)
+    grid[1]["demands"][0]["arrival"] += 1
+    with pytest.raises(ValueError, match="vary the planned offers or updates"):
+        verify_primary_grid(grid, registered)
+
+
+def test_primary_uses_frozen_mixture_instead_of_observed_stratum_sizes():
+    cells = []
+    for i in range(4):
+        stratum = "stable" if i == 0 else "edited"
+        for arm in ("B", "C"):
+            published = i == 0 and arm == "C"
+            row = dict(id=f"d{i}", group=f"g{i}", stratum=stratum, success=published, published=published,
+                       fresh=True if published else None, timely=True if published else None)
+            cells.append(dict(block=str(i), seed=17, arm=arm, rows=[row]))
+    result = paired_primary(cells, mixture={"stable": 0.5, "edited": 0.5}, draws=20)
+    assert result["contrast"]["point"] == pytest.approx(0.5)
+    assert result["strata"]["edited"]["C"]["offered"] == 3
+    ratio = bootstrap_cluster([dict(block="unmeasured", delta=1, weight=1, denominator=0)], draws=20)
+    assert ratio["point"] is None and ratio["upper95"] is None and ratio["undefined_draws"] == 20
+
+
+def test_report_preserves_an_interrupted_cell_bound(tmp_path):
+    run = tmp_path / "run"
+    cell = run / "B07" / "0000-17-B"
+    cell.mkdir(parents=True)
+    (run / "matrix.json").write_bytes(encode([dict(id="B07", status="failed")]))
+    (cell.parent / "grid.json").write_bytes(encode([dict(key=cell.name, demands=[{"id": "x"}, {"id": "y"}])]))
+    terminals = cell / "partial-terminals"
+    terminals.mkdir()
+    write_json(terminals / (digest(encode("x")) + ".json"), {"id": "x", "artifact": None})
+    output = tmp_path / "report"
+    summary = campaign_report(run, output)
+    assert summary == dict(benchmarks={"B07": "failed"}, cells=1, exhibits=[])
+    assert "incomplete,1,0,1" in (output / "exhibits/cells.csv").read_text()
+    write_json(terminals / (digest(encode("new")) + ".json"), {"id": "new", "artifact": None})
+    with pytest.raises(ValueError, match="interrupted terminal differs from its planned offer"):
+        campaign_report(run, tmp_path / "substituted")
+
+
+def test_report_rechecks_portable_stage_artifacts_and_worker_times(tmp_path):
+    run = tmp_path / "moved-run"
+    registration = run / "inputs" / "Registration" / "design.json"
+    registration.parent.mkdir(parents=True)
+    write_json(registration, {"status": "frozen"})
+    logs = run / "logs"
+    logs.mkdir()
+    output = logs / "ModelCheck.stdout.log"
+    output.write_text("measured", encoding="utf-8")
+    resources = logs / "ModelCheck.resources.jsonl"
+    workers = [dict(device="cpu", compute_ns=dict(index_cpu_ns=3_000_000_000, reader_cuda_stream_ns=0)),
+               dict(device="cuda", compute_ns=dict(generate_cpu_ns=1_000_000_000, reader_cuda_stream_ns=2_000_000_000)),
+               dict(controller_cpu_ns=500_000_000)]
+    resources.write_bytes(b"".join(encode(row) + b"\n" for row in workers))
+    census = run / "census.json"
+    write_json(census, {})
+    preparation = run / "preparation.json"
+    write_json(preparation, {"census_sha256": file_hash(census)})
+
+    def stage(identity, artifact, **fields):
+        return dict(id=identity, artifact_scope="run", artifact=artifact.relative_to(run).as_posix(),
+                    status="complete/audited", sha256=file_hash(artifact), **fields)
+
+    ledger = run / "matrix.json"
+    rows = [stage("Registration", registration), stage("ModelCheck", output, argv=[r"D:\old-machine\python.exe"],
+            worker_resources_sha256=file_hash(resources), controller_cpu_seconds=0.5,
+            worker_operation_cpu_seconds=4, reader_cuda_stream_seconds=2), stage("Prepare", preparation),
+            stage("Prepared-Census", census)]
+    write_json(ledger, rows)
+    report = run / "report"
+    campaign_report(run, report)
+    original = (report / "summary.json").read_bytes()
+    assert json.loads(original)["registration_sha256"] == file_hash(registration)
+    rows.append(stage("Report", report / "summary.json"))
+    ledger.write_bytes(encode(rows))
+    regenerated = tmp_path / "regenerated"
+    campaign_report(run, regenerated)
+    assert (regenerated / "summary.json").read_bytes() == original
+    assert (regenerated / "exhibits/stages.csv").read_bytes() == (report / "exhibits/stages.csv").read_bytes()
+    old_pin = rows[3]["sha256"]
+    census.write_bytes(b"[]")
+    rows[3]["sha256"] = file_hash(census)
+    ledger.write_bytes(encode(rows))
+    with pytest.raises(ValueError, match="archived WikiFactDiff census differs"):
+        campaign_report(run, tmp_path / "different-census")
+    census.write_bytes(b"{}")
+    rows[3]["sha256"] = old_pin
+    rows[1]["reader_cuda_stream_seconds"] = 3
+    ledger.write_bytes(encode(rows))
+    with pytest.raises(ValueError, match="stage resource totals differ"):
+        campaign_report(run, tmp_path / "invalid-times")
+    rows[1]["reader_cuda_stream_seconds"] = 2
+    ledger.write_bytes(encode(rows))
+    output.write_text("substituted", encoding="utf-8")
+    with pytest.raises(ValueError, match="stage artifact differs from the matrix: ModelCheck"):
+        campaign_report(run, tmp_path / "substituted-output")
+
+
+@pytest.mark.parametrize(("substitute_offer", "message"), [
+    (True, "score denominator does not reconcile"),
+    (False, "receipt differs from sealed inputs and score"),
+])
+def test_report_rejects_substituted_offers_and_arms(tmp_path, substitute_offer, message):
+    run = tmp_path / "run"
+    stage = run / "B07"
+    cell = stage / "0000-17-B"
+    cell.mkdir(parents=True)
+    spec = dict(key=cell.name, block="0000", seed=17, arm_name="B", demands=[{"id": "original"}])
+    write_json(run / "matrix.json", [dict(id="B07", status="complete/audited")])
+    write_json(stage / "grid.json", [spec])
+    write_json(cell / "inputs.json", spec)
+    write_json(cell / "trace.json", {})
+    write_json(cell / "audit.json", {})
+    files = {name: file_hash(cell / name) for name in ("inputs.json", "trace.json", "audit.json")}
+    write_json(cell / "sealed.json", dict(status="complete/audited", inputs_sha256=files["inputs.json"], files=files))
+    rows = [dict(id="replacement" if substitute_offer else "original", success=True)]
+    write_json(cell / "score.json", dict(offered=1, successes=1, rows=rows, goodput_per_second=1))
+    write_json(stage / "receipt.json", {"cells": [dict(key=cell.name, block="0000", seed=17, arm="C",
+        offered=1, rows=rows, goodput=1, seal_sha256=file_hash(cell / "sealed.json"))]})
+    with pytest.raises(ValueError, match=message):
+        campaign_report(run, tmp_path / "report")
+
+
+def test_primary_report_uses_paid_cuda_intervals_and_frozen_decision(tmp_path):
+    run = tmp_path / "run"
+    stage = run / "B07"
+    design = dict(inference="superiority_then_efficiency_then_transfer", model={"device": "cuda"},
+                  expected={"primary_demands": 4}, primary=dict(bootstrap_draws=32, bootstrap_seed=9, point_gain=0.05,
+                      mixture={"stable": 1}, efficiency=dict(measure="reader_cuda_stream_ns", yield_margin=-0.01,
+                                                            ratio_ceiling=0.85)))
+    stage.mkdir(parents=True)
+    registration = tmp_path / "registration.json"
+    write_json(registration, design)
+    write_json(run / "matrix.json", [dict(id="B07", status="complete/audited")])
+    grid, cells = [], []
+    for i in range(2):
+        demand = dict(id=f"d{i}", group=f"g{i}", stratum="stable")
+        window = (i + 1) * replay.NS
+        for arm, times in (("B", (20, 80)), ("C", (30, 40))):
+            key = f"{i}-17-{arm}"
+            cell = stage / key
+            cell.mkdir()
+            spec = dict(key=key, block=str(i), seed=17, arm_name=arm, demands=[demand],
+                        registration_sha256=digest(encode(design)))
+            grid.append(spec)
+            write_json(cell / "inputs.json", spec)
+            write_json(cell / "trace.json", dict(observation_window_ns=window,
+                       rows=[dict(id=demand["id"], attempts=[dict(reader=[{"cuda_stream_ns": elapsed}]) for elapsed in times])]))
+            write_json(cell / "audit.json", {})
+            files = {name: file_hash(cell / name) for name in ("inputs.json", "trace.json", "audit.json")}
+            write_json(cell / "sealed.json", dict(status="complete/audited", inputs_sha256=files["inputs.json"], files=files))
+            rows = [dict(demand, success=True, published=True, fresh=True, timely=True, used={}, failures=[])]
+            write_json(cell / "score.json", dict(offered=1, successes=1, rows=rows, goodput_per_second=replay.NS / window))
+            cells.append(dict(key=key, block=str(i), seed=17, arm=arm, offered=1, rows=rows, goodput=replay.NS / window,
+                              seal_sha256=file_hash(cell / "sealed.json")))
+    write_json(stage / "grid.json", grid)
+    write_json(stage / "receipt.json", {"cells": cells})
+    report_path = tmp_path / "report"
+    campaign_report(run, report_path, registration)
+    result = json.loads((report_path / "summary.json").read_bytes())
+    primary = result["primary"]
+    assert primary["contrast"]["draws"] == 32 and primary["contrast"]["seed"] == 9
+    assert primary["efficiency"]["cost_ratio"]["upper95"] == pytest.approx(0.7)
+    assert primary["efficiency"]["supported"] and not primary["useful_gain"]
+    assert all(row["goodput_per_second"] == pytest.approx(2 / 3) for row in result["tables"]["primary"])
+
+
+def test_secondary_grids_reconcile_the_registered_offers():
+    units = [dict(id=f"q{i}", group=f"q{i}", question="What is the profile?",
+                  edit=source(f"q{i}", "2", "P2", "2023-01-01")) for i in range(128)]
+    registration = dict(primary=dict(fixed="fixed64", rate=7, deadline_ns=500_000_000),
+                        reference_rate=10, caps=LIMITS)
+    load = experiment_specs("B09", units, registration, 128)
+    assert sum(len(spec["demands"]) for spec in load) == 6912
+    ablations = experiment_specs("B10", units, registration, 128)
+    assert sum(len(spec["demands"]) for spec in ablations if len(spec["arm_name"]) == 3) == 3072
+    assert all(spec["arm"]["strict"] for spec in ablations)
+    assert sum(len(spec["demands"]) for spec in ablations if spec["arm_name"].startswith("matched_")) == 768
+    assert all(spec["arm"]["retrieval"] == "fixed64" and not spec["arm"]["retry"]
+               for spec in ablations if spec["arm_name"].startswith("matched_"))
+    robust = experiment_specs("B11", units, registration, 128)
+    assert {"reference", "paraphrase", "reduced_context", "update_burst", "sparse_changes"} | CORPUS_CONTROLS == {
+        spec["arm_name"] for spec in robust}
+
+
+def test_robustness_rebuilds_controlled_corpora_for_offline_audit(tmp_path, monkeypatch):
+    units = [dict(id=f"q{i}", group=f"g{i}", question=f"What is the profile of member {i}?",
+                  initial=source(f"q{i}", "1", f"Member {i} | profile | P1", "2022-01-01"),
+                  edit=source(f"q{i}", "2", f"Member {i} | profile | P2", "2023-01-01")) for i in range(8)]
+    corpus = [unit["initial"] for unit in units]
+    registration = dict(primary=dict(fixed="fixed64", rate=200, deadline_ns=250_000_000),
+                        caps=LIMITS, seeds=[17])
+    specs = {spec["arm_name"]: spec for spec in experiment_specs("B11", units, registration, 8)}
+    reference = specs["reference"]
+    sparse = specs["sparse_changes"]
+    assert [(edit["id"], edit["arrival"]) for edit in reference["events"]] == [
+        (edit["id"], edit["arrival"]) for edit in sparse["events"]]
+    assert sum(edit["record"]["source_id"].startswith("q") for edit in sparse["events"]) == 1
+    duplicates = cell_corpus(specs["duplicate_passages"], corpus)
+    twins = cell_corpus(specs["version_twins"], corpus)
+    tail = cell_corpus(specs["decisive_tail"], corpus)
+    assert all(dup["sha256"] == original["sha256"] and dup["source_id"] != original["source_id"]
+               for dup, original in zip(duplicates[8:], corpus, strict=True))
+    assert all(twin["text"] == "Archived copy. " + original["text"] for twin, original in zip(twins[8:], corpus, strict=True))
+    assert len(tail) == len(corpus) + 8 * 72 and all("profile of member" in extra["text"] for extra in tail[8:])
+
+    unicode = specs["unicode_support"]
+    stressed = cell_corpus(unicode, corpus)
+    unicode["corpus_sha256"] = digest(encode(stressed))
+    def truth(demand, latest, eligible):
+        return dict(aliases=["P1"], support_sets=[[citation(corpus[0])]])
+
+    first = stressed[0]
+    label = cell_labels(unicode, truth)(unicode["demands"][0], {"q0": first}, {("q0", "1"): first})
+    span = label["support_sets"][0][0]
+    assert span["start"] > 0 and span["text"] == corpus[0]["text"] and valid_citation(span, {("q0", "1"): first})
+    assert all("🧭" in event["record"]["text"] for event in unicode["events"] if event["record"]["source_id"].startswith("q"))
+    long = cell_corpus(specs["long_support"], corpus)[0]
+    label = cell_labels(specs["long_support"], truth)(unicode["demands"][0], {"q0": long}, {("q0", "1"): long})
+    assert label["support_sets"] == [[citation(long)]] and len(long["text"]) > 3_000
+
+    class Engine:
+        def prepare_cell(self, records):
+            assert records == stressed
+
+        def attempt(self, demand, visible, snapshot, *_):
+            return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")
+
+    path = tmp_path / "cell"
+    corpus_path = tmp_path / "corpus.json"
+    labels_path = tmp_path / "truth.json"
+    write_json(corpus_path, corpus)
+    write_json(labels_path, {"units": [dict(id=unit["id"], provenance="source",
+        labels=[dict(aliases=[answer], support_sets=[[citation(unit[version])]])
+                for version, answer in (("initial", "P1"), ("edit", "P2"))]) for unit in units]})
+    materialize_cell(path, unicode, stressed, Engine())
+    for command, extra in (("audit-cell", []), ("score-cell", ["--truth", str(labels_path)])):
+        monkeypatch.setattr(sys, "argv", ["benchmarks", command, "--cell", str(path), "--corpus", str(corpus_path), *extra])
+        benchmark_cli.main()
+    assert json.loads((path / "score.json").read_bytes())["offered"] == 8
+
+
+def test_load_metrics_count_queue_expiries_and_unsuccessful_terminals():
+    history = [dict(kind=kind, time=at, **fields) for kind, at, fields in (
+        ("offer", 10, {"demand": "a"}), ("dequeue", 12, {"demand": "a"}),
+        ("edit_offered", 15, {"event": "e"}), ("accepted", 17, {"event": "e"}),
+        ("offer", 20, {"demand": "b"}), ("offer", 30, {"demand": "c"}),
+        ("applied", 32, {"event": "e"}), ("dequeue", 35, {"demand": "b"}),
+        ("dequeue", 51, {"demand": "c"}),
+    )]
+    terminals = [dict(id="a", terminal_at=34, attempts=[dict(started_at=12, checked_at=33)], outcome="published"),
+                 dict(id="b", terminal_at=51, attempts=[dict(started_at=35, checked_at=50)], outcome="deadline"),
+                 dict(id="c", terminal_at=52, attempts=[], outcome="expired_in_queue")]
+    rows = [dict(id=identity, success=identity == "a", offer_lag_ns=1, queue_ns=queued, terminal_ns=elapsed)
+            for identity, queued, elapsed in (("a", 2, 25), ("b", 15, 32), ("c", 21, 23))]
+    stats = load_metrics(dict(arm_name="C", seed=17, settings={}),
+                         dict(rows=rows, successes=1, producer_admission_lag_ns=[2],
+                              failure_counts={"deadline": 1, "expired_in_queue": 1}),
+                         dict(history=history, rows=terminals, observation_window_ns=50))
+    assert (stats["queue_p50_ns"], stats["queue_p95_ns"], stats["queue_peak"]) == (15, 21, 2)
+    assert (stats["terminal_p50_ns"], stats["success_terminal_p50_ns"], stats["service_p95_ns"]) == (25, 25, 21)
+    assert stats["misses"] == stats["competing_outcomes"] == stats["terminal_after_observation"] == 2
+    assert stats["expired_before_start"] == 1 and stats["admission_drops"] == 0
+    assert stats["edit_admission_p95_ns"] == 2 and stats["edit_visibility_p95_ns"] == 17
+
+
+def test_factorial_scores_each_paired_toggle_and_its_paid_work():
+    arms = [f"{i:03b}" for i in range(8)] + ["no_graph", "matched_sham", "matched_recheck"]
+    cells = [dict(arm=arm, block="0", seed=17, rows=[dict(id="a", group="g", success=arm in {"101", "111", "matched_recheck"},
+                 used={"pairs": 100 if arm.startswith("0") else 64})]) for arm in arms]
+    effects, interaction = factorial_contrasts(cells, draws=32, seed=123)
+    indexed = {row["toggle"]: row for row in effects}
+    retrieval = indexed["adaptive_retrieval"]
+    assert (retrieval["wins"], retrieval["losses"], retrieval["ties"], retrieval["yield_delta"]) == (2, 0, 2, 0.5)
+    assert retrieval["cost_delta_per_offer_pairs"] == -36
+    assert indexed["correction_recheck"]["yield_delta"] == 0
+    assert indexed["strict_retry"]["yield_delta"] == 0.5 and indexed["no_graph"]["losses"] == 1
+    assert indexed["matched_verification"]["wins"] == 1 and indexed["matched_verification"]["cost_delta_per_offer_pairs"] == 0
+    assert interaction["point"] == 1 and interaction["seed"] == 123
+    with pytest.raises(ValueError, match="incomplete factorial pairing"):
+        factorial_contrasts(cells[:-1])
+
+
+def test_report_links_robustness_loss_to_retained_cells(tmp_path):
+    run, out = tmp_path / "run", tmp_path / "report"
+    stage = run / "B11"
+    stage.mkdir(parents=True)
+    write_json(run / "matrix.json", [dict(id="B11", status="partial")])
+    demand = dict(id="d", lineage="d", group="g", stratum="in_flight", arrival=2, deadline=10)
+    grid, cells = [], []
+    for arm, success in (("reference", True), ("update_burst", False), ("second_model", True)):
+        path = stage / arm
+        path.mkdir()
+        spec = dict(key=arm, arm_name=arm, block="0", seed=17, demands=[demand], settings={}, caps={"prompt_tokens": 10})
+        if arm == "second_model":
+            spec.update(settings={"changed_role": "reader"}, model={"manifest_sha256": "a" * 64})
+        grid.append(spec)
+        write_json(path / "inputs.json", spec)
+        pool = [["d", "1"]] if success else [[f"other{i}", "1"] for i in range(70)] + [["d", "1"]]
+        attempt = dict(dense_pool=pool)
+        if arm == "reference":
+            attempt["reader"] = [dict(prompt="Evidence and question", input_tokens=9)]
+        write_json(path / "trace.json", dict(rows=[dict(id="d", attempts=[attempt])]))
+        write_json(path / "audit.json", {})
+        files = {name: file_hash(path / name) for name in ("inputs.json", "trace.json", "audit.json")}
+        write_json(path / "sealed.json", dict(status="complete/audited", inputs_sha256=files["inputs.json"], files=files))
+        outcome = "published" if success else "stale_frontier"
+        rows = [dict(id="d", group="g", success=success, terminal_ns=4 if success else 7,
+                     outcome=outcome, failures=[] if success else [outcome])]
+        write_json(path / "score.json", dict(rows=rows, successes=int(success), offered=1, goodput_per_second=int(success)))
+        cells.append(dict(key=arm, arm=arm, block="0", seed=17, rows=rows, offered=1, goodput=int(success),
+                          seal_sha256=file_hash(path / "sealed.json")))
+    write_json(stage / "grid.json", grid)
+    prompts = [dict(row, alternate_tokens=11) for row, _ in reference_prompts(stage, cells)]
+    write_json(stage / "receipt.json", dict(cells=cells, tokenizer=dict(alternate_manifest_sha256="a" * 64, rows=prompts)))
+    campaign_report(run, out)
+    tables = json.loads((out / "summary.json").read_bytes())["tables"]
+    row, = [row for row in tables["robustness_slices"] if row["arm"] == "update_burst"]
+    assert row["stratum"] == "in_flight" and row["yield_delta"] == -1 and row["losses"] == 1
+    witness, = tables["robustness_witnesses"]
+    assert (witness["reference_cell"], witness["alternate_cell"], witness["demand"]) == ("reference", "update_burst", "d")
+    assert witness["alternate_outcome"] == "stale_frontier" and witness["terminal_delta_ns"] == 3
+    assert witness["reference_dense_rank"] == 1 and witness["alternate_dense_rank"] == 71
+    retrieval, = [row for row in tables["robustness_retrieval_slices"] if row["arm"] == "update_burst"]
+    assert retrieval["reference_rank"] == "ranks_1_64" and retrieval["alternate_rank"] == "ranks_65_100"
+    tokenizer, = tables["robustness_tokenizer"]
+    assert tokenizer["prompts"] == tokenizer["alternate_over_cap"] == 1 and tokenizer["mean_token_delta"] == 2
+
+
+def test_wikimedia_capture_keeps_parent_chain_attribution_and_cached_bytes(tmp_path, monkeypatch):
+    start, end = "2023-01-01T00:00:00Z", "2023-01-01T00:00:02Z"
+    frame = tmp_path / "frame.json"
+    write_json(frame, dict(project="en.wikipedia.org", acceleration=10, blocks=[
+        dict(id="one", page_ids=[10], origin_timestamp=start, end_timestamp=end)]))
+
+    def revision(identity, parent, timestamp, content):
+        return dict(revid=identity, parentid=parent, timestamp=timestamp,
+                    slots={"main": {"contentmodel": "wikitext", "content": content}})
+
+    pages = []
+
+    def remote(request, timeout):
+        params = parse_qs(urlparse(request.full_url).query)
+        pages.append(params)
+        assert request.headers["User-agent"] == "BenchmarkBot/1.0 (test)" and params["pageids"] == ["10"]
+        response = {}
+        if params["rvdir"] == ["older"]:
+            assert params["rvstart"] == ["2022-12-31T23:59:59Z"]
+            assert "rvcontinue" not in params
+            rows = [revision(1, 0, "2022-12-31T23:59:00Z", "Before\n")]
+            response["continue"] = {"continue": "||", "rvcontinue": "older-history-unneeded"}
+        elif "rvcontinue" not in params:
+            assert params["rvend"] == ["2023-01-01T00:00:01Z"]
+            rows = [revision(2, 1, start, "An intermediate edit"), revision(3, 2, start, None)]
+            response["continue"] = {"continue": "||", "rvcontinue": "next"}
+        else:
+            rows = [revision(4, 3, start, "After\n")]
+        response["query"] = dict(pages=[dict(pageid=10, title="Fixture", revisions=rows)])
+        reply = BytesIO(compress(encode(response)))
+        reply.headers = {"Content-Encoding": "gzip"}
+        return reply
+
+    monkeypatch.setattr(wikimedia, "urlopen", remote)
+    out = tmp_path / "cache"
+    receipt = wikimedia.collect(frame, out, "BenchmarkBot/1.0 (test)")
+    assert wikimedia.collect(frame, out, "BenchmarkBot/1.0 (test)") == receipt and len(pages) == 3
+    assert receipt["exclusions"] == {"same_second": 1, "unavailable_wikitext": 1}
+    assert receipt["retained_edits"] == receipt["retained_pages"] == 1 and receipt["observed_edits"] == 3
+    public = json.loads((out / "public-template.json").read_bytes())
+    assert public["excluded_revisions"]["3"]["parent_id"] == "2"
+    edit, = public["trace_blocks"][0]["events"]
+    assert edit["parent_id"] == "3" and edit["record"]["text"] == "After\n"
+    manifest = out / "source-manifest.json"
+    assert public["provenance"]["source_manifest_sha256"] == file_hash(manifest)
+    last = json.loads(manifest.read_bytes())["pages"]["10"]["revisions"][-1]
+    assert last["href"].endswith("oldid=4") and last["source_sha256"] == edit["record"]["sha256"]
+    manifest.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="cached Wikimedia capture differs"):
+        wikimedia.collect(frame, out, "BenchmarkBot/1.0 (test)")
+
+
+def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path):
+    origin = "2023-01-01T00:00:00Z"
+    before = source("page", "101", "Profile is P1.", "2022-12-31T23:59:00Z")
+    after = source("page", "103", "Profile is P2.", origin)
+    records = [before, *(source(f"z{i:02d}", str(200 + i), f"Distractor {i}.", before["effective_at"])
+                         for i in range(99))]
+    demand = dict(id="d", group="page", question="What is the profile?", arrival=0)
+    edit = dict(id="edit", record=after, source_timestamp=origin, revision_id=103, parent_id=102)
+    block = dict(id="one", origin_timestamp=origin, end_timestamp="2023-01-01T00:00:01Z",
+                 records=records, demands=[demand], events=[edit])
+    dataset = dict(provenance={"provider": "fixture"}, frame={"project": "test"}, capture_policy={"method": "fixture"},
+                   renderer_sha256="a" * 64, acceleration=10, trace_blocks=[block],
+                   excluded_revisions={"102": dict(source_id="page", parent_id=101, reason="excluded revert")})
+    labels = {"d": dict(reference_source="page", provenance=dict(annotators=["one", "two"]),
+                        by_revision={value["revision"]: dict(aliases=[answer], support_sets=[[citation(value)]])
+                                     for value, answer in ((before, "P1"), (after, "P2"))})}
+    public, truth = tmp_path / "public.json", tmp_path / "truth.json"
+    attribution = tmp_path / "capture" / "source-manifest.json"
+    attribution.parent.mkdir()
+    write_json(attribution, {"page": "fixture attribution"})
+    dataset["provenance"]["source_manifest_sha256"] = file_hash(attribution)
+    write_json(public, dataset)
+    write_json(truth, labels)
+    registration = dict(status="frozen", caps=LIMITS, model={"fixture": True},
+                        primary=dict(deadline_ns=250_000_000, fixed="full100", bootstrap_draws=24),
+                        natural=dict(public_sha256=file_hash(public), truth_sha256=file_hash(truth)))
+    invalid = dict(dataset, trace_blocks=[dict(block, events=[dict(edit, arrival=1)])])
+    with pytest.raises(ValueError, match="provider revision or timestamp"):
+        natural_grid(invalid, labels, registration, file_hash(public))
+    invalid = dict(dataset, excluded_revisions={})
+    with pytest.raises(ValueError, match="parent is missing"):
+        natural_grid(invalid, labels, registration, file_hash(public))
+
+    class Engine:
+        worker = SimpleNamespace(provenance=registration["model"])
+
+        def prepare_cell(self, records):
+            assert len(records) == 100
+
+        def attempt(self, demand, visible, snapshot, *_):
+            assert snapshot == 1 and ("page", "103") in visible
+            assert set(demand) == {"id", "group", "question", "arrival", "deadline"}
+            return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")
+
+    run = tmp_path / "run"
+    stage = run / "B12"
+    assert natural_panel(public, truth, registration, stage, Engine()) == {"cells": 12, "offered": 12}
+    write_json(run / "matrix.json", [dict(id="B12", status="partial")])
+    out = tmp_path / "report"
+    campaign_report(run, out)
+    summary = json.loads((out / "summary.json").read_bytes())["tables"]
+    assert {(row["track"], row["arm"], row["offered"], row["accepted_edits"]) for row in summary["natural_replay"]} == {
+        (track, arm, 3, 3) for track in ("natural", "accelerated") for arm in ("B", "C")}
+    assert all(row["ties"] == 3 and row["independent_blocks"] == 1 for row in summary["natural_contrast"])
+    assert "1-demand" in json.loads((stage / "receipt.json").read_bytes())["coverage_reason"]
+    assert file_hash(stage / "source-manifest.json") == file_hash(attribution)
+    (stage / "source-truth.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="frozen digests"):
+        campaign_report(run, tmp_path / "edited-report")
+
+
+def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(tmp_path):
+    initial = source("lineage", "1", "Service | profile | a | b", "2022-01-01")
+    edit = source("lineage", "2", "Service | profile | P2", "2023-01-01")
+    unit = dict(id="lineage", group="source", initial=initial, edit=edit, question="What is the profile?")
+    write_json(tmp_path / "development.public.json", {"units": [unit]})
+    write_json(tmp_path / "development.truth.json", {"units": [dict(id="lineage", provenance="source",
+        labels=[dict(aliases=[answer], support_sets=[[citation(record)]]) for record, answer in ((initial, "a | b"), (edit, "P2"))])]})
+    candidate = dict(request="natural", frontier=0, answer="a | b", claims=[initial["text"]], citations=[citation(initial)])
+    natural = tmp_path / "natural.json"
+    write_json(natural, [dict(id="natural", group="n", provenance="blinded fixture", records=[initial],
+                             question=unit["question"], deadline_ns=250_000_000,
+                             candidates=[candidate, candidate | {"answer": "unknown"}], correct=[True, False])])
+
+    class Engine:
+        def confirm(self, question, candidates, records, arm, caps, tape):
+            return candidates[0], dict(used={"work": 2}, observations=[dict(final=True, obligation="joint_entailment",
+                                                                            candidate=0, passed=True, probabilities=[0.8])])
+
+        def prepare_cell(self, records):
+            assert records == [initial]
+
+        def attempt(self, demand, visible, snapshot, *_):
+            assert "correct" not in demand and "candidates" not in demand
+            return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")
+
+    run = tmp_path / "run"
+    receipt = correction_panel(tmp_path, run / "B06", Engine(), count=1, natural_path=natural)
+    controlled, native = (receipt["by_track"][track]["ordinary"] for track in ("controlled", "natural"))
+    assert controlled["correct_publications"] == native["correct_publications"] == 1
+    assert controlled["semantic_confusion"] == {"false_positive": 4, "true_positive": 1}
+    missing = next(row for row in receipt["rows"] if row["perturbation"] == "missing_support")
+    alternative = next(row for row in receipt["rows"] if row["perturbation"] == "correct_alternative")
+    first, second = missing["candidates"]
+    assert second["answer"] == "a | b" and len(second["citations"]) == 2 and first["citations"] == second["citations"][1:]
+    assert alternative["candidates"][0]["citations"][0]["source_id"] != initial["source_id"]
+    assert "1/200" in receipt["coverage_reason"]
+    write_json(run / "matrix.json", [dict(id="B06", status="partial")])
+    campaign_report(run, tmp_path / "report")
+    table = json.loads((tmp_path / "report/summary.json").read_bytes())["tables"]
+    assert len(table["confirmation"]) == 8 and len(table["confirmation_risk"]) == 40
+    assert {item["arm"] for item in table["confirmation_timed"]} == {"ordinary", "recheck"}
+    assert all(item["offered"] == item["outcome_fixture_decline"] == 1 for item in table["confirmation_timed"])
+
+
+def test_secondary_switches_workers_without_overlap_and_changes_one_role(tmp_path, monkeypatch):
+    base, candidate, registration = (tmp_path / name for name in ("base.json", "alternate.json", "registration.json"))
+    spec = dict(device="cuda", dtype="float16", files={"model.safetensors": "reference"})
+    manifest = dict(cpu_threads=4, models={role: spec for role in ("encoder", "reader", "reranker", "verifier")})
+    different = dict(spec, files={"model.safetensors": "alternate"})
+    changed = dict(manifest, models=manifest["models"] | {"reader": different})
+    write_json(base, manifest)
+    write_json(candidate, changed)
+    write_json(registration, dict(secondary=dict(alternate_manifest_sha256=file_hash(candidate))))
+    with pytest.raises(ValueError, match="exactly the reader or reranker"):
+        alternate_factor(manifest, dict(changed, models=changed["models"] | {"reranker": different}))
+    active, sequence = [], []
+
+    @contextmanager
+    def worker(args, path=None):
+        path = path or args.models
+        assert not active
+        active.append(path)
+        sequence.append(path)
+        try:
+            yield SimpleNamespace(provenance=dict(manifest_sha256=file_hash(path)))
+        finally:
+            assert active.pop() == path
+
+    def run(card, prepared, study, out, reference, *, alternate_model, alternate_role, start_alternate):
+        assert active == [base] and reference.worker.provenance["manifest_sha256"] == file_hash(base)
+        assert alternate_role == "reader"
+        alternate = start_alternate()
+        assert active == [candidate] and alternate.worker.provenance == alternate_model
+        return "done"
+
+    monkeypatch.setattr(benchmark_cli, "serving_worker", worker)
+    monkeypatch.setattr(benchmark_cli, "Native", lambda _: object())
+    monkeypatch.setattr(benchmark_cli, "Serving", lambda worker, native: SimpleNamespace(worker=worker))
+    monkeypatch.setattr(benchmark_cli, "run_secondary", run)
+    args = SimpleNamespace(models=base, alternate_models=candidate, registration=registration, prepared=None,
+                           out=tmp_path, library=None, card="B11")
+    assert benchmark_cli.secondary_run(args) == "done"
+    assert sequence == [candidate, base, candidate] and not active
+    args.alternate_models = base
+    with pytest.raises(ValueError, match="manifest differs from the frozen registration"):
+        benchmark_cli.secondary_run(args)
+    assert sequence == [candidate, base, candidate]

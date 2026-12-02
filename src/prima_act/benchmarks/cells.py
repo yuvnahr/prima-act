@@ -1,13 +1,15 @@
 """Frozen WikiFactDiff grids, resumable cells and separate audit and score stages."""
+from collections import Counter
 import os
 from pathlib import Path
 from random import Random
+from time import perf_counter_ns
 from uuid import uuid4
 
 from .._vendor.runtime import Source, atomize, graph_for, pack, utility_scores
 from .._vendor.selector import closure, prompt
 from ..wire import digest, encode, read_json, require
-from .data import citation, file_hash, source, valid_citation, write_json
+from .data import citation, file_hash, normalize, source, valid_citation, write_json
 from .pilot import SEEDS, select_units, wiki_labels
 from .replay import NS, run_trace
 from .scoring import score_trace
@@ -73,6 +75,9 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
     journal_path = path / "partial-events.jsonl"
     terminal_path = path / "partial-terminals"
     terminal_path.mkdir()
+    index_start = perf_counter_ns()
+    serving.prepare_cell(records)
+    index_prepare_ns = perf_counter_ns() - index_start
     with journal_path.open("xb") as output:
         def journal(row):
             output.write(encode(row) + b"\n")
@@ -82,7 +87,11 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
             seal(terminal_path, digest(encode(row["id"])) + ".json", row)
 
         trace = run_trace(records, input_spec["demands"], input_spec["events"], serving.attempt, input_spec["arm"],
-                          input_spec["caps"], journal=journal if instrument else None, on_terminal=terminal)
+                          input_spec["caps"], journal=journal if instrument else None, on_terminal=terminal,
+                          drain=input_spec.get("drain", True), observation_ns=input_spec.get("source_window_ns", 0))
+    if not input_spec.get("drain", True):
+        trace["observation_window_ns"] = trace["elapsed_ns"]
+    trace["index_prepare_ns"] = index_prepare_ns
     write_json(path / "trace.json", trace)
     verify_cell(path, records)
     files = {name: file_hash(path / name) for name in ("inputs.json", "trace.json", "audit.json")}
@@ -172,12 +181,31 @@ def audit_inference(trace, spec, records):
                         "reader prompt digest or cap differs")
                 expected = [parse_candidate(reply["text"], selected, terminal["id"], frontier) for reply in generated]
                 require(attempt["candidates"] == expected, "candidates differ from retained generation")
-            if confirmation := attempt.get("confirmation"):
+            control = spec["arm"].get("confirmation_control")
+            decisions = attempt.get("confirmation_control")
+            if decisions is not None:
+                require(control in ("sham", "recheck") and [run["recheck"] for run in decisions] == [False, True]
+                        and "confirmation" not in attempt, "matched confirmation decisions differ from the arm")
+                selected_decision = decisions[1 if control == "recheck" else 0]
+                selected_report = selected_decision["confirmation"]
+                require(attempt["approved"] == selected_decision["approved"]
+                        and attempt["reason"] == ("approved" if attempt["approved"] else
+                                                  selected_report["reason"] or "verification_rejected"),
+                        "matched confirmation arm released the wrong decision")
+            else:
+                require(not control or not generated, "matched confirmation is missing its decisions")
+                decisions = [attempt] if attempt.get("confirmation") else []
+            total = Counter()
+            for decision in decisions:
+                confirmation = decision["confirmation"]
                 used = confirmation["used"]
-                require(all(charges.get(key) == value for key, value in used.items())
+                require(all(type(value) is int and value >= 0 for value in used.values())
                         and used["work"] == 2 * used["applications"] + used["verifications"] + used["primitives"]
                         and used["primitives"] == len(confirmation["observations"]), "confirmation charges differ")
-                check_confirmation(attempt, current, spec.get("entailment_threshold", 0.5))
+                total.update(used)
+                check_confirmation(dict(decision, candidates=attempt["candidates"]), current,
+                                   spec.get("entailment_threshold", 0.5))
+            require(all(charges.get(key) == value for key, value in total.items()), "paid confirmation totals differ")
             if artifact := attempt["approved"]:
                 require(artifact in attempt["candidates"] and artifact["citations"]
                         and all(valid_citation(span, current) and span in attempt["packed_records"] for span in artifact["citations"]),
@@ -188,6 +216,13 @@ def check_confirmation(attempt, current, threshold):
     report = attempt["confirmation"]
     candidates = attempt["candidates"]
     wires = [encode(row).decode() for row in candidates]
+    if report["reason"] == "candidate_wire_limit":
+        from ..native import WIRE_CAP
+        require(any(len(wire.encode()) > WIRE_CAP for wire in wires) and not any(report["used"].values())
+                and not report["observations"] and not report["applied_proposals"] and not report["approved"]
+                and attempt["approved"] is None,
+                "invalid native artifact capacity exit")
+        return
     proposal = len(wires) == 2 and wires[0] != wires[1]
     setup = encode(dict(initial=wires[0], proposals=wires[1:] if proposal else [],
                         diagnostics=DIAGNOSTICS, finals=FINALS))
@@ -220,7 +255,8 @@ def check_confirmation(attempt, current, threshold):
                 probabilities = observation["probabilities"]
                 require(len(probabilities) == len(artifact["claims"]) + 1
                         and all(0 <= probability <= 1 for probability in probabilities), "invalid retained entailment outputs")
-                expected = all(probability >= threshold for probability in probabilities)
+                expected = (all(probability >= threshold for probability in probabilities)
+                            and any(normalize(artifact["answer"]) in normalize(claim) for claim in artifact["claims"]))
             else:
                 expected = True if obligation == "identity" else expected_citations
             require(observation["clean"] is expected and observation["passed"] is expected,
@@ -264,7 +300,7 @@ def run_primary(prepared, registration, out, serving):
     public = read_json((prepared / files[1]).read_bytes())
     config = registration["primary"]
     units = select_units(public, config["count"])
-    blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=config["count"])
+    blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=config["count"], block_size=config["block_size"])
     label = wiki_labels(prepared / files[2])
     arms = {key: ARMS[key] for key in ("A", "B", "C", "D")}
     arms["B"] = arms["B"] | {"retrieval": config["fixed"]}
@@ -276,9 +312,13 @@ def run_primary(prepared, registration, out, serving):
     grid = []
     for repeat, seed in enumerate(SEEDS):
         for block in blocks:
-            order = sorted(arms)
-            Random(seed + int(block["id"])).shuffle(order)
-            order = order[repeat:] + order[:repeat]
+            block_number = int(block["id"])
+            rotation = sorted(arms)
+            Random(SEEDS[0] + block_number).shuffle(rotation)
+            first = rotation[repeat]
+            rest = [name for name in sorted(arms) if name != first]
+            Random(seed + block_number).shuffle(rest)
+            order = [first, *rest]
             for name in order:
                 key = f"{block['id']}-{seed}-{name}"
                 grid.append(dict(key=key, block=block["id"], seed=seed, arm_name=name, arm=arms[name],
@@ -289,8 +329,8 @@ def run_primary(prepared, registration, out, serving):
         require(planned.read_bytes() == encode(grid), "existing primary grid differs from registration")
     else:
         write_json(planned, grid)
-    for spec in grid:
-        print(spec["key"], flush=True)
+    for ordinal, spec in enumerate(grid, 1):
+        print(f"Progress {ordinal}/{len(grid)} {spec['key']}", flush=True)
         path = out / spec["key"]
         materialize_cell(path, spec, corpus, serving)
         score = score_cell(path, corpus, label)

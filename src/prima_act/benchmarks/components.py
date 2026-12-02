@@ -6,14 +6,19 @@ from pathlib import Path
 from time import perf_counter_ns
 from zipfile import ZipFile
 
-from .._vendor.runtime import Source, atomize, graph_for, prepare_packer, utility_scores
+from .._vendor.diagnostics import _wire_renderer
+from .._vendor.runtime import Source, atomize, graph_for, utility_scores
 from .._vendor.selector import closure, prompt
+from ..evidence import count as flan_count
 from ..wire import digest, encode, read_json, require
-from .data import citation, connected_groups, normalize, source, write_json
-from .pilot import quantile
-from .retrieval import FIXED, Lexical, reciprocal_rank, rerank
+from .cells import audit_inference, seal
+from .data import citation, connected_groups, file_hash, normalize, source, validate_source, write_json
+from .pilot import quantile, wiki_labels
+from .replay import NS, run_trace
+from .retrieval import FIXED, Lexical, reciprocal_rank, rerank, words
 from .scoring import coordinates
 from .serve import ARMS, INSTRUCTION, LIMITS
+from .trace_audit import audit_trace
 
 
 def beir_inputs(path, name):
@@ -51,24 +56,39 @@ def judged_metrics(ranking, judgments, k=10):
 
 
 def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10):
-    require(matched in FIXED and len(records) >= 100, "invalid matched depth or corpus")
+    require(matched in FIXED and len(records) >= 100 and queries and queries.keys() == qrels.keys(),
+            "invalid matched depth, corpus or query judgments")
     out.mkdir(parents=True)
+    started = perf_counter_ns()
     index = Lexical(records)
+    lexical_build_ns = perf_counter_ns() - started
+    started = perf_counter_ns()
+    if hasattr(worker, "prepare"):
+        worker.prepare(records)
+    dense_build_ns = perf_counter_ns() - started
     by_key = {(r["source_id"], r["revision"]): r for r in records}
     policies = (*FIXED, "prefix", "probe68", "random68")
     runs = {name: [] for name in (*policies, "dense", "bm25", "rrf", "depth_matched", "dense_tail")}
     rows, live = [], []
     with (out / "logits.jsonl").open("xb") as cache:
         for ordinal, (query_id, question) in enumerate(sorted(queries.items())):
+            print(f"Progress {ordinal + 1}/{len(queries)} {query_id}", flush=True)
+            truth = qrels[query_id]
             started = perf_counter_ns()
             dense_rows = worker.rank(question, records, 100)
             dense_ns = perf_counter_ns() - started
-            pool = [index.keys[i] for i, _ in dense_rows]
+            positions = [i for i, _ in dense_rows]
+            require(len(positions) == len(set(positions)) == 100
+                    and all(type(i) is int and 0 <= i < len(records) for i in positions), "invalid BEIR dense pool")
+            pool = [index.keys[i] for i in positions]
             dense = [value for _, value in dense_rows]
-            raw = worker.rerank(question, [by_key[key]["text"] for key in pool])
-            require(len(raw) == 100, "incomplete cached reranker logits")
+            details = worker.rerank(question, [by_key[key]["text"] for key in pool], details=True)
+            raw, lengths, cap = details["logits"], details["lengths"], details["max_length"]
+            require(len(raw) == len(lengths) == 100 and type(cap) is int and cap > 0
+                    and all(type(length) is int and length > 0 for length in lengths), "incomplete cached reranker evidence")
             tail = index.tail(question, pool)
-            cache.write(encode(dict(query=query_id, pool=pool, dense=dense, logits=raw, tail=tail)) + b"\n")
+            cache.write(encode(dict(query=query_id, pool=pool, dense=dense, logits=raw, tail=tail,
+                                    reranker_lengths=lengths, reranker_max_length=cap)) + b"\n")
             rankings = {}
             paid = {}
             for policy in policies:
@@ -84,47 +104,97 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                     observed = rerank(dense, pool, policy, 100,
                                       lambda batch: worker.rerank(question, [by_key[pool[i]]["text"] for i in batch]),
                                       tail=live_tail)
+                    elapsed = perf_counter_ns() - start
+                    conditional = judged_metrics([key[0] for key in observed["ranking"]], truth)
+                    matched_path = all(observed[key] == replay[key] for key in
+                                       ("pairs", "target", "incomplete", "positions", "batches", "ranking"))
                     live.append(dict(query=query_id, arm=policy, pairs=observed["pairs"], dense_ns=dense_ns,
-                                     rerank_and_tail_ns=perf_counter_ns() - start, replay_equal=observed == replay))
+                                     rerank_and_tail_ns=elapsed, completed=not observed["incomplete"],
+                                     delivered=conditional if not observed["incomplete"] else judged_metrics([], truth),
+                                     conditional=conditional, truncated_pairs=sum(lengths[i] > cap for i in observed["positions"]),
+                                     replay_equal=matched_path, receipt=observed))
             lexical = index.rank(question)
             rankings.update(dense=pool[:10], bm25=lexical[:10], rrf=reciprocal_rank(pool, lexical),
                             depth_matched=rankings[matched], dense_tail=rankings["fixed68"])
             paid.update(depth_matched=paid[matched], dense_tail=paid["fixed68"])
-            truth = qrels[query_id]
             metrics = {}
             for policy, ranking in rankings.items():
                 docs = [key[0] for key in ranking]
                 metrics[policy] = judged_metrics(docs, truth) | {"pairs": paid.get(policy, 0)}
                 runs[policy].extend(f"{query_id} Q0 {doc} {rank} {len(docs) - rank + 1} {policy}\n"
                                     for rank, doc in enumerate(docs, 1))
-            rows.append(dict(query=query_id, positives=sum(v > 0 for v in truth.values()),
+            tokens = words(question)
+            terms = set(tokens)
+            positive_keys = [key for key, grade in truth.items() if grade > 0]
+            overlap = max((len(terms & set(words(by_key[key, "1"]["text"]))) / len(terms) for key in positive_keys),
+                          default=0) if terms else 0
+            rows.append(dict(query=query_id, positives=len(positive_keys), lexical_overlap=overlap,
                              pool_recall=judged_metrics([key[0] for key in pool], truth, 100)["recall"],
                              first_relevant=next((i for i, key in enumerate(pool, 1) if truth.get(key[0], 0) > 0), None),
-                             length=len(question.split()), metrics=metrics))
+                             length=len(tokens), metrics=metrics, truncated_pairs=sum(length > cap for length in lengths),
+                             tied_dense_positions=len(dense) - len(set(dense)), tied_logit_positions=len(raw) - len(set(raw))))
     for name, lines in runs.items():
         (out / f"{name}.trec").write_text("".join(lines), encoding="utf-8")
     metrics_summary = {}
+    from .statistics import bootstrap_cluster
+    groups = connected_groups(list(queries), ((key, ["q:" + normalize(queries[key]),
+                         *("d:" + doc for doc, grade in truth.items() if grade > 0)]) for key, truth in qrels.items()))
+    live_arms = defaultdict(dict)
+    for row in live:
+        live_arms[row["arm"]][row["query"]] = row
     for policy in runs:
         observations = [row["metrics"][policy] for row in rows]
-        times = [row["dense_ns"] + row["rerank_and_tail_ns"] for row in live if row["arm"] == policy]
+        timed = list(live_arms[policy].values())
+        times = [row["dense_ns"] + row["rerank_and_tail_ns"] for row in timed]
         metrics_summary[policy] = {key: sum(row[key] for row in observations) / len(rows)
                                    for key in ("recall", "ndcg", "mrr", "pairs")}
         metrics_summary[policy].update(regressions=sum(
             any(row["metrics"][policy][metric] < row["metrics"]["full100"][metric] for metric in ("recall", "ndcg"))
             for row in rows), p50_live_ns=quantile(times, 0.50) if times else None,
             p95_live_ns=quantile(times, 0.95) if times else None)
+        if timed:
+            complete = [row for row in timed if row["completed"]]
+            metrics_summary[policy].update(live_offers=len(timed), live_completed=len(complete),
+                live_replay_mismatches=sum(not row["replay_equal"] for row in timed),
+                live_truncated_paid_pairs=sum(row["truncated_pairs"] for row in timed),
+                **{f"live_delivered_{metric}": sum(row["delivered"][metric] for row in timed) / len(timed)
+                   for metric in ("recall", "ndcg", "mrr")},
+                **{f"live_conditional_{metric}": (sum(row["conditional"][metric] for row in complete) / len(complete)
+                                                 if complete else None) for metric in ("recall", "ndcg", "mrr")})
+        if policy in ("prefix", "probe68"):
+            intervals = {metric: bootstrap_cluster([
+                dict(block=groups[row["query"]], delta=row["metrics"][policy][metric] - row["metrics"]["full100"][metric],
+                     weight=1) for row in rows]) for metric in ("recall", "ndcg")}
+            metrics_summary[policy]["recall_lower95"] = intervals["recall"]["lower95"]
+            metrics_summary[policy]["ndcg_lower95"] = intervals["ndcg"]["lower95"]
+            quality = all(value["lower95"] > -0.01 and value["clusters"] > 1 for value in intervals.values())
+            full_live = live_arms["full100"]
+            require(live_arms[policy].keys() == full_live.keys(), "live BEIR work comparison lost its reference pairing")
+            pair_savings = bootstrap_cluster([dict(block=groups[row["query"]], weight=1,
+                delta=full_live[row["query"]]["pairs"] - row["pairs"]) for row in timed]) if timed else None
+            resource_pass = (pair_savings is not None and pair_savings["clusters"] > 1 and pair_savings["lower95"] > 0
+                             and all(row["replay_equal"] and row["completed"] for row in timed + list(full_live.values())))
+            metrics_summary[policy].update(quality_margin_passed=quality, measured_pair_savings=bool(resource_pass),
+                saved_pairs_per_live_offer=pair_savings["point"] if pair_savings else None,
+                saved_pairs_lower95=pair_savings["lower95"] if pair_savings else None,
+                efficient_quality_preservation=quality and bool(resource_pass))
     receipt = dict(queries=len(rows), corpus=len(records), unjudged="zero_gain", fixtures=metrics_summary,
-                   cached_sha256=digest((out / "logits.jsonl").read_bytes()), live=live, rows=rows)
+                   group_sizes=dict(Counter(Counter(groups.values()).values())),
+                   cached_sha256=file_hash(out / "logits.jsonl"), live=live, rows=rows, quality_margin=-0.01,
+                   lexical_index_build_ns=lexical_build_ns, dense_index_build_ns=dense_build_ns,
+                   no_positive_queries=sum(not row["positives"] for row in rows),
+                   pool_recall=sum(row["pool_recall"] for row in rows) / len(rows))
     write_json(out / "receipt.json", receipt)
     return receipt
 
 
-def hotpot_inputs(item):
+def hotpot_context(item):
     records, sentence_map = [], {}
     for title, sentences in item["context"]:
         require(title not in sentence_map and all(isinstance(sentence, str) for sentence in sentences),
                 "invalid Hotpot context title or sentence")
-        record = source(title, "1", "".join(sentences), "2018-01-01")
+        text = "".join(sentences)
+        record = source(title, digest(text.encode("utf-8")), text, "2018-01-01")
         offset = 0
         sentence_map[title] = []
         for sentence in sentences:
@@ -132,8 +202,22 @@ def hotpot_inputs(item):
             sentence_map[title].append(citation(record, offset, end) if end > offset else None)
             offset = end
         records.append(record)
-    support = [sentence_map[title][index] for title, index in item["supporting_facts"]]
+    return records, sentence_map
+
+
+def hotpot_support(item, sentence_map):
+    support = []
+    for title, index in item["supporting_facts"]:
+        require(title in sentence_map and type(index) is int and 0 <= index < len(sentence_map[title]),
+                "Hotpot support sentence is outside its source")
+        support.append(sentence_map[title][index])
     require(support and all(support), "unsupported Hotpot gold offsets")
+    return support
+
+
+def hotpot_inputs(item):
+    records, sentence_map = hotpot_context(item)
+    support = hotpot_support(item, sentence_map)
     return records, sentence_map, support
 
 
@@ -157,26 +241,46 @@ def hotpot_metrics(answer, supports, item):
                 joint_em=int(a == b and supports == expected), joint_f1=f1(p * sp, r * sr))
 
 
-def exact_packing(question, sources, atoms, graph, utilities, count, cap, required, *, packing="per_atom"):
+def exact_packing(question, sources, atoms, graph, utilities, count, cap, required, *, packing="per_atom", timeout_ns=15 * NS):
     require(len(atoms) <= 16, "exact packing requires a bounded atom pool")
-    pack = prepare_packer(sources, atoms)
-    best, unrestricted, feasible = None, False, False
+    render = _wire_renderer(sources, atoms, packing)
+    budgets = {"reader": (count, (cap,)), "flan": (flan_count, (384, 640, 1024))}
+    results = {name: {str(limit): dict(base_tokens=None, unrestricted_coordinates=0, closed_coordinates=0,
+                                     unrestricted_optimum=None, closed_optimum=None) for limit in limits}
+               for name, (_, limits) in budgets.items()}
+    _, material = render(range(len(atoms)))
+    atom_coordinates = len(required & coordinates([dict(span, revision=span["version"]) for span in material]))
+    until = perf_counter_ns() + timeout_ns
+    tried = 0
     for size in range(len(atoms) + 1):
         for selected in combinations(range(len(atoms)), size):
-            material = pack(selected, packing=packing)
-            tokens = count(prompt(question, material))
-            if tokens > cap:
-                continue
+            if perf_counter_ns() >= until:
+                break
+            wire, material = render(selected)
+            rendered = prompt(question, wire)
             cited = [dict(span, revision=span["version"]) for span in material]
-            includes = required <= coordinates(cited)
-            unrestricted |= includes
-            if closure(selected, graph) != set(selected):
-                continue
-            feasible |= includes
-            candidate = (sum(utilities[i] for i in selected), -tokens, tuple(-i for i in selected))
-            if best is None or candidate > best:
-                best = candidate
-    return dict(unrestricted=unrestricted, closed=feasible, optimum=best)
+            covered = len(required & coordinates(cited))
+            closed = closure(selected, graph) == set(selected)
+            utility = sum(utilities[i] for i in selected)
+            for name, (token_count, limits) in budgets.items():
+                tokens = token_count(rendered)
+                candidate = utility, -tokens, tuple(-i for i in selected)
+                for limit in limits:
+                    row = results[name][str(limit)]
+                    if not selected:
+                        row["base_tokens"] = tokens
+                    if tokens <= limit:
+                        for prefix in (("unrestricted", "closed") if closed else ("unrestricted",)):
+                            coverage, optimum = f"{prefix}_coordinates", f"{prefix}_optimum"
+                            row[coverage] = max(row[coverage], covered)
+                            if row[optimum] is None or candidate > row[optimum]:
+                                row[optimum] = candidate
+            tried += 1
+        else:
+            continue
+        break
+    return dict(exhaustive=tried == 1 << len(atoms), subsets=tried, planned_subsets=1 << len(atoms),
+                atom_coordinates=atom_coordinates, reader=results["reader"][str(cap)], flan=results["flan"])
 
 
 def verifier_case(case, serving, caps, out, *, question, records, labels):
@@ -184,14 +288,18 @@ def verifier_case(case, serving, caps, out, *, question, records, labels):
     candidates = case["candidates"]
     require(len(candidates) == len(labels) == 2 and all(type(value) is bool for value in labels),
             "verifier mechanism needs a pair of independently labeled proposals")
+    require(candidates[0] != candidates[1] or labels[0] == labels[1], "identical proposals have conflicting labels")
     runs = {}
     for name, chosen, recheck in (("ordinary", candidates, False), ("incumbent", candidates[:1], False),
                                   ("recheck", candidates, True), ("sham", candidates, True)):
+        start = perf_counter_ns()
         final, receipt = serving.confirm(question, chosen, records, {"recheck": recheck}, caps, case.get("diagnostic_tape", []))
+        elapsed = perf_counter_ns() - start
         if name == "sham":
             final = runs["ordinary"]["artifact"]
         final_correct = labels[candidates.index(final)] if final in candidates else None
-        runs[name] = dict(artifact=final, confirmation=receipt, incumbent_correct=labels[0], final_correct=final_correct,
+        runs[name] = dict(artifact=final, confirmation=receipt, elapsed_ns=elapsed,
+                          incumbent_correct=labels[0], final_correct=final_correct,
                           transition=f"{'correct' if labels[0] else 'faulty'}_to_"
                                      f"{'unpublished' if final_correct is None else 'correct' if final_correct else 'wrong'}")
     if out:
@@ -199,25 +307,98 @@ def verifier_case(case, serving, caps, out, *, question, records, labels):
     return runs
 
 
+def evidence_outcome(terminal, item, sentences, support, diagnostic, *, packing):
+    attempt, = terminal["attempts"]
+    required = coordinates(support)
+    packed = required & coordinates(attempt.get("packed_records", ()))
+    retrieved_ids = {tuple(ref) for ref in attempt.get("ranking", ())}
+    retrieved = required & coordinates(span for span in support if (span["source_id"], span["revision"]) in retrieved_ids)
+    payload = read_json(terminal["artifact"]) if terminal["artifact"] is not None else None
+    cited = coordinates(payload["citations"]) if payload else set()
+    supports = {(title, i) for title, spans in sentences.items() for i, span in enumerate(spans)
+                if span is not None and coordinates([span]) <= cited}
+    answer = payload["answer"] if payload else ""
+    metrics = hotpot_metrics(answer, supports, item)
+    candidate_correct = [bool(hotpot_metrics(row["answer"], set(), item)["em"])
+                         for row in attempt.get("candidates", ()) if row["answer"] != "UNKNOWN"]
+    correct = bool(payload and metrics["em"])
+    success = correct and required <= cited
+    unrestricted = closed = None
+    if diagnostic:
+        for prefix in ("unrestricted", "closed"):
+            value = diagnostic["reader"][f"{prefix}_coordinates"]
+            if diagnostic["exhaustive"] or value == len(required):
+                if prefix == "unrestricted":
+                    unrestricted = value
+                else:
+                    closed = value
+    feasible = unrestricted if packing == "sentence" else closed
+    status = attempt.get("packing", {}).get("status")
+    if success:
+        category = "strict_success"
+    elif status == "base_prompt_overflow":
+        category = "base_overflow"
+    elif retrieved != required:
+        category = "retrieval_omission"
+    elif packed != required:
+        if not diagnostic or diagnostic["atom_coordinates"] < len(required):
+            category = "atom_omission"
+        elif feasible is None or unrestricted is None:
+            category = "exact_unresolved"
+        elif unrestricted < len(required):
+            category = "cap_infeasible"
+        elif feasible < len(required):
+            category = "graph_restriction"
+        else:
+            category = "heuristic_miss"
+    elif correct:
+        category = "uncited_correct"
+    elif not payload and any(candidate_correct):
+        category = "unreleased_correct"
+    else:
+        category = "wrong_answer" if payload or candidate_correct else "no_reader_answer"
+    selected = attempt.get("packing", {}).get("selected", ())
+    utility = attempt.get("packing", {}).get("utility", ())
+    optimum = diagnostic["reader"]["unrestricted_optimum" if packing == "sentence" else "closed_optimum"] if diagnostic else None
+    greedy_utility = sum(utility[key] for key in selected)
+    return dict(answer=answer, supports=sorted(supports), metrics=metrics, required_coordinates=len(required),
+                retrieved_coordinates=len(retrieved), unrestricted_coordinates=unrestricted, closed_coordinates=closed,
+                packed_coordinates=len(packed), cited_coordinates=len(required & cited),
+                reader_correct=any(candidate_correct), published=payload is not None, published_correct=correct,
+                strict_success=success, category=category, prompt_tokens=attempt.get("packing", {}).get("tokens", 0),
+                greedy_utility=greedy_utility, optimal_utility=optimum[0] if optimum and diagnostic["exhaustive"] else None)
+
+
 def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
     out.mkdir(parents=True)
+    trace_root = out / "traces"
+    trace_root.mkdir()
     raw_rows = read_json(Path(raw).read_bytes())
     require(len({row["_id"] for row in raw_rows}) == len(raw_rows), "duplicate Hotpot question ID")
     by_id, expansion, census = {}, {}, Counter()
     for item in raw_rows:
         try:
-            records, sentences, support = hotpot_inputs(item)
+            records, sentences = hotpot_context(item)
         except (KeyError, TypeError, ValueError, IndexError):
-            census["malformed_offsets"] += 1
+            census["malformed_context"] += 1
             continue
         key = item["_id"]
         if {key, *(record["source_id"] for record in records)}.intersection(external):
             census["prior_exposure"] += 1
             continue
-        by_id[key] = item, records, sentences, support
         for record in records:
-            expansion.setdefault(record["source_id"], record)
+            previous = expansion.get(record["source_id"])
+            if previous and previous["revision"] != record["revision"]:
+                census["conflicting_expansion_occurrences"] += 1
+            if previous is None or record["revision"] < previous["revision"]:
+                expansion[record["source_id"]] = record
+        try:
+            support = hotpot_support(item, sentences)
+        except (KeyError, TypeError, ValueError, IndexError):
+            census["malformed_offsets"] += 1
+            continue
+        by_id[key] = item, records, sentences, support
     groups = connected_groups(list(by_id), ((key, ["p:" + normalize(item["question"]),
                               *("t:" + record["source_id"] for record in records)])
                              for key, (item, records, _, _) in by_id.items()))
@@ -226,93 +407,180 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
     require(len(selected) == count, "Hotpot eligible cohort smaller than registered count")
     census["eligible"] = len(ordered)
     census["independent_groups_selected"] = len({groups[key] for key in selected})
-    write_json(out / "census.json", dict(counts=dict(census), grouped=groups, offered=selected,
+    write_json(out / "census.json", dict(counts=dict(census), grouped=groups, offered=selected, raw_sha256=file_hash(raw),
                                         external_registry_supplied=bool(external)))
-    predictions = {track: {"answer": {}, "sp": {}} for track in ("native", "expanded")}
+    methods = ("closure", "sentence", "coalesced")
+    predictions = {(track, packing): {"answer": {}, "sp": {}}
+                   for track in ("native", "expanded") for packing in methods}
     results = []
-    for key in selected:
+    for ordinal, key in enumerate(selected, 1):
+        print(f"Progress {ordinal}/{count} {key}", flush=True)
         item, records, sentences, support = by_id[key]
         contextual = {(r["source_id"], r["revision"]): r for r in records}
         extras = sorted(expansion, key=lambda title: digest(encode([17, key, title])))
-        expanded = contextual | {(title, "1"): expansion[title] for title in extras[:300] if (title, "1") not in contextual}
+        titles = {record["source_id"] for record in records}
+        expanded = contextual | {(title, expansion[title]["revision"]): expansion[title] for title in extras[:300] if title not in titles}
         question = item["question"]
-        demand = dict(id=key, question=question)
+        demand = dict(id=key, question=question, arrival=0, deadline=24 * 3600 * NS)
         required = coordinates(support)
         for track, corpus, policy in (("native", contextual, "native_dense"), ("expanded", expanded, "prefix")):
-            attempts = {}
-            for packing in ("closure", "sentence", "coalesced"):
-                attempts[packing] = serving.attempt(demand, corpus, 0, ARMS["C"] | {"retrieval": policy, "packing": packing},
-                                                   LIMITS, Counter())
-            attempt = attempts["closure"]
-            approved = attempt["approved"]
-            covered = coordinates(approved["citations"]) if approved else set()
-            supports = {(title, index) for title, offsets in sentences.items() for index, span in enumerate(offsets)
-                        if span is not None and coordinates([span]) <= covered}
-            answer = approved["answer"] if approved else ""
-            metrics = hotpot_metrics(answer, supports, item)
-            predictions[track]["answer"][key] = answer
-            predictions[track]["sp"][key] = sorted(supports)
-            diagnostic = {}
-            ranking = attempt.get("ranking", [])
-            sources = [Source(f"S{i}", ref[0], ref[1], corpus[ref]["text"]) for i, ref in enumerate(ranking)]
-            atoms = atomize(sources)[:exact_limit]
-            graph = graph_for(sources, atoms)
-            utilities = utility_scores(question, sources, atoms)
-            if sources:
-                for packing in ("per_atom", "coalesced", "shared_metadata"):
-                    diagnostic[packing] = exact_packing(question, sources, atoms, graph, utilities, serving.count,
-                                                        LIMITS["prompt_tokens"], required, packing=packing)
-            retrieval_coordinates = coordinates([citation(corpus[ref]) for ref in ranking])
-            results.append(dict(id=key, group=groups[key], track=track, attempts=attempts, metrics=metrics,
-                                required_coordinates=len(required), retrieved_coordinates=len(required & retrieval_coordinates),
-                                packed_coordinates=len(required & coordinates(attempt.get("packed_records", []))),
-                                cited_coordinates=len(required & covered), diagnostics=diagnostic,
-                                strict_success=bool(approved) and bool(metrics["em"]) and required <= covered))
-    for name, value in predictions.items():
-        write_json(out / f"{name}.predictions.json", value)
+            observed, diagnostics = {}, {}
+            public = list(corpus.values())
+            require(track == "native" or len(public) >= 100, "Hotpot expansion needs 100 distinct public documents")
+            corpus_hash = digest(encode(public))
+            for packing in methods:
+                arm = ARMS["C"] | {"retrieval": policy, "packing": packing}
+                spec = dict(demands=[demand], events=[], arm=arm, caps=LIMITS, corpus_sha256=corpus_hash)
+                trace = run_trace(public, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False, ready_delay_ns=0)
+                audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
+                audit_inference(trace, spec, public)
+                filename = digest(encode([key, track, packing])) + ".json"
+                seal(trace_root, filename, dict(inputs=spec, trace=trace, audit=audit))
+                terminal, = trace["rows"]
+                attempt, = terminal["attempts"]
+                ranking = tuple(tuple(ref) for ref in attempt.get("ranking", ()))
+                if ranking and ranking not in diagnostics:
+                    sources = [Source(f"S{i}", ref[0], ref[1], corpus[ref]["text"]) for i, ref in enumerate(ranking)]
+                    atoms = atomize(sources)[:exact_limit]
+                    graph, utilities = graph_for(sources, atoms), utility_scores(question, sources, atoms)
+                    diagnostics[ranking] = {layout: exact_packing(question, sources, atoms, graph, utilities, serving.count,
+                         LIMITS["prompt_tokens"], required, packing=layout) for layout in ("per_atom", "coalesced", "shared_metadata")}
+                layouts = diagnostics.get(ranking, {})
+                result = evidence_outcome(terminal, item, sentences, support,
+                                          layouts.get("coalesced" if packing == "coalesced" else "per_atom"), packing=packing)
+                observed[packing] = dict(result, trace=filename, trace_sha256=file_hash(trace_root / filename), diagnostics=layouts)
+                predictions[track, packing]["answer"][key] = result["answer"]
+                predictions[track, packing]["sp"][key] = result["supports"]
+            results.append(dict(id=key, group=groups[key], track=track, arms=observed))
+    prediction_hashes = {}
+    for (track, packing), value in predictions.items():
+        name = track if packing == "closure" else f"{track}.{packing}"
+        filename = f"{name}.predictions.json"
+        write_json(out / filename, value)
+        prediction_hashes[filename] = file_hash(out / filename)
     write_json(out / "gold-subset.json", [by_id[key][0] for key in selected])
-    results_summary = {track: {metric: sum(row["metrics"][metric] for row in results if row["track"] == track) / count
-                               for metric in ("em", "f1", "sp_em", "sp_f1", "joint_em", "joint_f1")}
-                       for track in predictions}
-    for track in predictions:
-        results_summary[track]["strict_successes"] = sum(row["strict_success"] for row in results if row["track"] == track)
-    receipt = dict(offered=count, metrics=results_summary, rows=results)
+    results_summary = defaultdict(dict)
+    for track, packing in predictions:
+        arms = [row["arms"][packing] for row in results if row["track"] == track]
+        results_summary[track][packing] = dict(
+            {metric: sum(arm["metrics"][metric] for arm in arms) / count for metric in arms[0]["metrics"]},
+            strict_successes=sum(arm["strict_success"] for arm in arms), categories=dict(Counter(arm["category"] for arm in arms)))
+    receipt = dict(offered=count, metrics={track: arms["closure"] for track, arms in results_summary.items()},
+                   packing_metrics=dict(results_summary), rows=results,
+                   gold_sha256=file_hash(out / "gold-subset.json"), census_sha256=file_hash(out / "census.json"),
+                   prediction_hashes=prediction_hashes,
+                   coverage_reason=None if external else "upstream Hotpot exposure registry unavailable")
     write_json(out / "receipt.json", receipt)
     return receipt
 
 
 def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
     out.mkdir(parents=True)
-    cases = read_json((prepared / "development.public.json").read_bytes())["units"]
+    public_path, truth_path = (prepared / f"development.{kind}.json" for kind in ("public", "truth"))
+    cases = read_json(public_path.read_bytes())["units"]
+    label = wiki_labels(truth_path)
     deduplicated = {case["group"]: case for case in sorted(cases, key=lambda item: digest(encode(item["id"])), reverse=True)}
+    controlled = list(deduplicated.values())[:count]
+    require(count > 0 and controlled, "controlled correction needs development lineages")
+    natural_raw = Path(natural_path).read_bytes() if natural_path else None
+    natural = read_json(natural_raw) if natural_raw is not None else []
+    if natural_path:
+        require(natural and len({row["id"] for row in natural}) == len(natural), "empty or duplicate adjudicated natural candidate set")
+        deadline = natural[0]["deadline_ns"]
+        require(type(deadline) is int and deadline > 0 and all(case["deadline_ns"] == deadline for case in natural),
+                "natural correction cases need one frozen deadline")
+        (out / "timed-traces").mkdir()
+    planned = len(controlled) + len(natural)
     rows = []
     confirm_caps = {key: LIMITS[key] for key in ("work", "applications", "verifications", "primitives", "bytes")}
-    for unit in list(deduplicated.values())[:count]:
+    for i, unit in enumerate(controlled, 1):
+        print(f"Progress {i}/{planned} {unit['id']}", flush=True)
         initial, edit = unit["initial"], unit["edit"]
+        gold_demand = {"lineage": unit["id"]}
+        before, after = (label(gold_demand, {unit["id"]: record}, {}) for record in (initial, edit))
+        require(all(len(item["aliases"]) == 1 and item["support_sets"] == [[citation(record)]]
+                    for item, record in ((before, initial), (after, edit))), "controlled fact differs from separate gold")
         claim = initial["text"]
-        supporting = citation(initial)
-        records = {(initial["source_id"], initial["revision"]): initial}
-        correct = dict(request=unit["id"], frontier=0, answer=claim.split(" | ")[-1], claims=[claim], citations=[supporting])
-        variants = dict(wrong_answer=correct | {"answer": edit["text"].split(" | ")[-1]},
+        cut = claim.index(" | ") + len(" | ")
+        supporting = [citation(initial, 0, cut), citation(initial, cut)]
+        alternative = source(f"controlled-support:{initial['source_id']}", initial["revision"], claim, initial["effective_at"])
+        records = {(record["source_id"], record["revision"]): record for record in (initial, alternative)}
+        correct = dict(request=unit["id"], frontier=0, answer=before["aliases"][0], claims=[claim], citations=supporting)
+        variants = dict(wrong_answer=correct | {"answer": after["aliases"][0]},
                         wrong_version=correct | {"citations": [citation(edit)]},
-                        missing_support=correct | {"citations": []},
+                        missing_support=correct | {"citations": supporting[1:]},
                         contradicted=correct | {"claims": [edit["text"]]},
-                        correct_alternative=correct | {"claims": [claim + "."]})
+                        correct_alternative=correct | {"citations": [citation(alternative)]})
         for name, modified in variants.items():
-            candidates = [modified, correct]
-            runs = verifier_case(dict(candidates=candidates, diagnostic_tape=[False]), serving, confirm_caps, None,
-                                 question=unit["question"], records=records, labels=[name == "correct_alternative", True])
-            rows.append(dict(id=unit["id"], group=unit["group"], perturbation=name, runs=runs))
-    if natural_path:
-        natural = read_json(Path(natural_path).read_bytes())
-        require(len({row["id"] for row in natural}) == len(natural), "duplicate adjudicated natural candidate set")
-        for case in natural:
-            require(case.get("provenance"), "natural candidates need frozen blinded label provenance")
-            records = {(row["source_id"], row["revision"]): row for row in case["records"]}
-            result = verifier_case(case, serving, confirm_caps, None, question=case["question"], records=records,
-                                   labels=case["correct"])
-            rows.append(dict(id=case["id"], group=case["group"], perturbation="natural", runs=result))
-    require(rows, "no controlled correction cases")
+            proposal_labels = [name == "correct_alternative", True]
+            case = dict(candidates=[modified, correct], diagnostic_tape=[False])
+            runs = verifier_case(case, serving, confirm_caps, None, question=unit["question"], records=records,
+                                 labels=proposal_labels)
+            rows.append(dict(id=unit["id"], group=unit["group"], track="controlled", perturbation=name,
+                             **case, proposal_labels=proposal_labels, runs=runs))
+    for i, case in enumerate(natural, len(controlled) + 1):
+        print(f"Progress {i}/{planned} {case['id']}", flush=True)
+        require(case.get("provenance"), "natural candidates need frozen blinded label provenance")
+        records = {(row["source_id"], row["revision"]): row for row in case["records"]}
+        require(len(records) == len(case["records"]) and case["group"], "duplicate natural evidence or missing group")
+        for record in records.values():
+            validate_source(record)
+        result = verifier_case(case, serving, confirm_caps, None, question=case["question"], records=records,
+                               labels=case["correct"])
+        rows.append(dict(id=case["id"], group=case["group"], track="natural", perturbation="natural",
+                         candidates=case["candidates"], proposal_labels=case["correct"],
+                         diagnostic_tape=case.get("diagnostic_tape", []), runs=result,
+                         timed=timed_correction(case, serving, list(records.values()), out / "timed-traces")))
+    by_track = {track: confirmation_totals([row for row in rows if row["track"] == track])
+                for track in sorted({row["track"] for row in rows})}
+    natural_rows = [row for row in rows if row["track"] == "natural"]
+    natural_groups = len({row["group"] for row in natural_rows})
+    pending = sum(item["needs_adjudication"] for row in natural_rows for item in row["timed"])
+    coverage = []
+    if natural_groups < 200:
+        coverage.append(f"B06 has {natural_groups}/200 independent blinded natural proposal groups")
+    if pending:
+        coverage.append(f"{pending} timed B06 offers contain independently unreviewed outputs")
+    receipt = dict(cases=len(rows), natural_cases=len(natural_rows), natural_groups=natural_groups,
+                   coverage_reason=" / ".join(coverage) if coverage else None,
+                   controlled_public_sha256=file_hash(public_path), controlled_truth_sha256=file_hash(truth_path),
+                   natural_input_sha256=digest(natural_raw) if natural_raw is not None else None,
+                   totals=confirmation_totals(rows), by_track=by_track, rows=rows)
+    write_json(out / "receipt.json", receipt)
+    return receipt
+
+
+def timed_correction(case, serving, records, directory):
+    identity = case["id"]
+    demand = dict(id=identity, group=case["group"], question=case["question"], arrival=0, deadline=case["deadline_ns"])
+    labels = {encode(item): correct for item, correct in zip(case["candidates"], case["correct"], strict=True)}
+    seal(directory, digest(encode(identity)) + ".public.json", records)
+    outcomes = []
+    for name, recheck in (("ordinary", False), ("recheck", True)):
+        arm = ARMS["B"] | {"retrieval": "native_dense", "recheck": recheck}
+        spec = dict(demands=[demand], events=[], caps=LIMITS, arm=arm, corpus_sha256=digest(encode(records)))
+        serving.prepare_cell(records)
+        trace = run_trace(records, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False)
+        audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
+        audit_inference(trace, spec, records)
+        filename = digest(encode([identity, name])) + ".json"
+        seal(directory, filename, dict(inputs=spec, trace=trace, audit=audit))
+        outcomes.append(dict(arm=name, trace=filename, sha256=file_hash(directory / filename), **timed_decision(trace, labels)))
+    return outcomes
+
+
+def timed_decision(trace, labels):
+    terminal, = trace["rows"]
+    candidates = terminal["attempts"][0].get("candidates", []) if terminal["attempts"] else []
+    initial = labels.get(encode(candidates[0])) if candidates else None
+    published = terminal["artifact"] is not None
+    final = labels.get(terminal["artifact"].encode("utf-8")) if published else None
+    return dict(elapsed_ns=terminal["terminal_at"], outcome=terminal["outcome"], used=terminal["used"], published=published,
+                initial_correct=initial, final_correct=final,
+                needs_adjudication=(bool(candidates) and initial is None) or (published and final is None))
+
+
+def confirmation_totals(rows):
     totals = {}
     for arm in ("ordinary", "incumbent", "recheck", "sham"):
         result = [row["runs"][arm] for row in rows]
@@ -321,11 +589,28 @@ def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
         resources = Counter()
         for row in result:
             resources.update(row["confirmation"]["used"])
-        totals[arm] = dict(transitions=dict(transitions), correct_starts=correct, faulty_starts=len(result) - correct,
+        nli, faults, confusion = [], Counter(), Counter()
+        for case, run in zip(rows, result, strict=True):
+            if run["final_correct"] is False:
+                faults[case["perturbation"]] += 1
+            for event in run["confirmation"]["observations"]:
+                if event["final"] and event["obligation"] == "joint_entailment":
+                    target = case["proposal_labels"][event["candidate"]]
+                    prediction = event["passed"]
+                    confusion[("true_" if target == prediction else "false_") + ("positive" if prediction else "negative")] += 1
+                    nli.append((min(event["probabilities"]), target))
+        curve = []
+        for threshold in (0, 0.25, 0.5, 0.75, 1):
+            accepted = [target for score, target in nli if score >= threshold]
+            curve.append(dict(threshold=threshold, evaluated=len(nli), accepted=len(accepted),
+                              risk=1 - sum(accepted) / len(accepted) if accepted else None))
+        repairs = transitions["faulty_to_correct"]
+        totals[arm] = dict(transitions=dict(transitions), offered=len(rows), correct_starts=correct, faulty_starts=len(result) - correct,
                            harm=transitions["correct_to_wrong"] / correct if correct else None,
-                           repair=transitions["faulty_to_correct"] / (len(result) - correct) if correct < len(result) else None,
-                           used=dict(resources))
-    receipt = dict(cases=len(rows), natural_cases=sum(row["perturbation"] == "natural" for row in rows),
-                   totals=totals, rows=rows)
-    write_json(out / "receipt.json", receipt)
-    return receipt
+                           repair=repairs / (len(result) - correct) if correct < len(result) else None,
+                           correct_publications=sum(row["final_correct"] is True for row in result),
+                           wrong_publications=sum(row["final_correct"] is False for row in result),
+                           elapsed_ns=sum(row["elapsed_ns"] for row in result), false_approvals_by_perturbation=dict(faults),
+                           semantic_confusion=dict(confusion), threshold_risk=curve, used=dict(resources),
+                           work_per_repair=resources["work"] / repairs if repairs else None)
+    return totals

@@ -19,6 +19,18 @@ SOFTWARE = "6b76a11a2337597adf555c2d953a0432b0d17634"
 LEGAL = "6490cd770a69ddb451fed57a7cddf8ada9824f16"
 LONGMEM = "98d7416c24c778c2fee6e6f3006e7a073259d48f"
 HOTPOT = "7e54db4656209750ff487f6fdf8e39a66dba136b"
+MUSIQUE_REVISION = "922ac98f19a201998dbdae6d7f2887a5258dbdeb"
+MUSIQUE_ARCHIVE = "https://drive.usercontent.google.com/download?id=1tGdADlNjWFaHLeZZGShh2IRcpO6Lv24h&export=download&confirm=t"
+MUSIQUE_SCORER = {
+    "evaluate_v1.0.py": "f1f3eda5365216d033df00c274b21a140c9f6691",
+    "metrics/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "metrics/answer.py": "7f8249369b79954733bd53cd93a0edb737c9b1c0",
+    "metrics/group.py": "9750df95beb56cd50e68bd8b125bc2b3c28209e4",
+    "metrics/group_answer_sufficiency.py": "990d708e9b2fd969c9f355accb0cf94972900864",
+    "metrics/group_support_sufficiency.py": "579bf78e01775fd0149670a92b81eddcfd969c45",
+    "metrics/metric.py": "615883d427aff113ae8bf578ca4b79d46556f483",
+    "metrics/support.py": "8ca57f63cd2f7fdcb589a098be356b252da6f054",
+}
 VERSIONQA = {
     "versionqa-software": (
         "VersionRAG/VersionQA-Software", SOFTWARE, "mixed-open-source",
@@ -54,6 +66,13 @@ def sources():
         "dev-distractor.json": ("hotpot_dev_distractor_v1.json", "sha256",
                                 "e3da074df24e8369009918aa5cdbdd254dadcde4c63f7569d36afd6f2268caa8"),
     })
+    specs["musique/release.zip"] = (MUSIQUE_ARCHIVE, "sha256",
+        "98f839bf2fd5319f5c688aed77901a6d5c30b3b9f9f691ab9a8ecafb045ee0cd",
+        dict(source="StonyBrookNLP/musique", revision="v1.0", license="cc-by-4.0", checksum_origin="retained upstream archive"))
+    for name, sha in MUSIQUE_SCORER.items():
+        url = f"https://raw.githubusercontent.com/StonyBrookNLP/musique/{MUSIQUE_REVISION}/{name}"
+        specs[f"musique/scorer/{name}"] = (url, "git_blob", sha,
+            dict(source="StonyBrookNLP/musique", revision=MUSIQUE_REVISION, license="cc-by-4.0"))
     add("longmemeval", "xiaowu0162/longmemeval-cleaned", LONGMEM, "mit", {
         "s.json": ("longmemeval_s_cleaned.json", "sha256",
                    "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"),
@@ -106,8 +125,10 @@ def acquire(root):
     root = Path(root)
     specs = sources()
     manifest = root / "datasets.json"
-    if manifest.exists():
-        return verify_cache(root)
+    existing = verify_cache(root, allow_additions=True) if manifest.exists() else None
+    files = dict(existing["files"]) if existing else {}
+    if files.keys() == specs.keys():
+        return existing
 
     def acquire_file(entry):
         name, (url, method, expected, provenance) = entry
@@ -117,7 +138,7 @@ def acquire(root):
                           published_checksum=dict(method=method, value=expected))
 
     with ThreadPoolExecutor(max_workers=4) as workers:
-        files = dict(workers.map(acquire_file, specs.items()))
+        files.update(workers.map(acquire_file, ((name, spec) for name, spec in specs.items() if name not in files)))
     receipt = dict(schema=1, files=files, eligibility="cache includes native labels; independent strict labels remain offline")
     partial = root / f".datasets.{uuid4().hex}.partial"
     write_json(partial, receipt)
@@ -125,12 +146,15 @@ def acquire(root):
     return receipt
 
 
-def verify_cache(root):
+def verify_cache(root, *, allow_additions=False):
     manifest = read_json((root / "datasets.json").read_bytes())
     specs = sources()
-    require(manifest["schema"] == 1 and manifest["files"].keys() == specs.keys(), "dataset cache manifest differs from release")
-    for name, (url, method, expected, provenance) in specs.items():
-        item, path = manifest["files"][name], root / name
+    cached = manifest["files"]
+    require(manifest["schema"] == 1 and (cached.keys() <= specs.keys() if allow_additions else cached.keys() == specs.keys()),
+            "dataset cache manifest differs from release")
+    for name, item in cached.items():
+        url, method, expected, provenance = specs[name]
+        path = root / name
         require(item["url"] == url and item["published_checksum"] == dict(method=method, value=expected)
                 and all(item[key] == value for key, value in provenance.items())
                 and path.stat().st_size == item["size"] and file_hash(path) == item["sha256"]

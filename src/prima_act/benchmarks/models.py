@@ -1,5 +1,5 @@
 """A private JSON-lines connection to a pinned, local inference environment."""
-import json
+from collections import Counter
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +9,12 @@ from ..wire import encode, read_json, require
 from .data import file_hash
 
 ROLES = {"encoder", "reranker", "reader", "verifier"}
+
+
+def record_stage_resources(**row):
+    if resources := os.environ.get("PRIMA_STAGE_RESOURCES"):
+        with Path(resources).open("ab") as stream:
+            stream.write(encode(row) + b"\n")
 
 
 class Worker:
@@ -23,6 +29,7 @@ class Worker:
             require({p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
                     == model["files"].keys(), f"unregistered model files: {directory}")
         self.provenance = dict(manifest_sha256=file_hash(manifest), worker_sha256=file_hash(script), device=device)
+        self.compute = Counter()
         self.log = Path(log).open("xb")
         start = perf_counter()
         try:
@@ -49,18 +56,26 @@ class Worker:
         result = read_json(line)
         if "error" in result:
             raise RuntimeError(f"model operation {operation} failed: {result['error']}")
+        self.compute.update(result["compute"])
         return result["result"]
 
-    def rank(self, question, records, k):
+    def prepare(self, records, *, reset=False):
+        if reset:
+            visible = {record["sha256"] for record in records}
+            self.call("retain", identities=sorted(visible))
+            self.indexed.intersection_update(visible)
         additions = {record["sha256"]: record["text"] for record in records
                      if record["sha256"] not in self.indexed}
         if additions:
             self.call("index", texts=additions)
             self.indexed.update(additions)
+
+    def rank(self, question, records, k):
+        self.prepare(records)
         return self.call("rank", question=question, indices=[record["sha256"] for record in records], k=k)
 
-    def rerank(self, question, texts):
-        return self.call("rerank", question=question, texts=texts)
+    def rerank(self, question, texts, *, details=False):
+        return self.call("rerank", question=question, texts=texts, details=details)
 
     def count(self, prompt):
         return self.call("count", prompt=prompt)
@@ -81,6 +96,8 @@ class Worker:
         finally:
             self.process.stdout.close()
             self.log.close()
+        record_stage_resources(manifest_sha256=self.provenance["manifest_sha256"], device=self.provenance["device"],
+                               compute_ns=dict(self.compute))
 
     def __enter__(self):
         return self
