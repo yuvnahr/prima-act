@@ -1,0 +1,91 @@
+import json
+from collections import Counter
+
+import pytest
+
+from prima_act.benchmarks.data import COHORTS, citation, prepare_wiki, source
+from prima_act.benchmarks.races import ARMS as RACE_ARMS, race
+from prima_act.benchmarks.retrieval import rerank
+from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
+from prima_act.native import Native
+
+
+def test_wiki_splits_link_subjects_and_keep_truth_separate(tmp_path):
+    def row(subject, relation):
+        return dict(subject=dict(id=f"Q{subject}", label=f"Subject {subject}"),
+                    relation=dict(id=f"P{relation}", label=f"relation {relation}"),
+                    objects=[dict(decision="new", label="Néw"), dict(decision="obsolete", label="Old")],
+                    is_replace=True, relation_is_temp_func=True)
+
+    raw = tmp_path / "wikifact.jsonl"
+    raw.write_text("\n".join(map(json.dumps, [row(1, 1), row(1, 2), row(2, 1), row(3, 1), row(3, 1)])),
+                   encoding="utf-8")
+    out = tmp_path / "prepared"
+    exposure = dict.fromkeys(COHORTS)
+    exposure["prima_act"] = ["Q2"]
+    prepare_wiki(raw, out, "5" * 40, exposure, counts={"development": 1, "final": 1})
+    units = json.loads((out / "development.public.json").read_bytes())["units"]
+    assert {row["id"] for row in units} == {"Q1/P1", "Q1/P2"}
+    assert len({row["group"] for row in units}) == 1
+    assert all("labels" not in row and "answers" not in row for row in units)
+    gold = json.loads((out / "development.truth.json").read_bytes())["units"]
+    assert gold[0]["labels"][1]["aliases"] == ["Néw"]
+    assert gold[0]["labels"][1]["support_sets"] == [[citation(units[0]["edit"])]]
+    assert json.loads((out / "replication.public.json").read_bytes())["units"][0]["id"] == "Q2/P1"
+    assert json.loads((out / "census.json").read_bytes())["attrition"]["duplicate_lineage"] == 2
+
+
+def test_real_pool_fixed68_completes_and_budget_keeps_paid_only():
+    dense = [float(100 - i) for i in range(100)]
+    paid = []
+    result = rerank(dense, list(range(100)), "fixed68", 68, lambda batch: [0] * len(batch), charged=paid.append)
+    assert result["pairs"] == 68 and not result["incomplete"]
+    assert list(map(len, paid)) == [32, 32, 4]
+    result = rerank(dense, list(range(100)), "full100", 68, lambda batch: [0] * len(batch))
+    assert result["pairs"] == 64 and result["incomplete"]
+
+
+def test_post_encoding_deadline_and_retry_charge():
+    trace = race("during_encode", 9, "relevant", 64, RACE_ARMS["strict_retry"])
+    assert trace["rows"][0]["artifact"] is None and trace["rows"][0]["outcome"] == "deadline"
+    trace = race("during_encode", 30, "relevant", 64, RACE_ARMS["strict_retry"])
+    row, = trace["rows"]
+    assert row["used"]["pairs"] == 64 and [attempt["accepted"] for attempt in row["attempts"]] == [1, 1]
+    assert json.loads(row["artifact"])["answer"] == "P2"
+
+
+def test_serving_charges_only_requested_pairs_and_uses_native_confirmation():
+    class Model:
+        batches = []
+
+        def rank(self, question, records, k):
+            return [(i, 1 - i / 200) for i in range(k)]
+
+        def rerank(self, question, texts):
+            self.batches.append(len(texts))
+            return [1.0 if "profile" in text else 0.0 for text in texts]
+
+        def count(self, prompt):
+            return len(prompt.split())
+
+        def generate(self, prompt, max_new_tokens):
+            return dict(text='{"answer":"P1","claims":["Service profile is P1."],"citations":["E1"]}',
+                        input_tokens=self.count(prompt), output_tokens=12)
+
+        def entailment(self, premise, claims):
+            return [1] * len(claims)
+
+    try:
+        native = Native()
+    except OSError as exc:
+        pytest.skip(str(exc))
+    records = {(str(i).zfill(3), "1"): source(str(i).zfill(3), "1", "Service profile is P1." if i == 0 else "Elsewhere",
+                                             "2022-01-01") for i in range(100)}
+    model = Model()
+    used = Counter()
+    result = Serving(model, native).attempt(dict(id="d", question="What is the service profile?"), records, 0,
+                                           ARMS["B"] | {"retrieval": "fixed68"}, LIMITS, used)
+    assert model.batches == [32, 32, 4] and used["pairs"] == 68
+    assert used["reader_calls"] == 2 and used["output_tokens"] == 24
+    assert result["approved"]["citations"] == [citation(records["000", "1"])]
+    assert used["work"] == 2 * used["applications"] + used["verifications"] + used["primitives"]

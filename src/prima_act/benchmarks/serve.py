@@ -1,0 +1,199 @@
+"""The live evidence path shared by pilot, release and component experiments."""
+from collections import Counter
+from dataclasses import asdict
+from functools import lru_cache
+from math import isfinite
+from time import perf_counter_ns
+
+from .._vendor.runtime import Source, atomize, graph_for, greedy, utility_scores
+from ..native import Usage
+from ..wire import digest, encode, read_json, require
+from .data import citation, valid_citation
+from .retrieval import Lexical, reciprocal_rank, rerank
+
+INSTRUCTION = ('\nReturn just JSON with "answer" (string), "claims" (a list of short factual statements supporting '
+               'the answer), and "citations" (a list of evidence labels, e.g. ["E1"]). '
+               'Return answer UNKNOWN with empty lists if the evidence is insufficient.')
+DIAGNOSTICS = ["public_citations"]
+FINALS = ["identity", "citations", "joint_entailment"]
+LIMITS = dict(pairs=200, prompt_tokens=1024, output_tokens=192, reader_calls=4, work=100,
+              applications=12, verifications=30, primitives=50, bytes=120000)
+ARMS = {
+    "A": dict(retrieval="full100", recheck=False, strict=False, retry=False),
+    "B": dict(retrieval="full100", recheck=False, strict=True, retry=True),
+    "C": dict(retrieval="prefix", recheck=True, strict=True, retry=True),
+    "D": dict(retrieval="probe68", recheck=True, strict=True, retry=True),
+    "Full100": dict(retrieval="full100", recheck=False, strict=True, retry=True),
+}
+
+
+def parse_candidate(reply, selected, request, frontier):
+    try:
+        value = read_json(reply.strip())
+        require(isinstance(value, dict) and value.keys() == {"answer", "claims", "citations"}
+                and isinstance(value["answer"], str) and value["answer"].strip()
+                and all(isinstance(value[key], list) and all(isinstance(v, str) and v.strip() for v in value[key])
+                        for key in ("claims", "citations")), "reader response has invalid fields")
+        require(len(set(value["citations"])) == len(value["citations"]), "reader repeated a citation")
+        cited = [selected[label] for label in value["citations"]]
+    except (KeyError, TypeError, ValueError):
+        return dict(request=request, frontier=frontier, answer="UNKNOWN", claims=[], citations=[])
+    return dict(request=request, frontier=frontier, answer=value["answer"].strip(), claims=value["claims"], citations=cited)
+
+
+def entailment_pass(worker, question, artifact, threshold):
+    premise = "\n".join(span["text"] for span in artifact["citations"])
+    joint = f"Question: {question}\nAnswer: {artifact['answer']}"
+    hypotheses = [joint, *artifact["claims"]]
+    scores = worker.entailment(premise, hypotheses)
+    require(len(scores) == len(hypotheses) and all(isfinite(value) and 0 <= value <= 1 for value in scores),
+            "invalid entailment probabilities")
+    return all(score >= threshold for score in scores), scores
+
+
+class Serving:
+    def __init__(self, worker, native=None, *, output_cap=48, entailment_threshold=0.5):
+        require(type(output_cap) is int and output_cap > 0, "invalid reader output cap")
+        require(0 <= entailment_threshold <= 1, "invalid entailment threshold")
+        self.worker = worker
+        self.native = native
+        self.output_cap = output_cap
+        self.entailment_threshold = entailment_threshold
+        self.count = lru_cache(maxsize=4096)(lambda prompt: worker.count(prompt + INSTRUCTION))
+        self.lexical = None
+        self.visible = None
+
+    def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None):
+        question, request = demand["question"], demand["id"]
+        timing = {}
+        trace = dict(frontier=frontier, stages_ns=timing, batches=[], candidates=[], charges={})
+        used = Counter()
+
+        def charge(key, value):
+            require(type(value) is int and 0 <= value <= caps[key] - account[key] - used[key],
+                    f"attempt exceeded remaining {key}")
+            used[key] += value
+
+        def measure(stage, operation, *args, **kwargs):
+            begin = perf_counter_ns()
+            try:
+                return operation(*args, **kwargs)
+            finally:
+                timing[stage] = timing.get(stage, 0) + perf_counter_ns() - begin
+
+        def complete(reason, artifact=None):
+            account.update(used)
+            trace.update(reason=reason, charges=dict(used), approved=artifact)
+            return trace
+
+        barrier("pre_retrieval")
+        keys = sorted(records)
+        corpus = [records[key] for key in keys]
+        require(corpus, "no visible evidence corpus")
+        if self.visible is not records:
+            self.lexical = measure("lexical_index", Lexical, corpus)
+            self.visible = records
+        dense = measure("dense", self.worker.rank, question, corpus, min(100, len(corpus)))
+        indices = [position for position, _ in dense]
+        require(len(indices) == min(100, len(keys)) and len(set(indices)) == len(indices)
+                and all(type(i) is int and 0 <= i < len(keys) for i in indices), "invalid dense worker ranking")
+        pool = [keys[i] for i in indices]
+        trace.update(dense_pool=pool, dense_scores=[value for _, value in dense])
+        policy = arm["retrieval"]
+        if policy in ("native_dense", "hybrid"):
+            ranking = pool[:10] if policy == "native_dense" else reciprocal_rank(pool, self.lexical.rank(question))
+        else:
+            if len(pool) != 100:
+                return complete("insufficient_real_candidates")
+            tail = measure("lexical_tail", self.lexical.tail, question, pool) if policy == "probe68" else ()
+            trace["tail"] = tail
+
+            def charged(batch):
+                charge("pairs", len(batch))
+                trace["batches"].append(batch)
+
+            def score(batch):
+                return measure("rerank", self.worker.rerank, question, [records[pool[i]]["text"] for i in batch])
+
+            retrieval = rerank(trace["dense_scores"], pool, policy, caps["pairs"] - account["pairs"], score,
+                               tail=tail, charged=charged)
+            trace["retrieval"] = retrieval
+            if retrieval["incomplete"]:
+                return complete("pair_budget")
+            ranking = retrieval["ranking"]
+        trace["ranking"] = ranking
+        sources = [Source(f"S{i}", key[0], key[1], records[key]["text"]) for i, key in enumerate(ranking)]
+        atoms = atomize(sources)[:10]
+        graph = graph_for(sources, atoms)
+        packing = arm.get("packing", "closure")
+        scores = utility_scores(question, sources, atoms)
+        packed = measure("packing", greedy, question, sources, atoms, graph, scores, caps["prompt_tokens"], self.count, packing)
+        trace["packing"] = dict(tokens=packed["tokens"], selected=packed["selected"], status=packed["status"],
+                                atoms=[asdict(atom) for atom in atoms], graph={str(k): sorted(v) for k, v in graph.items()},
+                                utility=scores, method=packing)
+        barrier("post_selection")
+        if packed["status"] != "selected_unverified":
+            return complete(packed["status"])
+        selected = {record["label"]: citation(records[record["source_id"], record["version"]],
+                                              record["start"], record["end"]) for record in packed["records"]}
+        trace["packed_records"] = list(selected.values())
+        prompt = packed["prompt"] + INSTRUCTION
+        trace["prompt_sha256"] = digest(prompt.encode("utf-8"))
+        trace["prompt"] = prompt
+        expected_tokens = packed["tokens"]
+        artifacts, replies = [], []
+        for proposal in range(2):
+            if proposal:
+                prompt += "\nLook for an alternative that is directly supported by the cited text."
+                expected_tokens = measure("packing", self.worker.count, prompt)
+                if expected_tokens > caps["prompt_tokens"]:
+                    break
+            output_budget = min(self.output_cap, caps["output_tokens"] - account["output_tokens"] - used["output_tokens"])
+            if output_budget == 0 or account["reader_calls"] + used["reader_calls"] == caps["reader_calls"]:
+                break
+            charge("reader_calls", 1)
+            generated = measure("reader", self.worker.generate, prompt, output_budget)
+            require(generated["input_tokens"] == expected_tokens, "reader prompt token count differs from packing")
+            charge("output_tokens", generated["output_tokens"])
+            replies.append(generated | {"prompt": prompt})
+            artifacts.append(parse_candidate(generated["text"], selected, request, frontier))
+        trace.update(candidates=artifacts, reader=replies)
+        if not artifacts:
+            return complete("reader_budget")
+        final, confirmation = measure("verification", self.confirm, question, artifacts, records, arm,
+                                      {key: caps[key] - account[key] for key in Usage.keys})
+        for key, value in confirmation["used"].items():
+            charge(key, value)
+        trace["confirmation"] = confirmation
+        barrier("post_final")
+        return complete("approved" if final else confirmation["reason"], final)
+
+    def confirm(self, question, candidates, records, arm, caps):
+        wires = [encode(candidate) for candidate in candidates]
+        observations = []
+        def observe(wire, test, final):
+            artifact = read_json(wire)
+            obligation = (FINALS if final else DIAGNOSTICS)[test]
+            probabilities = None
+            if obligation in ("public_citations", "citations"):
+                passed = (artifact["answer"] != "UNKNOWN" and bool(artifact["citations"])
+                          and all(valid_citation(span, records) for span in artifact["citations"]))
+            elif obligation == "joint_entailment":
+                passed, probabilities = entailment_pass(self.worker, question, artifact, self.entailment_threshold)
+            else:
+                passed = wire == encode(artifact)
+            observations.append(dict(candidate=wires.index(wire), final=final, obligation=obligation,
+                                     passed=passed, probabilities=probabilities))
+            return 0 if passed else 1
+
+        require(self.native is not None, "native TemporalConfirm library required for serving")
+        proposals = [(f"reader-{index}".encode(), wire, 0) for index, wire in enumerate(wires[1:], 1)
+                     if wire != wires[0]]
+        setup = encode(dict(initial=wires[0].decode(), proposals=[wire.decode() for _, wire, _ in proposals],
+                            diagnostics=DIAGNOSTICS, finals=FINALS))
+        result = self.native.confirm(wires[0], setup, proposals, [encode(test) for test in DIAGNOSTICS],
+                                     [encode(test) for test in FINALS], caps, arm["recheck"], observe)
+        result.update(observations=observations, setup_bytes=len(setup))
+        approved = ([wires[0], *(wire for _, wire, _ in proposals)][result["selected"]]
+                    if result["approved"] else None)
+        return read_json(approved) if approved else None, result

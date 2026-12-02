@@ -1,0 +1,42 @@
+# PRIMA-ACT benchmark campaign
+
+`python -m prima_act.benchmarks --help` lists the research commands. Run
+from an editable repository installation. The fixture command remains
+`python -m prima_act` and uses its own pinned tokenizer and simulated clock.
+
+## Data and development timing
+
+`prepare-wiki` expects JSONL exported from the pinned
+`20210104-20230227_legacy` WikiFactDiff configuration. It maps exactly one
+`obsolete` and one `new` object to immutable revisions at the two dataset
+dates. The producer schedules visibility independently of those dates.
+Its output includes a raw and converted census, attrition by reason, group
+size distribution and SHA-256 receipts. Functional replacements are the
+primary population. The census preserves other classes.
+
+The exposure registry has five keys, `release_fresh`, `prefix_risk`,
+`exact_diagnostics`, `temporal_confirm` and `prima_act`. Each value is a list
+of known IDs, hashes, titles or normalized paraphrases. Use JSON null for an
+unavailable cohort registry. A matched subject or paraphrase group goes to
+replication. Missing registry coverage is recorded as unknown. Split
+assignment is stratified by relation with deterministic hash ordering and
+whole subject and paraphrase groups. `*.public.json` is serving input.
+`*.truth.json` goes only to the scorer. Corpus records preserve Unicode and
+cite half-open codepoint offsets into the exact UTF-8-attested text.
+
+`pilot` takes a CPython from a separate model environment and a local,
+hashed model manifest. The worker connects through private stdin and stdout
+pipes. Model evaluation runs offline. The pipeline charges only paid
+reranker batches, packs against the reader's chat tokenizer and invokes
+native TemporalConfirm. The draft compares complete fixed depths 32, 64,
+68 and 100 as well as PrefixRisk and Probe68 in development. It records a
+32-unit cold pass and three warm blocks. The draft records a development
+timing reference and the proposed observation point.
+
+`race` drives the five barriers using simulated ticks and audits the
+270-cell race matrix separately from the wall-clock stress. On the live
+stress, a producer thread offers edits and demands independently of the
+serving loop. The deterministic reader holds the model path constant.
+Both clocks use the same capture, byte ownership and certification path
+as the campaign replay. The B00 fixture also exercises the native
+Release Fresh scheduler.
