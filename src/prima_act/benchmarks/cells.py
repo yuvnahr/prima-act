@@ -18,6 +18,9 @@ from .serve import ARMS, DIAGNOSTICS, FINALS, INSTRUCTION, parse_candidate
 from .trace_audit import audit_trace
 
 
+CELL_MEMBERS = ("inputs.json", "trace.json", "audit.json")
+
+
 def primary_blocks(units, deadline, rate, *, count, block_size=8, seed=17):
     require(0 < count <= len(units) and block_size > 0 and deadline > 1 and rate > 0, "invalid registered trace dimensions")
     interval = max(1, round(NS / rate))
@@ -56,10 +59,8 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
     path = Path(path)
     inputs_hash = digest(encode(input_spec))
     if (path / "sealed.json").is_file():
-        sealed = read_json((path / "sealed.json").read_bytes())
+        sealed, _, _, _ = _read_verified_cell(path, records)
         require(sealed["inputs_sha256"] == inputs_hash, "resume attempted with different frozen cell inputs")
-        for name, sha in sealed["files"].items():
-            require(file_hash(path / name) == sha, f"sealed cell file differs: {name}")
         return sealed
     if path.exists():
         previous = path / "attempts"
@@ -93,25 +94,42 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
         trace["observation_window_ns"] = trace["elapsed_ns"]
     trace["index_prepare_ns"] = index_prepare_ns
     write_json(path / "trace.json", trace)
-    verify_cell(path, records)
-    files = {name: file_hash(path / name) for name in ("inputs.json", "trace.json", "audit.json")}
+    audit = _replay_cell(input_spec, trace, records, inputs_hash, file_hash(path / "trace.json"))
+    write_json(path / "audit.json", audit)
+    files = {name: file_hash(path / name) for name in CELL_MEMBERS}
     receipt = dict(status="complete/audited", inputs_sha256=inputs_hash, files=files, clock=trace["clock"])
     seal(path, "sealed.json", receipt)
     return receipt
 
 
-def verify_cell(path, records, *, persist=True):
-    path = Path(path)
-    spec = read_json((path / "inputs.json").read_bytes())
-    trace = read_json((path / "trace.json").read_bytes())
+def _replay_cell(spec, trace, records, inputs_hash, trace_hash):
     require(spec["corpus_sha256"] == digest(encode(records)), "cell's public corpus differs from freeze")
     result = audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"])
     audit_inference(trace, spec, records)
-    result.update(inputs_sha256=file_hash(path / "inputs.json"), trace_sha256=file_hash(path / "trace.json"),
+    result.update(inputs_sha256=inputs_hash, trace_sha256=trace_hash,
                   inference_boundary="retained model logits, generation and verifier probabilities")
-    if persist:
-        write_json(path / "audit.json", result)
     return result
+
+
+def _read_verified_cell(path, records):
+    path = Path(path)
+    receipt = read_json((path / "sealed.json").read_bytes())
+    require(receipt["status"] == "complete/audited", "cell seal does not attest a completed audit")
+    hashes = receipt["files"]
+    require(isinstance(hashes, dict) and hashes.keys() == set(CELL_MEMBERS), "cell seal has the wrong member set")
+    require(receipt["inputs_sha256"] == hashes["inputs.json"], "cell seal has the wrong input binding")
+    members = {name: (path / name).read_bytes() for name in CELL_MEMBERS}
+    for name, data in members.items():
+        require(digest(data) == hashes[name], f"sealed cell file differs: {name}")
+    spec, trace = (read_json(members[name]) for name in CELL_MEMBERS[:2])
+    require(receipt["clock"] == trace["clock"], "cell seal clock differs from trace")
+    audit = _replay_cell(spec, trace, records, hashes["inputs.json"], hashes["trace.json"])
+    require(encode(audit) == members["audit.json"], "stored cell audit differs from independent replay")
+    return receipt, spec, trace, audit
+
+
+def verify_cell(path, records):
+    return _read_verified_cell(path, records)[-1]
 
 
 def audit_inference(trace, spec, records):
@@ -273,11 +291,7 @@ def check_confirmation(attempt, current, threshold):
 
 def score_cell(path, records, label_for):
     path = Path(path)
-    receipt = read_json((path / "sealed.json").read_bytes())
-    require(all(file_hash(path / name) == sha for name, sha in receipt["files"].items()), "sealed input changed before scoring")
-    verify_cell(path, records, persist=False)
-    spec = read_json((path / "inputs.json").read_bytes())
-    trace = read_json((path / "trace.json").read_bytes())
+    _, spec, trace, _ = _read_verified_cell(path, records)
     score = score_trace(trace, spec["demands"], spec["events"], records, label_for)
     existing = path / "score.json"
     if existing.exists():

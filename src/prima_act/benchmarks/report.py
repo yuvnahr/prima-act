@@ -160,6 +160,8 @@ def campaign_report(run, out, registration=None):
     design = read(registration) if registration else {}
     if design:
         summary["registration_sha256"] = file_hash(registration)
+        if "power" in design:
+            summary["power"] = design["power"]
     if any("artifact_scope" in row for row in matrix):
         summary["tables"]["stages"] = [dict(row, argv=encode(row.get("argv", [])).decode("utf-8")) for row in matrix]
     pilot = run / "B02"
@@ -270,7 +272,8 @@ def campaign_report(run, out, registration=None):
                                            mixture=primary_spec.get("mixture"), point_gain=primary_spec.get("point_gain", 0.03),
                                            efficiency=primary_spec.get("efficiency"),
                                            claim_resolution=design.get("inference") ==
-                                           "superiority_then_efficiency_then_transfer")
+                                           "superiority_then_efficiency_then_transfer" and
+                                           design.get("power", {}).get("status") != "inconclusive")
         rows = []
         for arm, values in summary["primary"]["arms"].items():
             matching = [cell for cell in cells if cell["arm"] == arm]

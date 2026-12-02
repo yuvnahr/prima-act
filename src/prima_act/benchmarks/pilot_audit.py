@@ -142,8 +142,7 @@ def audit_pilot(prepared, root, *, require_full=False):
                 and receipt["files"].keys() == {"inputs.json", "trace.json", "audit.json"}
                 and all(file_hash(path / filename) == sha for filename, sha in receipt["files"].items()),
                 f"pilot cell inputs or seal changed: {path.name}")
-        require(encode(verify_cell(path, records, persist=False)) == (path / "audit.json").read_bytes(),
-                f"pilot cell audit changed: {path.name}")
+        verify_cell(path, records)
         trace = read_json((path / "trace.json").read_bytes())
         score = score_trace(trace, demands, [], records, labels)
         measurement = pilot_measurement(trace, score, interval)

@@ -27,10 +27,15 @@ def binomial_upper(events, trials, alpha=0.05):
 
 def power(discordance, units, effect=0.03, design_effect=1.0):
     require(0 <= discordance <= 1 and units > 0 and 0 < effect < 1 and design_effect >= 1, "invalid power assumptions")
-    required = ceil(design_effect * 7.85 * max(0, discordance - effect**2) / effect**2)
+    assumptions = dict(discordance=discordance, independent_units=units, design_effect=design_effect, effect=effect)
+    if discordance < effect:
+        reason = "no_observed_disagreement" if discordance == 0 else "target_exceeds_assumed_discordance"
+        return dict(assumptions, status="inconclusive", reason=reason, powered=False,
+                    approximate_required=None, approximate_detectable=None)
+    required = ceil(design_effect * 7.85 * (discordance - effect**2) / effect**2)
     detectable = sqrt(7.85 * discordance / (units / design_effect + 7.85))
-    return dict(discordance=discordance, independent_units=units, design_effect=design_effect,
-                effect=effect, approximate_required=required, approximate_detectable=detectable, powered=units >= required)
+    return dict(assumptions, status="projected", approximate_required=required, powered=units >= required,
+                approximate_detectable=detectable if detectable <= discordance else None)
 
 
 def mcnemar(wins, losses):

@@ -209,7 +209,7 @@ def main():
             spec = read_json((args.cell / "inputs.json").read_bytes())
             corpus = cell_corpus(spec, read_json(args.corpus.read_bytes()))
             if args.command == "audit-cell":
-                result = verify_cell(args.cell, corpus, persist=False)
+                result = verify_cell(args.cell, corpus)
             else:
                 result = score_cell(args.cell, corpus, cell_labels(spec, wiki_labels(args.truth)))
         elif args.command == "freeze":

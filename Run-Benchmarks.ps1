@@ -89,6 +89,7 @@ try {
     }
 
     function Quote-WindowsArgument([string]$Argument) {
+        if ($Argument -and $Argument -notmatch '[\s"]') { return $Argument }
         '"' + (($Argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
     }
 
@@ -305,23 +306,41 @@ try {
     }
     foreach ($id in $planned) { $matrix.Add([ordered]@{ id = $id; status = 'planned' }) }
     Write-Matrix
+    $launcher = (Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $setupOk = Test-Path -LiteralPath $py
     if (-not $setupOk) {
-        $launcher = 'py.exe'
         $setupOk = Invoke-Stage -Id 'Setup-Python' -Name 'Create CPython 3.14 controller environment' -Exe $launcher `
-            -Arguments @('-3.14', '-m', 'venv', (Join-Path $root '.venv')) -Estimate 30
+            -Arguments @('-3.14', '-m', 'venv', (Join-Path $root '.venv')) `
+            -Missing $(if (-not $launcher) { 'CPython 3.14 launcher unavailable' }) -Estimate 30
     }
     $env:PYTHONPATH = Join-Path $root 'src'
     $env:Path = (Join-Path $root '.venv/Scripts') + [IO.Path]::PathSeparator + $env:Path
     $bench = @('-m', 'prima_act.benchmarks')
     $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
+    $pipArgs = @('-m', 'pip', 'install', '--constraint', (Join-Path $root 'requirements-dev.txt'))
+    if ($Wheelhouse) {
+        $Wheelhouse = (Resolve-Path -LiteralPath $Wheelhouse).Path
+        $pipArgs += @('--no-index', '--find-links', $Wheelhouse)
+    }
+    if ($setupOk) {
+        $versionCheck = "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 14)"
+        $coreCheck = "import tokenizers; assert tokenizers.__version__ == '0.22.2'"
+        if (-not (Test-Python $py $versionCheck)) { $fixtureMissing = 'controller must be CPython 3.14' }
+        elseif (-not (Test-Python $py $coreCheck)) {
+            $installed = Invoke-Stage -Id 'ControllerInstall' -Name 'Install pinned benchmark controller dependencies' `
+                -Exe $py -Arguments ($pipArgs + 'tokenizers==0.22.2') -Estimate 30
+            if (-not $installed -or -not (Test-Python $py $coreCheck)) {
+                $fixtureMissing = 'pinned benchmark controller dependencies unavailable'
+            }
+        }
+    }
     [void](Invoke-Stage -Id 'Benchmark-CLI' -Name 'Archive the benchmark command interface' -Exe $py `
         -Arguments ($bench + '--help') -Missing $fixtureMissing -Estimate 10 `
         -Artifact (Join-Path $logs 'Benchmark-CLI.stdout.log'))
     $fixture = Join-Path $run 'fixtures'
     Write-Host 'B01 Evaluator acceptance follows the B00 fixture runs in the same clean export.'
     $fixtureArgs = @((Join-Path $root 'tools/verify_fixture.py'), '--out', $fixture)
-    if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', [IO.Path]::GetFullPath($Wheelhouse)) }
+    if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', $Wheelhouse) }
     $fixturesOk = Invoke-Stage -Id 'B00' -Name 'Shipped tests and baseline fixture parity' -Exe $py -Arguments $fixtureArgs `
         -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate 120 -Artifact (Join-Path $fixture 'receipt.json')
     Write-Host "B01 Evaluator acceptance | datasets $(if ($fixturesOk) { 'OK' } else { 'needed' }) | hardware $hardwareStatus | GPU no"
@@ -350,16 +369,20 @@ try {
             (Test-Path -LiteralPath $naturalTruth -PathType Leaf)
         if (-not $Registration) { $Registration = Join-Path $DatasetRoot 'registration.json' }
         $Registration = [IO.Path]::GetFullPath($Registration)
+        $dataOk = $false
+        if (-not $fixtureMissing) {
+            $dataCheck = "import packaging, pyarrow; assert (packaging.__version__, pyarrow.__version__) == ('26.4', '23.0.1')"
+            $dataOk = Test-Python $py $dataCheck
+            if (-not $dataOk) {
+                $dataOk = Invoke-Stage -Id 'DataInstall' -Name 'Install pinned data environment' -Exe $py `
+                    -Arguments ($pipArgs + @('pyarrow==23.0.1', 'packaging==26.4')) -Estimate 60
+                $dataOk = $dataOk -and (Test-Python $py $dataCheck)
+            }
+        }
         $cacheOk = Invoke-Stage -Id 'Datasets' -Name 'Acquire or verify shared public data' -Exe $py `
             -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Datasets 'cache or one-time download' `
             -Missing $fixtureMissing -Estimate 180 -Artifact (Join-Path $DatasetRoot 'datasets.json')
         if ($cacheOk) {
-            $dataCheck = "import packaging, pyarrow, matplotlib; assert (packaging.__version__, pyarrow.__version__, matplotlib.__version__) == ('26.4', '23.0.1', '3.10.8')"
-            $dataOk = Test-Python $py $dataCheck
-            if (-not $dataOk) {
-                $dataOk = Invoke-Stage -Id 'DataInstall' -Name 'Install pinned data and figure environment' -Exe $py `
-                    -Arguments @('-m', 'pip', 'install', 'pyarrow==23.0.1', 'packaging==26.4', 'matplotlib==3.10.8') -Estimate 60
-            }
             $exposure = Join-Path $DatasetRoot 'exposure.json'
             if (-not (Test-Path -LiteralPath $exposure)) {
                 [IO.File]::WriteAllText($exposure, '{"release_fresh":null,"prefix_risk":null,"exact_diagnostics":null,"temporal_confirm":null,"prima_act":null}')
@@ -389,8 +412,9 @@ try {
         $WorkerPython = [IO.Path]::GetFullPath($WorkerPython)
         $workerReady = Test-Path -LiteralPath $WorkerPython
         if ($modelHardware -and $fixturesOk -and -not $workerReady) {
-            $workerReady = Invoke-Stage -Id 'WorkerPython' -Name 'Create isolated model environment' -Exe 'py.exe' `
-                -Arguments @('-3.10', '-m', 'venv', (Split-Path (Split-Path $WorkerPython))) -Estimate 45
+            $workerReady = Invoke-Stage -Id 'WorkerPython' -Name 'Create isolated model environment' -Exe $launcher `
+                -Arguments @('-3.10', '-m', 'venv', (Split-Path (Split-Path $WorkerPython))) `
+                -Missing $(if (-not $launcher) { 'CPython 3.10 launcher unavailable' }) -Estimate 45
         }
         $modelCache = Join-Path $DatasetRoot 'models'
         $models = Join-Path $modelCache "models-$Device.json"
@@ -608,8 +632,22 @@ try {
     }
     $reportPath = Join-Path $run 'report'
     $reportArgs = $bench + @('report', '--run', $run, '--out', $reportPath)
+    $reportMissing = $fixtureMissing
+    $figureArtifacts = @($matrix.ToArray() | Where-Object {
+        ($_.id -like 'B04-*' -or $_.id -in @('B05', 'B09')) -and $_.sha256
+    })
+    if (-not $reportMissing -and $figureArtifacts.Count) {
+        $figureCheck = "import matplotlib; assert matplotlib.__version__ == '3.10.8'; from matplotlib import pyplot"
+        if (-not (Test-Python $py $figureCheck)) {
+            $installed = Invoke-Stage -Id 'ReportInstall' -Name 'Install pinned campaign figure environment' -Exe $py `
+                -Arguments ($pipArgs + 'matplotlib==3.10.8') -Estimate 60
+            if (-not $installed -or -not (Test-Python $py $figureCheck)) {
+                $reportMissing = 'pinned campaign figure environment unavailable'
+            }
+        }
+    }
     [void](Invoke-Stage -Id 'Report' -Name 'Regenerate campaign receipts and paper exhibits' -Exe $py `
-        -Arguments $reportArgs -Missing $fixtureMissing -Estimate 15 -Artifact (Join-Path $reportPath 'summary.json'))
+        -Arguments $reportArgs -Missing $reportMissing -Estimate 15 -Artifact (Join-Path $reportPath 'summary.json'))
     Write-Host "Benchmark run recorded in $run"
     if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
 } finally {

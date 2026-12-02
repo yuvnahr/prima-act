@@ -108,7 +108,10 @@ Release Fresh scheduler.
   paid work, chronology and exact published bytes. A subsequent invocation
   reuses cells with verified seals and preserves an interrupted cell's
   partial output before replaying it. `audit-cell` can replay the archive
-  without the inference environment. `score-cell` replays an audited
+  without the inference environment. It verifies all three sealed files and
+  compares the archived audit with independent replay. Inspect interrupted
+  work through `audit-pilot` or the run report, which mark incomplete cells
+  and preserve their observed terminal counts. `score-cell` replays an audited
   WikiFactDiff cell from its exact public corpus and separate truth file.
 
 ## Transfer, load and freeze

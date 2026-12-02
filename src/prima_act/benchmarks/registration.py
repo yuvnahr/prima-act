@@ -165,8 +165,9 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
     calculation = power(pilot_audit["discordance"], count, design_effect=design_effect)
     exposure = read_json((prepared / "exposure.json").read_bytes())
     unknown = sorted({cohort for row in exposure.values() for cohort in row["unknown"]})
+    reason = calculation.get("reason", "insufficient projected power or unknown exposure")
     require(estimation_only or (calculation["powered"] and not unknown),
-            "insufficient projected power or unknown exposure; register an estimation-only study or resolve the receipt")
+            f"{reason}; register an estimation-only study or resolve the receipt")
     registration = dict(schema=1, status="frozen", study=study, approved_by=approved_by, code_revision=code_revision,
                         data=data, environment=dict(census_sha256=file_hash(prepared / "census.json"),
                         pilot_sha256=file_hash(pilot_root / "pilot.json"), calibration_sha256=file_hash(calibration_path),

@@ -22,7 +22,7 @@ from prima_act.benchmarks.pilot_audit import archive_pilot_inputs, archive_pilot
 from prima_act.benchmarks.races import ARMS as RACE_ARMS, race
 from prima_act.benchmarks.registration import audit_calibration, calibration, calibration_report
 from prima_act.benchmarks import __main__ as benchmark_cli, cells, replay
-from prima_act.benchmarks import wikimedia
+from prima_act.benchmarks import registration as registration_module, wikimedia
 from prima_act.benchmarks.report import campaign_report, verify_primary_grid
 from prima_act.benchmarks.retrieval import rerank
 from prima_act.benchmarks.secondary import (CORPUS_CONTROLS, alternate_factor, cell_corpus, cell_labels, experiment_specs,
@@ -213,7 +213,7 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     (path / "partial-events.jsonl").write_bytes(b'{"truncated":')
     materialize_cell(path, case, corpus, Serving(model, native))
     assert next((path / "attempts").glob("*/partial-events.jsonl")).read_bytes() == b'{"truncated":'
-    audit = verify_cell(path, corpus, persist=False)
+    audit = verify_cell(path, corpus)
     assert audit["publications"] == 1
     def truth(demand, latest, _archive):
         return dict(aliases=["P1"], support_sets=[[citation(latest["000"])]])
@@ -595,6 +595,53 @@ def test_paired_bootstrap_and_power_keep_cluster_denominators():
     assert power(0.20, 1024)["approximate_required"] == 1737
 
 
+def test_power_requires_empirical_support_for_the_target_gain():
+    for discordance in (0, 0.029):
+        result = power(discordance, 1024)
+        assert result["status"] == "inconclusive"
+        assert result["powered"] is False
+        assert result["approximate_required"] is None
+        assert result["approximate_detectable"] is None
+    boundary = power(0.03, 1024)
+    assert boundary["status"] == "projected" and boundary["powered"]
+    ordinary = power(0.20, 1024)
+    assert ordinary["status"] == "projected" and not ordinary["powered"]
+    assert ordinary["approximate_required"] == 1737
+
+
+def test_inconclusive_pilot_freezes_for_estimation_and_reports_archived_assumptions(tmp_path, monkeypatch):
+    model = {"device": "cpu"}
+    pilot = tmp_path / "pilot"
+    pilot.mkdir()
+    write_json(pilot / "pilot.json", dict(model=model, data={}, caps=LIMITS, service_rate=1,
+                                        selected_fixed="fixed64", primary_deadline_ns=100, primary_rate=1))
+    calibration = tmp_path / "calibration.json"
+    write_json(calibration, {"model": model})
+    races = tmp_path / "races.json"
+    write_json(races, dict(matrix_conditions=270, stress={"offered": 2048}, witnesses={"strict_recovered": True}))
+    names = ("corpus.public.json", "final.public.json", "final.truth.json", "development.public.json",
+             "development.truth.json", "calibration.public.json", "exposure.json")
+    for name in names:
+        write_json(tmp_path / name, {})
+    write_json(tmp_path / "census.json", dict(hashes={name: file_hash(tmp_path / name) for name in names},
+                                           counts={"final": 128}))
+    monkeypatch.setattr(registration_module, "audit_pilot", lambda *_a, **_kw: {"discordance": 0})
+    monkeypatch.setattr(registration_module, "audit_calibration", lambda *_a, **_kw:
+                        dict(gate_passed=True, upper95=0.01, fallback=None))
+    archive = tmp_path / "registration.json"
+    options = dict(study="test", approved_by="operator", code_revision="a" * 40, count=128, race_gate=races)
+    with pytest.raises(ValueError, match="no_observed_disagreement"):
+        registration_module.freeze(tmp_path, pilot, calibration, archive, **options)
+    assert not archive.exists()
+    receipt = registration_module.freeze(tmp_path, pilot, calibration, archive, estimation_only=True, **options)
+    design = json.loads(archive.read_bytes())
+    assert design["inference"] == "estimation_only"
+    assert receipt["power"] == design["power"]
+    write_json(tmp_path / "matrix.json", [])
+    campaign_report(tmp_path, tmp_path / "report", archive)
+    assert json.loads((tmp_path / "report" / "summary.json").read_bytes())["power"] == design["power"]
+
+
 def test_primary_plans_paired_schedules_before_serving(tmp_path, monkeypatch):
     records = [source(f"item{i}", "1", "Old value", "2022-01-01") for i in range(4)]
     units = [dict(id=row["source_id"], group=f"entity{i}", question=f"What is value {i}?", initial=row,
@@ -858,6 +905,60 @@ def test_robustness_rebuilds_controlled_corpora_for_offline_audit(tmp_path, monk
         monkeypatch.setattr(sys, "argv", ["benchmarks", command, "--cell", str(path), "--corpus", str(corpus_path), *extra])
         benchmark_cli.main()
     assert json.loads((path / "score.json").read_bytes())["offered"] == 8
+
+
+@pytest.mark.parametrize("damage", [
+    None, "missing seal", "missing member", "incomplete hashes", "changed bytes",
+    "partial status", "wrong input binding", "changed audit with matching hash",
+])
+@pytest.mark.parametrize("command", ["audit-cell", "score-cell"])
+def test_public_cell_commands_require_a_replayed_seal(tmp_path, monkeypatch, damage, command):
+    path = tmp_path / "cell"
+    corpus_path = tmp_path / "corpus.json"
+    labels_path = tmp_path / "truth.json"
+    record = source("miss", "1", "Evidence", "2022-01-01")
+    records = [record]
+    write_json(corpus_path, records)
+    write_json(labels_path, {"units": [dict(id="miss", provenance="fixture",
+        labels=[dict(aliases=["Evidence"], support_sets=[[citation(record)]])])]})
+    spec = dict(demands=[dict(id="miss", lineage="miss", group="g", question="Question?", arrival=0, deadline=0)],
+                events=[], arm=ARMS["B"], caps=LIMITS, corpus_sha256=digest(encode(records)))
+
+    def unexpected_attempt(*args):
+        pytest.fail("exact deadline equality must miss before any model attempt")
+
+    seal = materialize_cell(path, spec, records, SimpleNamespace(prepare_cell=lambda _: None, attempt=unexpected_attempt))
+    if damage == "missing seal":
+        (path / "sealed.json").unlink()
+        (path / "audit.json").unlink()
+    elif damage == "missing member":
+        (path / "audit.json").unlink()
+    elif damage == "incomplete hashes":
+        del seal["files"]["audit.json"]
+    elif damage == "changed bytes":
+        (path / "trace.json").write_bytes((path / "trace.json").read_bytes() + b" ")
+    elif damage == "partial status":
+        seal["status"] = "incomplete"
+    elif damage == "wrong input binding":
+        seal["inputs_sha256"] = "0" * 64
+    elif damage == "changed audit with matching hash":
+        (path / "audit.json").write_bytes(encode({}))
+        seal["files"]["audit.json"] = file_hash(path / "audit.json")
+    if damage not in (None, "missing seal"):
+        (path / "sealed.json").write_bytes(encode(seal))
+
+    extra = ["--truth", str(labels_path)] if command == "score-cell" else []
+    monkeypatch.setattr(sys, "argv", ["benchmarks", command, "--cell", str(path), "--corpus", str(corpus_path), *extra])
+    if damage is None:
+        benchmark_cli.main()
+        if command == "score-cell":
+            score = json.loads((path / "score.json").read_bytes())
+            assert (score["offered"], score["successes"]) == (1, 0)
+    else:
+        with pytest.raises(SystemExit) as exc:
+            benchmark_cli.main()
+        assert exc.value.code == 1
+        assert not (path / "score.json").exists()
 
 
 def test_load_metrics_count_queue_expiries_and_unsuccessful_terminals():
