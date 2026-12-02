@@ -422,6 +422,24 @@ def test_audit_rejects_wrong_event_identity_and_unreported_proposals(smoke, tmp_
         audit(tmp_path)
 
 
+@pytest.mark.parametrize(("trace", "message"), [
+    ("history", "unexpected scheduler events or attempts"),
+    ("observations", "unexpected verifier operation"),
+])
+def test_audit_rejects_null_before_extra_trace_entry(smoke, tmp_path, monkeypatch, trace, message):
+    for file in smoke.iterdir():
+        (tmp_path / file.name).write_bytes(file.read_bytes())
+    data = scenario(tmp_path, 1)
+    entries = data["history"] if trace == "history" else data["attempts"][0][0]["confirmation"]["observations"]
+    entries.extend([None, entries[-1]])
+    replace_sealed_file(tmp_path, "scenario-1.json", encode(data))
+    monkeypatch.setenv("PRIMA_NATIVE_LIBRARY", str(tmp_path / "missing.dll"))
+    with pytest.raises(ValueError, match=message):
+        audit(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        summary(tmp_path, read(ROOT / "configs", "expected.json"))
+
+
 @pytest.mark.parametrize("offset", ["zero", -1, 0, "normal"])
 def test_packing_reports_base_floor_and_preserves_charges(tmp_path, config, offset):
     demand = config["scenarios"][0]["demands"][0]
@@ -581,6 +599,26 @@ def test_configuration_field_errors_apply_in_run_and_replay(tmp_path, config, sm
     replace_sealed_file(out, "input.json", encode(config))
     with pytest.raises(ValueError, match=message):
         audit(out)
+
+
+def test_events_must_be_an_array_in_run_and_replay(tmp_path, config, monkeypatch):
+    retry = config["scenarios"][1]
+    retry["events"] = []
+    no_edit = tmp_path / "no-edit"
+    run(config, no_edit)
+    assert read(no_edit, "answer-1-0.json")["answer"] == "P1"
+    assert audit(no_edit)["published"] == 3
+
+    retry["events"] = {}
+    invalid = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="scenario 'retry' events must be an array"):
+        run(config, invalid)
+    assert not invalid.exists()
+
+    replace_sealed_file(no_edit, "input.json", encode(config))
+    monkeypatch.setenv("PRIMA_NATIVE_LIBRARY", str(tmp_path / "missing.dll"))
+    with pytest.raises(ValueError, match="scenario 'retry' events must be an array"):
+        audit(no_edit)
 
 
 def test_one_frozen_gold_scores_expiry_and_unvisited_retry(tmp_path, config, smoke):

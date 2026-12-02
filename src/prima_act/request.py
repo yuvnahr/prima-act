@@ -78,9 +78,11 @@ def load_plan(config):
             demands.append(dict(id=request_id, question=question, arrival=arrival, deadline=deadline,
                                 policy=policy, recheck=recheck, caps=caps))
         require(0 < len(demands) <= 64, "invalid demand count")
+        raw_events = scenario.get("events", [])
+        require(isinstance(raw_events, list), f"scenario {name!r} events must be an array")
         events = []
         demand_ids = {demand["id"] for demand in demands}
-        for index, edit in enumerate(scenario.get("events", []), 1):
+        for index, edit in enumerate(raw_events, 1):
             where = f"scenario {name!r} event {index}"
             fields(edit, where, ("record",), ("encoding",))
             record = Record(**edit["record"])

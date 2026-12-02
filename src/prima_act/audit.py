@@ -11,6 +11,8 @@ from .prefix_replay import DEPTHS, prefix_exit
 from .request import DENSE, IDS, load_plan, probe_tail
 from .wire import COST_UNITS, answer, digest, encode, read_json, require
 
+_TRACE_END = object()
+
 
 def read_bundle(path):
     path = Path(path)
@@ -195,7 +197,7 @@ def confirmation_costs(demand, remaining, wires, report, schema):
             passed = check(0, False)
         if passed is not None:
             selected = visit(0, passed, 0)
-    require(next(observed, None) is None, "unexpected verifier operation")
+    require(next(observed, _TRACE_END) is _TRACE_END, "unexpected verifier operation")
     if schema == 2:
         require(encode(report["applied_proposals"]) == encode(applications), "paid proposal trace differs from search")
     require(encode(report["used"]) == encode(used) and type(report["setup_bytes"]) is int
@@ -359,7 +361,7 @@ def replay(name, initial, demands, events, logits, data, schema):
             # Release Fresh idles once when an incomplete candidate skips encoding.
             time += 1
 
-    require(next(history, None) is None and counts == [len(rows) for rows in attempts],
+    require(next(history, _TRACE_END) is _TRACE_END and counts == [len(rows) for rows in attempts],
             "unexpected scheduler events or attempts")
     for reader, (terminal, demand) in enumerate(zip(data["terminals"], demands)):
         require(encode([terminal["request"], terminal["offered_at"], terminal["deadline"], terminal["used"],
