@@ -363,7 +363,8 @@ def published_versionrag(raw, data, answers, queries, audited):
                 rows=results)
 
 
-def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None):
+def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None,
+                    panel_ids=None):
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     corpus, queries, answers, metadata, excluded = versionqa_inputs(root, legal)
@@ -373,6 +374,10 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
     provided, annotation_sha256 = transfer_labels(annotations)
     require(isinstance(provided, dict) and provided.keys() <= answers.keys(),
             "strict VersionQA annotation references an unknown question")
+    if panel_ids is not None:
+        require(set(panel_ids) <= answers.keys(), "development VersionQA panel contains an ineligible question")
+        queries = [query for query in queries if query["id"] in panel_ids]
+        provided = {key: label for key, label in provided.items() if key in panel_ids}
     reference = {(row["source_id"], row["revision"]): row for row in corpus}
     for query in queries:
         if query["id"] in provided:
@@ -406,9 +411,12 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         published = published_versionrag(external, raw_files, answers, queries, audited)
         (out / "published-versionrag.json").write_bytes(external)
         gold = out / "published-versionrag-gold.json"
-        write_json(gold, dict(answers=answers, audited=audited))
+        selected = {row["id"] for row in queries} if panel_ids is not None else answers.keys()
+        write_json(gold, dict(answers={id: answers[id] for id in sorted(selected)},
+                              audited={id: value for id, value in audited.items() if id in selected or panel_ids is None}))
         published_gold_pin = file_hash(gold)
-    write_json(out / "transfer-plan.json", dict(registration_sha256=digest(encode(registration)),
+    design_key = "development_design_sha256" if registration.get("purpose") == "development_only" else "registration_sha256"
+    write_json(out / "transfer-plan.json", dict({design_key: digest(encode(registration))},
                raw_files=raw_files, published_versionrag_sha256=published["source_sha256"] if published else None,
                published_gold_sha256=published_gold_pin,
                annotation_sha256=annotation_sha256, selected=[row["id"] for row in queries],
@@ -459,13 +467,18 @@ def history_oracle(raw, cases):
     return rows
 
 
-def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None):
+def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None,
+                  panel_ids=None):
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     input_rows = read_json(Path(raw).read_bytes())
     ids = [item["question_id"] for item in input_rows]
     labels, annotation_sha256 = transfer_labels(annotations)
     require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")
+    if panel_ids is not None:
+        require(set(panel_ids) <= set(ids), "development history panel contains an ineligible question")
+        input_rows = [item for item in input_rows if item["question_id"] in panel_ids]
+        labels = {key: label for key, label in labels.items() if key in panel_ids}
     require(len(labels) <= count and len({key for key in ids if key in labels}) == len(labels), "invalid history label budget")
     require(isinstance(upstream, (list, tuple)) and all(isinstance(key, str) for key in upstream)
             and len(set(upstream)) == len(upstream) and set(upstream) <= set(ids), "invalid LongMemEval replication IDs")
@@ -501,7 +514,8 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
     write_json(out / "census.json", dict(offered=len(cases), groups=len(selected), excluded=dict(excluded),
                                         cohort="native LongMemEval-S", strict_labeled=len(labels),
                                         omitted_replication=sorted(set(upstream) - {demand["id"] for _, demand, _, _ in cases})))
-    write_json(out / "transfer-plan.json", dict(registration_sha256=digest(encode(registration)),
+    design_key = "development_design_sha256" if registration.get("purpose") == "development_only" else "registration_sha256"
+    write_json(out / "transfer-plan.json", dict({design_key: digest(encode(registration))},
                raw_sha256=file_hash(raw), annotation_sha256=annotation_sha256,
                oracle_sha256=file_hash(oracle) if oracle is not None else None,
                selected=[question["id"] for _, question, _, _ in cases],

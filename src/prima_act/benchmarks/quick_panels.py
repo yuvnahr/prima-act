@@ -1,0 +1,225 @@
+"""Open pinned development panels and use the shipped component scorers."""
+import argparse
+from collections import defaultdict
+from pathlib import Path
+from time import perf_counter_ns
+from zipfile import ZipFile
+
+from ..wire import digest, encode, read_json, require
+from .components import hotpot_panel, retrieval_panel
+from .data import file_hash, normalize, source, write_json
+from .datasets import checksum, sources
+from .musique import musique_panel
+from .natural import attribution_pin, natural_grid, natural_label
+from .quick_plan import SEED
+from .quick_work import PURPOSE, execute_grid, prepare_development
+from .replay import NS
+from .report import read
+from .transfer import history_panel, versionqa_panel
+
+
+def pinned(data, relative):
+    path = data / relative
+    _, method, expected, _ = sources()[relative]
+    require(checksum(path, method) == expected, f"cached source differs from its pin: {relative}")
+    return path
+
+
+def ordered(ids, namespace):
+    return sorted(ids, key=lambda id: (digest(encode([SEED, namespace, id])), id))
+
+
+def panel_ids(state, name, raw, count):
+    require(state["panels"], f"{name} needs a reserved development panel")
+    manifest = read(Path(state["panels"]))
+    require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED,
+            "wrong development reservation manifest or seed")
+    panel = manifest["panels"][name]
+    require(panel["source_sha256"] == file_hash(raw) and panel["excluded_from_future_fresh_claims"] is True,
+            f"{name} release or fresh-claim exclusion is unverified")
+    if state["locked_public_campaign"]:
+        require(panel.get("disjoint_from_locked_campaign") is True,
+                f"{name} has no eligible groups attested outside the locked campaign")
+    groups = panel["groups"]
+    require(len(groups) > 0 and all(ids and len(set(ids)) == len(ids) for ids in groups.values()),
+            f"{name} has empty or duplicate reservation groups")
+    ids = [id for group in ordered(groups, name)[:count] for id in groups[group]]
+    require(len(set(ids)) == len(ids), f"{name} reservations share group members")
+    return ids
+
+
+def beir_development(data, name, state, count):
+    path = pinned(data, f"beir/{name}.zip")
+    with ZipFile(path) as archive:
+        def entries(filename):
+            with archive.open(f"{name}/{filename}") as stream:
+                yield from (read_json(line) for line in stream if line.strip())
+
+        corpus = [source(item["_id"], "1", " ".join(part for part in (item.get("title"), item["text"]) if part),
+                         "2000-01-01") for item in entries("corpus.jsonl")]
+        questions = {item["_id"]: item["text"] for item in entries("queries.jsonl")}
+        qrels = defaultdict(dict)
+        split = next((split for split in ("train", "dev") if f"{name}/qrels/{split}.tsv" in archive.namelist()),
+                     "test")
+        selected = None if split != "test" else set(panel_ids(state, f"B04-{name}", path, count))
+        frozen_groups = set()
+        if split != "test":
+            with archive.open(f"{name}/qrels/test.tsv") as stream:
+                next(stream)
+                for line in stream:
+                    id = line.split(b"\t", 1)[0].decode("utf-8")
+                    if id in questions:
+                        frozen_groups.add(normalize(questions[id]))
+        with archive.open(f"{name}/qrels/{split}.tsv") as stream:
+            require(next(stream).decode("utf-8").strip().split("\t") == ["query-id", "corpus-id", "score"],
+                    "unexpected BEIR qrels header")
+            for line in stream:
+                query, record, relevance = line.decode("utf-8").strip().split("\t")
+                if (selected is None and query in questions and normalize(questions[query]) not in frozen_groups
+                        or selected is not None and query in selected):
+                    require(record not in qrels[query], "duplicate BEIR judgment")
+                    qrels[query][record] = int(relevance)
+    if selected is None:
+        groups = defaultdict(list)
+        for id in qrels:
+            groups[normalize(questions[id])].append(id)
+        selected = {id for group in ordered(groups, name)[:count] for id in groups[group]}
+    require(selected and selected <= questions.keys() and selected <= qrels.keys(),
+            "ineligible BEIR development queries")
+    return path, split, corpus, {id: questions[id] for id in sorted(selected)}, {id: qrels[id] for id in sorted(selected)}
+
+
+def run_natural(args, state, serving, design):
+    data = Path(state["data"])
+    public, truth = (data / "natural" / f"development-{key}.json" for key in ("public", "truth"))
+    dataset, labels = read(public), read(truth)
+    if pin := attribution_pin(dataset):
+        attribution = data / "natural/development-attribution.json"
+        require(file_hash(attribution) == pin, "development source attribution changed")
+    else:
+        attribution = None
+    settings = design.settings()
+    settings["seeds"] = (SEED, 29, 43)  # Validate the stock grid before selecting whole development pairs.
+    specs, records = natural_grid(dataset, labels, settings, file_hash(public))
+    for spec in specs:
+        if "registration_sha256" in spec:
+            spec["development_design_sha256"] = spec.pop("registration_sha256")
+    admitted, omitted = [], []
+    seconds = args.stage_seconds
+    pair_costs = {}
+    for mode in (args.natural_mode,):
+        matching = [spec for spec in specs if spec["mode"] == mode and spec["seed"] == SEED]
+        blocks = {spec["block"] for spec in matching}
+        if args.source_block:
+            require(args.source_block in blocks, "scheduled source block is unavailable")
+            blocks = {args.source_block}
+        for block in ordered(blocks, "natural")[:args.count]:
+            pair = [spec for spec in matching if spec["block"] == block]
+            cost = sum((max([spec["source_window_ns"], *(d["deadline"] for d in spec["demands"])]) / NS
+                        + len(spec["demands"]) / design.rate * 2 + 2) * 1.20 for spec in pair)
+            pair_costs[f"{mode}-{block}"] = cost
+            if cost <= seconds:
+                seconds -= cost
+                admitted.extend(pair)
+            else:
+                omitted.extend(dict(key=spec["key"], mode=mode, reason="source window and model work do not fit",
+                                    paired_forecast_seconds=cost) for spec in pair)
+    args.out.mkdir()
+    for name, path in (("source-public.json", public), ("source-truth.json", truth),
+                       ("source-attribution.json", attribution)):
+        if path:
+            (args.out / name).write_bytes(path.read_bytes())
+    write_json(args.out / "coverage.json", dict(omitted=omitted, pair_forecasts=pair_costs))
+    require(admitted, "neither accelerated nor natural pair fits this stage budget")
+    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], lambda _: natural_label(labels), serving)
+    return dict(cells=items, omitted=omitted, natural_cells=sum(spec["mode"] == "natural" for spec in admitted))
+
+
+def run_panel(args, worker, serving, design):
+    state = read(args.preflight)
+    data = Path(state["data"])
+    card = args.card
+    count = args.count
+    if card.startswith("B04-"):
+        name = card.split("-", 1)[1]
+        path, split, corpus, queries, qrels = beir_development(data, name, state, count)
+        pilot = read(args.pilot) if args.pilot.is_file() else {}
+        receipt = retrieval_panel(corpus, queries, qrels, worker, args.out,
+                                  matched=pilot.get("selected_fixed", "full100"), live_stride=max(1, len(queries)))
+        return dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
+                    source_sha256=file_hash(path), query_ids=list(queries))
+    if card == "B05":
+        path = pinned(data, "hotpotqa/dev-distractor.json")
+        ids = panel_ids(state, "HotpotQA", path, count)
+        started = perf_counter_ns()
+        result = hotpot_panel(path, args.out, serving, count=len(ids), panel_ids=ids, exact_panel_ns=8 * NS)
+        return dict(offered=result["offered"], query_ids=ids, source_sha256=file_hash(path), metrics=result["metrics"],
+                    combined_wall_ns=perf_counter_ns() - started)
+    if card == "B05-MuSiQue":
+        path = pinned(data, "musique/release.zip")
+        with ZipFile(path) as archive, archive.open("data/musique_full_v1.0_train.jsonl") as stream:
+            result = musique_panel(data, args.out, serving, count=count,
+                                   development_rows=(read_json(line) for line in stream if line.strip()))
+        return dict(result, split="train", source_sha256=file_hash(path))
+    settings = design.settings()
+    if card.startswith("B08a-"):
+        domain = card.split("-", 1)[1].lower()
+        folder = f"versionqa-{domain}"
+        raw = pinned(data, folder + "/evaluation.csv")
+        for name in ("chunks.parquet", "final_labels.csv", "audit_sample.csv"):
+            pinned(data, folder + "/" + name)
+        ids = panel_ids(state, f"VersionQA {domain.title()}", raw, count)
+        annotations = data / "labels" / (folder + ".json")
+        versionrag = data / "labels" / f"versionrag-{domain}.json"
+        result = versionqa_panel(raw.parent, args.out, serving, settings, legal=domain == "legal",
+                                 count=len(ids), panel_ids=ids, annotations=annotations if annotations.is_file() else None,
+                                 versionrag_results=versionrag if versionrag.is_file() else None)
+        return dict(queries=result["queries"], raw_sha256=file_hash(raw), ids=ids, strict_labeled=result["strict_labeled"],
+                    source_coordinates="released chunk-relative offsets", original_document_mapping="unavailable",
+                    local_graph="separate arm", upstream_versionrag=result["published_versionrag"])
+    if card == "B08b":
+        raw = pinned(data, "longmemeval/s.json")
+        ids = panel_ids(state, "LongMemEval", raw, count)
+        oracle = data / "longmemeval/oracle.json"
+        if oracle.is_file():
+            oracle = pinned(data, "longmemeval/oracle.json")
+        annotations = data / "labels/longmemeval.json"
+        result = history_panel(raw, args.out, serving, settings, count=len(ids), panel_ids=ids,
+                               annotations=annotations if annotations.is_file() else None,
+                               oracle=oracle if oracle.is_file() else None)
+        return dict(histories=result["histories"], ids=ids, raw_sha256=file_hash(raw),
+                    oracle="offline reference only" if oracle.is_file() else "unavailable")
+    require(card == "B12", f"unknown development panel {card}")
+    return run_natural(args, state, serving, design)
+
+
+def probe_inputs(data, out):
+    for name in ("scifact", "nfcorpus", "fiqa"):
+        relative = f"beir/{name}.zip"
+        if not (data / relative).is_file():
+            continue
+        path = pinned(data, relative)
+        with ZipFile(path) as archive, archive.open(f"{name}/corpus.jsonl") as stream:
+            from itertools import islice
+
+            corpus = [source(row["_id"], "1", " ".join(filter(None, [row.get("title"), row["text"]])), "2000-01-01")
+                      for row in (read_json(line) for line in islice(stream, 128))]
+        require(len(corpus) >= 100, "callback probe needs at least 100 genuine documents")
+        authority = corpus[0]
+        baseline = out / "baseline"
+        baseline.mkdir(parents=True)
+        write_json(baseline / "corpus.public.json", corpus)
+        write_json(baseline / "development.public.json",
+                   {"units": [dict(id=authority["source_id"], group=authority["source_id"],
+                                   question="Summarize the first source.", initial=authority)]})
+        return
+    raise ValueError("no pinned public corpus for callback probe")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("prepare", "probe-inputs"))
+    parser.add_argument("source", type=Path)
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+    (prepare_development if args.mode == "prepare" else probe_inputs)(args.source, args.out)

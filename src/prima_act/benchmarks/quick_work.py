@@ -1,0 +1,283 @@
+"""Budgeted research work using development inputs and normal paid callbacks."""
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+from random import Random
+from time import perf_counter, process_time_ns
+
+from ..native import Native
+from ..wire import digest, encode, require
+from .__main__ import add_worker_arguments, serving_worker
+from .cells import materialize_cell, primary_blocks, score_cell, seal
+from .components import correction_panel
+from .data import file_hash, write_json
+from .models import record_stage_resources
+from .pilot import model_check, pilot, select_units, wiki_labels
+from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot
+from .quick_plan import SEED
+from .registration import calibration_observation, calibration_pool
+from .replay import NS
+from .report import read
+from .secondary import alternate_factor, cell_corpus, cell_labels, experiment_specs, factorial_contrasts, load_metrics
+from .serve import ARMS, LIMITS, Serving
+
+
+PURPOSE = "development_only"
+
+
+@dataclass(frozen=True)
+class DevelopmentDesign:
+    fixed: str
+    deadline_ns: int
+    rate: float
+    model: dict
+    development_sha256: str | None
+
+    def settings(self):
+        return dict(purpose=PURPOSE, primary=dict(fixed=self.fixed, deadline_ns=self.deadline_ns,
+                                                  rate=0.7 * self.rate), caps=LIMITS, model=self.model,
+                    reference_rate=self.rate, development_sha256=self.development_sha256, seeds=[SEED])
+
+
+def prepare_development(prepared, out):
+    """Read only allowlisted development files and retain genuine development records."""
+    census = read(prepared / "census.json")
+    names = ("development.public.json", "development.truth.json")
+    pins = {name: file_hash(prepared / name) for name in names}
+    require(all(census["hashes"][name] == sha for name, sha in pins.items()),
+            "prepared development file differs from its census")
+    public, truth = (read(prepared / name) for name in names)
+    units = select_units(public, len(public["units"]), seed=SEED)
+    require(len(units) >= 100 and len({row["id"] for row in units}) == len(units),
+            "need 100 genuine distinct WikiFactDiff development lineages")
+    by_id = {row["id"]: row for row in truth["units"]}
+    require(len(by_id) == len(truth["units"]) and all(unit["id"] in by_id for unit in units),
+            "development truth disagrees with public identities")
+    records = sorted((unit["initial"] for unit in units), key=lambda row: row["source_id"])
+    first = len(units) // 4
+    second = first * 2
+    partitions = {"baseline": units[:first], "diagnostic": units[first:second], "comparison": units[second:]}
+    out.mkdir()
+    for partition, selected in partitions.items():
+        directory = out / partition
+        directory.mkdir()
+        files = {"corpus.public.json": records, "development.public.json": {"units": selected},
+                 "development.truth.json": {"units": [by_id[unit["id"]] for unit in selected]}}
+        for name, payload in files.items():
+            write_json(directory / name, payload)
+        write_json(directory / "census.json", dict(purpose=PURPOSE, hashes={name: file_hash(directory / name) for name in files}))
+    result = dict(schema=1, kind="prima-act-development", purpose=PURPOSE, seed=SEED, source=pins,
+                  visible_records=len(records), groups={name: [unit["group"] for unit in selected]
+                                                      for name, selected in partitions.items()})
+    write_json(out / "manifest.json", result)
+    return result
+
+
+def verify_partition(development, partition):
+    manifest = read(development / "manifest.json")
+    require(manifest["kind"] == "prima-act-development" and manifest["purpose"] == PURPOSE
+            and manifest["schema"] == 1 and manifest["seed"] == SEED, "wrong development manifest")
+    root = development / partition
+    census = read(root / "census.json")
+    names = {"corpus.public.json", "development.public.json", "development.truth.json"}
+    require(census["purpose"] == PURPOSE and census["hashes"].keys() == names
+            and all(file_hash(root / name) == pin for name, pin in census["hashes"].items()),
+            "archived development partition differs from its pins")
+    return root
+
+
+def matched_specs(card, units, design, index, size):
+    settings = design.settings()
+    stop = (index + 1) * size
+    require(stop <= len(units), "development block exceeds its distinct lineage partition")
+    selected = units[index * size:stop]
+    if card == "B07":
+        arms = ["B", "C"]
+        if index >= 2 and index % 2 == 0:
+            arms += ["A", "D"]
+            if design.fixed != "full100":
+                arms.append("Full100")
+        block, = primary_blocks(selected, design.deadline_ns, 0.7 * design.rate,
+                                count=size, block_size=size, seed=SEED + index)
+        origin = min(row["arrival"] for row in block["demands"] + block["events"])
+        for demand in block["demands"]:
+            demand["deadline"] -= origin
+            demand["arrival"] -= origin
+        for event in block["events"]:
+            event["arrival"] -= origin
+        if index % 2:
+            arms[:2] = reversed(arms[:2])
+        return [
+            dict(key=f"{index:03d}-{arm}", arm_name=arm, block=f"{index:03d}", seed=SEED + index,
+                 arm=(ARMS[arm] | {"retrieval": design.fixed}) if arm == "B" else ARMS[arm],
+                 demands=block["demands"], events=block["events"], caps=LIMITS, settings={}, worker="registered")
+            for arm in arms
+        ]
+    settings["seeds"] = [SEED + index]
+    specs = experiment_specs(card, selected, settings, size, alternate=card == "B11")
+    if card == "B09":
+        deadlines = (1, 0.5, 2)
+        specs = [spec for spec in specs if spec["settings"]["deadline_multiple"] == deadlines[index % len(deadlines)]]
+        specs.sort(key=lambda spec: (spec["settings"]["load_multiple"],
+                                     (spec["arm_name"] == "B") == (index % 2 == 0)))
+    if card == "B10" and size == 1:
+        # Keep retry observable in the minimum factorial unit.
+        for spec in specs:
+            demand, = spec["demands"]
+            demand["stratum"] = "in_flight"
+            demand["deadline"] = design.deadline_ns
+            demand["arrival"] = 0
+            spec["events"] = [dict(id=f"edit:{demand['id']}", arrival=design.deadline_ns // 2, record=selected[0]["edit"])]
+    return [dict(spec, block=f"{index:03d}-{spec['block']}") for spec in specs]
+
+
+def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None):
+    seal(out, "grid.json", specs)
+    summaries = []
+    for spec in specs:
+        serving = reference if spec["worker"] == "registered" else start_alternate()
+        path = out / spec["key"]
+        records = corpus_for(spec)
+        materialize_cell(path, spec, records, serving)
+        score = score_cell(path, records, labels_for(spec))
+        trace = read(path / "trace.json")
+        summaries.append(dict(key=spec["key"], arm=spec["arm_name"], block=spec["block"], seed=spec["seed"],
+                              offered=score["offered"], successes=score["successes"], rows=score["rows"],
+                              load=load_metrics({"settings": {}} | spec, score, trace)))
+    return summaries
+
+
+def run_matched(args, design, serving):
+    root = verify_partition(args.development, "comparison")
+    records = read(root / "corpus.public.json")
+    public = read(root / "development.public.json")
+    units = select_units(public, len(public["units"]), seed=SEED)
+    labels = wiki_labels(root / "development.truth.json")
+    specs = matched_specs(args.card, units, design, args.index, args.count)
+    alternate = None
+    if args.card == "B11" and args.alternate_models:
+        alternate = alternate_factor(read(args.models), read(args.alternate_models))
+    specs = [spec for spec in specs if spec["worker"] == "registered" or alternate]
+    specs.sort(key=lambda spec: spec["worker"] == "alternate")
+    for spec in specs:
+        spec["corpus_sha256"] = digest(encode(cell_corpus(spec, records)))
+        spec["development"] = design.settings()
+
+    alternate_serving = None
+
+    def start_alternate():
+        nonlocal alternate_serving
+        if alternate_serving is None:
+            args.workers.pop_all().close()
+            worker = args.workers.enter_context(serving_worker(args, args.alternate_models))
+            alternate_serving = Serving(worker, serving.native)
+        return alternate_serving
+
+    args.out.mkdir()
+    summaries = execute_grid(args.out, specs, lambda spec: cell_corpus(spec, records),
+                             lambda spec: cell_labels(spec, labels), serving, start_alternate=start_alternate)
+    result = dict(purpose=PURPOSE, cells=summaries, alternate=alternate)
+    if alternate_serving:
+        result["alternate_model"] = alternate_serving.worker.provenance
+    if args.card == "B10":
+        result["toggle_effects"], result["retrieval_retry_interaction"] = factorial_contrasts(summaries, draws=500)
+    if args.card == "B11":
+        result["loss_witnesses"] = [
+            dict(cell=cell["key"], demand=row["id"], failures=row["failures"]) for cell in summaries
+            if cell["arm"] != "reference" for row in cell["rows"] if not row["success"] and
+            any(reference["success"] and reference["id"] == row["id"] for reference in
+                next(item["rows"] for item in summaries if item["arm"] == "reference"))
+        ]
+    return result
+
+
+def run_calibration(args, worker):
+    root = verify_partition(args.development, "diagnostic")
+    public = read(root / "development.public.json")
+    units = select_units(public, args.count, seed=SEED)
+    require(len(units) == args.count, "development diagnostic cohort smaller than planned")
+    records = read(root / "corpus.public.json")
+    worker.prepare(records)
+    observations = []
+    for unit in units:
+        question = unit["question"]
+        dense = worker.rank(question, records, 100)
+        pool = calibration_pool(records, dense)
+        logits = worker.rerank(question, [record["text"] for record in pool])
+        observations.append(calibration_observation(unit, pool, dense, logits))
+    return dict(purpose=PURPOSE, groups=len(observations), harms=sum(row["harmed"] for row in observations),
+                observations=observations, eligibility="development diagnostic only")
+
+
+def main():
+    from contextlib import ExitStack
+    from .quick_panels import run_panel
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("card")
+    for name in ("out", "development", "library", "alternate-models", "model-check", "pilot", "preflight"):
+        parser.add_argument("--" + name, type=Path, required=name == "out")
+    parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--index", type=int, default=0)
+    parser.add_argument("--stage-seconds", type=float, default=0)
+    parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
+    parser.add_argument("--source-block")
+    parser.add_argument("--full", action="store_true")
+    add_worker_arguments(parser)
+    args = parser.parse_args()
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    started = perf_counter()
+    with ExitStack() as args.workers:
+        print(f"{args.card}: verify the pinned worker and model files", flush=True)
+        worker = args.workers.enter_context(serving_worker(args))
+        print(f"{args.card}: worker profile ready on {worker.provenance['device']}", flush=True)
+        if args.card != "Model":
+            check = read(args.model_check)
+            require(check["status"] == "model_callbacks_verified" and check["model"] == worker.provenance,
+                    "paid runtime or model changed after callback verification")
+        if args.card.startswith("B04-") or args.card == "Calibration":
+            result = run_calibration(args, worker) if args.card == "Calibration" else run_panel(args, worker, None, None)
+        else:
+            serving = Serving(worker, Native(args.library))
+            if args.card == "Model":
+                result = model_check(args.development / "baseline", args.out, serving)
+            elif args.card == "B02":
+                base = verify_partition(args.development, "baseline")
+                archive_pilot_inputs(base, args.out)
+                archive_pilot_library(serving.native.lib._name, args.out)
+                result = pilot(base, args.out, serving, count=args.count)
+                write_json(args.out / "quick-audit.json", audit_pilot(base, args.out))
+            elif args.card == "B06":
+                plan = read(args.preflight)
+                natural = plan.get("natural_correction")
+                if natural:
+                    require(file_hash(natural) == plan["fingerprint"]["caches"]["development_correction"],
+                            "development correction labels changed after preflight")
+                receipt = correction_panel(verify_partition(args.development, "diagnostic"), args.out, serving,
+                                           count=args.count, natural_path=natural)
+                result = dict(cases=receipt["cases"], natural_cases=receipt["natural_cases"],
+                              blinded_reference="supplied" if plan.get("natural_correction") else "unavailable")
+            else:
+                seconds = sum(check["attempts"][0]["stages_ns"].values()) / NS
+                draft = read(args.pilot) if args.pilot and args.pilot.is_file() else {}
+                require(not draft or draft["status"] == "development_draft" and draft["model"] == worker.provenance,
+                        "pilot draft has a different development model")
+                manifest = args.development / "manifest.json"
+                design = DevelopmentDesign(draft.get("selected_fixed", "full100"),
+                                           max(2 * NS, draft.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
+                                           draft.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
+                                           file_hash(manifest) if manifest.is_file() else None)
+                if args.card in {"B07", "B09", "B10", "B11"}:
+                    result = run_matched(args, design, serving)
+                else:
+                    result = run_panel(args, worker, serving, design)
+    args.out.mkdir(exist_ok=True)
+    write_json(args.out / "quick-receipt.json", dict(result, purpose=PURPOSE, model=worker.provenance,
+                                                    elapsed_seconds=perf_counter() - started))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        record_stage_resources(controller_cpu_ns=process_time_ns())

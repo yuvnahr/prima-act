@@ -64,7 +64,7 @@ def musique_counts(gold, predictions):
     return dict(totals)
 
 
-def musique_panel(root, out, serving, *, count=100):
+def musique_panel(root, out, serving, *, count=100, development_rows=None):
     root, out = Path(root), Path(out)
     archive_path = root / "musique/release.zip"
     archive_pin = sources()["musique/release.zip"][2]
@@ -72,8 +72,11 @@ def musique_panel(root, out, serving, *, count=100):
     scorer = root / "musique/scorer"
     require(all(checksum(scorer / name, "git_blob") == sha for name, sha in MUSIQUE_SCORER.items()),
             "MuSiQue evaluator differs from the pinned upstream code")
-    with ZipFile(archive_path) as archive, archive.open("data/musique_full_v1.0_dev.jsonl") as stream:
-        gold = paired_musique((read_json(line) for line in stream if line.strip()), count)
+    if development_rows is None:
+        with ZipFile(archive_path) as archive, archive.open("data/musique_full_v1.0_dev.jsonl") as stream:
+            gold = paired_musique((read_json(line) for line in stream if line.strip()), count)
+    else:
+        gold = paired_musique(development_rows, count)
     trace_root = out / "traces"
     trace_root.mkdir(parents=True)
     gold_path, prediction_path = out / "gold-subset.jsonl", out / "predictions.jsonl"

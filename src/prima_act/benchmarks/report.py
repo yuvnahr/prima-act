@@ -141,6 +141,10 @@ def verify_primary_grid(grid, design):
 
 def campaign_report(run, out, registration=None):
     run, out = Path(run), Path(out)
+    quick_plan = run / "plan.json"
+    if quick_plan.is_file():
+        require(read(quick_plan).get("purpose") != "development_only",
+                "quick development evidence must use the quick report")
     matrix = read(run / "matrix.json")
     require(len({row["id"].casefold() for row in matrix}) == len(matrix), "duplicate campaign benchmark receipt")
     artifacts = audit_stage_artifacts(run, matrix)

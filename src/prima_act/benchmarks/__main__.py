@@ -94,6 +94,7 @@ def main():
     prepare.add_argument("--cache", action="store_true", help="reuse the verified split keyed by its inputs under --out")
     race = commands.add_parser("race", help="run and independently audit B03")
     race.add_argument("--out", type=Path, required=True)
+    race.add_argument("--stress-offers", type=int, default=2048)
     experiment = with_model(commands, "pilot", "measure B02 on development lineages")
     experiment.add_argument("--cold-only", action="store_true", help="stop after the audited cold memory block")
     experiment.add_argument("--prepared", type=Path, required=True)
@@ -202,7 +203,7 @@ def main():
             prepared = prepare_wiki(args.raw, args.out, args.release, read_json(args.exposure.read_bytes()), cache=args.cache)
             result = prepared if args.cache else prepared["counts"]
         elif args.command == "race":
-            result = run_races(args.out)
+            result = run_races(args.out, stress_offers=args.stress_offers)
         elif args.command == "natural-collect":
             result = collect(args.frame, args.out, args.user_agent)
         elif args.command in ("audit-cell", "score-cell"):

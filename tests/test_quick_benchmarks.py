@@ -1,0 +1,247 @@
+import ctypes as c
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from time import perf_counter
+from types import SimpleNamespace
+from zipfile import ZipFile
+
+import pytest
+
+from prima_act.benchmarks.data import citation, file_hash, source, write_json
+from prima_act.benchmarks.quick import Scheduler
+from prima_act.benchmarks import quick_panels
+from prima_act.benchmarks.quick_plan import SEED, STAGES, choose, compatible_timings, forecast
+from prima_act.benchmarks.quick_process import NS
+from prima_act.benchmarks.quick_report import outcomes, retained_jsonl
+from prima_act.benchmarks.quick_work import DevelopmentDesign, matched_specs, prepare_development
+from prima_act.benchmarks.report import campaign_report
+
+
+def test_short_boundary_and_timing_reuse_still_reruns_short_work():
+    first, _, race = STAGES[:3]
+    previous = {"B00": 899, "B03": 900}
+    rows = [forecast(stage, previous) for stage in (first, race)]
+    assert rows[0]["coverage"] == "full"
+    assert rows[1]["coverage"] == "sampled"
+    assert forecast(race, {"B03": None})["timing_source"].startswith("provisional")
+    assert forecast(race, {})["timing_source"].startswith("provisional")
+    for _ in range(2):
+        assert choose(rows, 1100)["admitted"] == ["B00"]
+    assert choose(rows, 1000)["short_conflict"]
+    assert choose(rows, 1100, blocked=["B00"])["admitted"] == ["B03"]
+
+    evidence = [dict(fingerprint="match", timings=[
+        dict(id="B00", status="complete/audited", coverage="full", elapsed_seconds=899),
+        dict(id="B03", status="partial", coverage="full", elapsed_seconds=1),
+        dict(id="B07", status="complete/audited", coverage="sampled", elapsed_seconds=1),
+    ])]
+    assert compatible_timings(evidence, "different") == {}
+    assert compatible_timings(evidence, "match") == {"B00": 899}
+
+
+def test_fake_clock_allocates_one_origin_and_keeps_partial_receipts(tmp_path):
+    now = [0]
+    handles = []
+    run = tmp_path / "run"
+    run.mkdir()
+
+    def invoke(argv, stop, log, **kwargs):
+        handles.append((argv, stop))
+        assert now[0] < stop
+        now[0] += min(3 * NS, stop - now[0])
+        if argv == ["missing"]:
+            raise FileNotFoundError("fixture")
+        return None if argv == ["stalled"] else 0
+
+    args = SimpleNamespace(run=run, entered=0, frequency=NS, budget=10)
+    scheduler = Scheduler(args, [], clock=lambda: now[0], invoke=invoke)
+    assert scheduler.run_stage("first", ["fast"], 5)
+    assert not scheduler.run_stage("second", ["stalled"], 2, coverage="full")
+    assert not scheduler.run_stage("third", ["missing"], 20)
+    assert handles == [(["fast"], 5 * NS), (["stalled"], 5 * NS), (["missing"], 8 * NS)]
+    assert scheduler.rows["second"]["coverage"] == "none"
+    assert scheduler.rows["third"]["reason"].startswith("launch failure")
+    assert not scheduler.run_stage("late", ["fast"], 10)
+    assert scheduler.rows["late"]["status"] == "omitted"
+
+
+def test_development_prepare_and_grid_never_read_reserved_truth(tmp_path, monkeypatch):
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    units, truth = [], []
+    for i in range(128):
+        identity = f"q{i}"
+        records = [source(identity, str(j), f"record {i} version {j}", f"202{j}-01-01") for j in (1, 2)]
+        initial, edit = records
+        units.append(dict(id=identity, group=f"g{i}", initial=initial, edit=edit, question=f"Question {i}?"))
+        truth.append(dict(id=identity, provenance="fixture", labels=[
+            dict(aliases=[row["text"]], support_sets=[[citation(row)]]) for row in records]))
+    names = ("development.public.json", "development.truth.json")
+    for name, rows in zip(names, (units, truth), strict=True):
+        write_json(prepared / name, {"units": rows})
+    write_json(prepared / "census.json", dict(hashes={name: file_hash(prepared / name) for name in names}))
+    original = Path.open
+
+    def audited(path, *args, **kwargs):
+        if path.parent == prepared:
+            assert path.name in {*names, "census.json"}
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", audited)
+    a = prepare_development(prepared, tmp_path / "a")
+    b = prepare_development(prepared, tmp_path / "b")
+    assert a == b and a["visible_records"] == 128 and a["seed"] == SEED
+    assert len(set().union(*map(set, a["groups"].values()))) == 128
+    design = DevelopmentDesign("fixed64", 5 * NS, 1, {"device": "cpu"}, None)
+    specs = matched_specs("B07", units, design, 0, 8)
+    assert [spec["arm_name"] for spec in specs] == ["B", "C"]
+    assert specs[0]["demands"] == specs[1]["demands"]
+    assert {demand["stratum"] for demand in specs[0]["demands"]} == {
+        "stable", "irrelevant", "prearrival", "in_flight"}
+    next_specs = matched_specs("B07", units, design, 1, 8)
+    assert [spec["arm_name"] for spec in next_specs] == ["C", "B"]
+    assert not {row["id"] for row in specs[0]["demands"]} & {row["id"] for row in next_specs[0]["demands"]}
+
+
+def test_interrupted_jsonl_and_partial_pair_bounds(tmp_path):
+    data = tmp_path / "events.jsonl"
+    data.write_bytes(b'{"id":"complete"}\n{"id":"interrupted')
+    assert retained_jsonl(data) == [{"id": "complete"}]
+    events = [dict(stratum="stable", B=None, C=None)]
+    result = outcomes(events)
+    assert result["counts"] == {"incomplete": 1}
+    assert result["strict_gain"] is None
+    assert result["strict_gain_bounds"] == [-1, 1]
+
+
+def test_development_beir_keeps_groups_and_never_uses_test_grades(tmp_path, monkeypatch):
+    archive = tmp_path / "source.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("scifact/corpus.jsonl", '{"_id":"doc","title":"Title","text":"Text"}\n')
+        bundle.writestr("scifact/queries.jsonl", "\n".join(json.dumps({"_id": key, "text": question}) for key, question in (
+            ("duplicate", "Repeated"), ("test", " repeated "), ("a", "New group"), ("b", "new group"),
+        )))
+        header = "query-id\tcorpus-id\tscore\n"
+        bundle.writestr("scifact/qrels/train.tsv", header + "duplicate\tdoc\t5\na\tdoc\t2\nb\tdoc\t1\n")
+        bundle.writestr("scifact/qrels/test.tsv", header + "test\tdoc\tignored-grade\n")
+    monkeypatch.setattr(quick_panels, "pinned", lambda *_: archive)
+    _, split, corpus, queries, qrels = quick_panels.beir_development(tmp_path, "scifact", {}, 1)
+    assert split == "train"
+    assert list(queries) == ["a", "b"]
+    assert qrels == {"a": {"doc": 2}, "b": {"doc": 1}}
+    assert corpus == [source("doc", "1", "Title Text", "2000-01-01")]
+
+
+def test_missing_optional_probe_keeps_short_cpu_and_rejects_campaign_report(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    args = SimpleNamespace(run=run, budget=90, entered=0, frequency=NS, root=tmp_path,
+                           wheelhouse=None, controller="python")
+
+    def invoke(argv, *_args, **_kwargs):
+        folder = argv[argv.index("--out") + 1]
+        folder.mkdir()
+        write_json(folder / "receipt.json", {"offered": 2048})
+        return 0
+
+    runner = Scheduler(args, [], clock=lambda: 0, invoke=invoke)
+    rows = runner.forecast({})
+    runner.short_cpu(rows, dict(git=False, compiler=False), True)
+    runner.compare(None, rows, {})
+    assert runner.rows["B00"]["status"] == "blocked"
+    assert runner.rows["B03"]["coverage"] == "full"
+    assert runner.rows["B07"]["status"] == "blocked"
+    assert runner.rows["B04-scifact"]["status"] == "blocked"
+    with pytest.raises(ValueError, match="must use the quick report"):
+        campaign_report(run, tmp_path / "release")
+    assert not (tmp_path / "release").exists()
+
+
+def test_natural_mode_budget_keeps_whole_pairs_and_lists_expensive_windows(tmp_path, monkeypatch):
+    natural = tmp_path / "natural"
+    natural.mkdir()
+    write_json(natural / "development-public.json", {"provenance": "test"})
+    write_json(natural / "development-truth.json", {})
+    specs = [dict(key=f"{mode}-first-17-{arm}", block="first", mode=mode, seed=SEED,
+                  source_window_ns=seconds * NS, demands=[{"deadline": seconds * NS}])
+             for mode, seconds in (("accelerated", 2), ("natural", 300)) for arm in ("B", "C")]
+    monkeypatch.setattr(quick_panels, "natural_grid", lambda *_: (specs, {"first": []}))
+    monkeypatch.setattr(quick_panels, "execute_grid", lambda out, grid, *_: grid)
+    args = SimpleNamespace(out=tmp_path / "replay", count=1, source_block="first", stage_seconds=25,
+                           natural_mode="accelerated")
+    design = DevelopmentDesign("fixed64", NS, 10, {"device": "cpu"}, None)
+    result = quick_panels.run_natural(args, {"data": str(tmp_path)}, None, design)
+    assert len(result["cells"]) == 2 and result["natural_cells"] == 0
+    args.out, args.natural_mode = tmp_path / "natural-replay", "natural"
+    with pytest.raises(ValueError, match="fits"):
+        quick_panels.run_natural(args, {"data": str(tmp_path)}, None, design)
+    coverage = json.loads((args.out / "coverage.json").read_bytes())
+    assert {row["mode"] for row in coverage["omitted"]} == {"natural"}
+    assert len(coverage["omitted"]) == 2
+
+
+@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell integration")
+@pytest.mark.parametrize("whole_run", [False, True], ids=["stage deadline", "independent deadline"])
+def test_windows_launcher_terminates_stalled_child_and_grandchild(tmp_path, whole_run):
+    from ctypes import wintypes
+
+    root = Path(__file__).resolve().parents[1]
+    shutil.copyfile(root / "Run-QuickBenchmarks.ps1", tmp_path / "Run-QuickBenchmarks.ps1")
+    package = tmp_path / "src/prima_act/benchmarks"
+    package.mkdir(parents=True)
+    shutil.copyfile(root / "src/prima_act/benchmarks/quick_process.py", package / "quick_process.py")
+    venv = tmp_path / ".venv"
+    (venv / "Scripts").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text(f"home = {Path(sys._base_executable).parent}\n", encoding="utf-8")
+    shutil.copyfile(sys.executable, venv / "Scripts/python.exe")
+    (package / "quick.py").write_text(
+        'from .quick_process import NS, arguments, atomic_json, run_owned\n'
+        'from pathlib import Path\n'
+        'from time import perf_counter_ns\n'
+        'import sys\n'
+        'args = arguments().parse_args()\n'
+        'atomic_json(args.run / "matrix.json", [{"id":"stalled","status":"running","terminal_rows":1}])\n'
+        'case = args.run / "pids.json"\n'
+        'code = "import json,os,subprocess,sys,time; from pathlib import Path; " \\\n'
+        '  "p=subprocess.Popen([sys._base_executable,\'-c\',\'import time;time.sleep(60)\']); " \\\n'
+        '  "Path(sys.argv[1]).write_text(json.dumps([os.getpid(),p.pid])); time.sleep(60)"\n'
+        f'assert run_owned([sys._base_executable, "-c", code, case], perf_counter_ns() + {60 if whole_run else 2} * NS, '
+        'args.run / "stalled.log") is None\n'
+        'atomic_json(args.run / "matrix.json", [{"id":"stalled","status":"partial","terminal_rows":1}])\n'
+        'atomic_json(args.run / "summary.json", {"status":"partial","child_timeout":True})\n'
+        '(args.run / "report.md").write_text("timed out with one terminal row")\n',
+        encoding="utf-8",
+    )
+    start = perf_counter()
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                             str(tmp_path / "Run-QuickBenchmarks.ps1"), "-BudgetSeconds", "8"],
+                            capture_output=True, text=True, timeout=12)
+    elapsed = perf_counter() - start
+    run, = (tmp_path / "runs/quick-benchmarks").iterdir()
+    assert result.returncode == (124 if whole_run else 0), (result, (run / "controller.log").read_text())
+    assert 2 < elapsed < 9.5
+    summary = json.loads((run / "summary.json").read_bytes())
+    assert summary["status"] == ("interrupted" if whole_run else "partial")
+    record, = json.loads((run / "matrix.json").read_bytes())
+    assert record["terminal_rows"] == 1 and record["status"] == "partial"
+    if not whole_run:
+        assert (run / "report.md").read_text() == "timed out with one terminal row"
+    import _winapi
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    for pid in json.loads((run / "pids.json").read_bytes()):
+        handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE; observation only.
+        if handle:
+            try:
+                assert _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_OBJECT_0
+            finally:
+                _winapi.CloseHandle(handle)
+        else:
+            assert c.get_last_error() == 87  # ERROR_INVALID_PARAMETER: no such process.
+    print(f"Windows Job terminated the stalled tree in {elapsed:.3f} s, outer watchdog={whole_run}")

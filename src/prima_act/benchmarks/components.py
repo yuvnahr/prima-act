@@ -369,7 +369,8 @@ def evidence_outcome(terminal, item, sentences, support, diagnostic, *, packing)
                 greedy_utility=greedy_utility, optimal_utility=optimum[0] if optimum and diagnostic["exhaustive"] else None)
 
 
-def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
+def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10,
+                 panel_ids=None, exact_panel_ns=None):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
     out.mkdir(parents=True)
     trace_root = out / "traces"
@@ -403,6 +404,9 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
                               *("t:" + record["source_id"] for record in records)])
                              for key, (item, records, _, _) in by_id.items()))
     ordered = sorted(by_id, key=lambda key: (digest(encode([17, groups[key], key])), key))
+    if panel_ids is not None:
+        require(set(panel_ids) <= by_id.keys(), "development Hotpot panel contains an ineligible question")
+        ordered = [key for key in ordered if key in panel_ids]
     selected = ordered[:count]
     require(len(selected) == count, "Hotpot eligible cohort smaller than registered count")
     census["eligible"] = len(ordered)
@@ -414,6 +418,7 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
                    for track in ("native", "expanded") for packing in methods}
     results = []
     for ordinal, key in enumerate(selected, 1):
+        exact_spent = 0
         print(f"Progress {ordinal}/{count} {key}", flush=True)
         item, records, sentences, support = by_id[key]
         contextual = {(r["source_id"], r["revision"]): r for r in records}
@@ -440,18 +445,26 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10):
                 attempt, = terminal["attempts"]
                 ranking = tuple(tuple(ref) for ref in attempt.get("ranking", ()))
                 if ranking and ranking not in diagnostics:
+                    exact_started = perf_counter_ns()
                     sources = [Source(f"S{i}", ref[0], ref[1], corpus[ref]["text"]) for i, ref in enumerate(ranking)]
                     atoms = atomize(sources)[:exact_limit]
                     graph, utilities = graph_for(sources, atoms), utility_scores(question, sources, atoms)
                     diagnostics[ranking] = {layout: exact_packing(question, sources, atoms, graph, utilities, serving.count,
-                         LIMITS["prompt_tokens"], required, packing=layout) for layout in ("per_atom", "coalesced", "shared_metadata")}
+                         LIMITS["prompt_tokens"], required, packing=layout,
+                         timeout_ns=max(0, exact_panel_ns - exact_spent - (perf_counter_ns() - exact_started))
+                         if exact_panel_ns is not None else 15 * NS)
+                         for layout in ("per_atom", "coalesced", "shared_metadata")}
+                    exact_spent += perf_counter_ns() - exact_started
                 layouts = diagnostics.get(ranking, {})
                 result = evidence_outcome(terminal, item, sentences, support,
                                           layouts.get("coalesced" if packing == "coalesced" else "per_atom"), packing=packing)
                 observed[packing] = dict(result, trace=filename, trace_sha256=file_hash(trace_root / filename), diagnostics=layouts)
                 predictions[track, packing]["answer"][key] = result["answer"]
                 predictions[track, packing]["sp"][key] = result["supports"]
-            results.append(dict(id=key, group=groups[key], track=track, arms=observed))
+            result = dict(id=key, group=groups[key], track=track, arms=observed)
+            if exact_panel_ns is not None:
+                result["cumulative_diagnostic_ns"] = exact_spent
+            results.append(result)
     prediction_hashes = {}
     for (track, packing), value in predictions.items():
         name = track if packing == "closure" else f"{track}.{packing}"

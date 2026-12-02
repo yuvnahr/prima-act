@@ -1,5 +1,8 @@
 # PRIMA-ACT benchmark campaign
 
+For the separate five-hour Windows development run, see the
+[quick benchmark guide](quick-benchmarks.md).
+
 `python -m prima_act.benchmarks --help` lists the research commands. Run
 from an editable repository installation. The fixture command remains
 `python -m prima_act` and uses its own pinned tokenizer and simulated clock.
