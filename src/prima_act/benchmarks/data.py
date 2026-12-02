@@ -38,7 +38,8 @@ def source(source_id, revision, text, effective_at):
 
 def validate_source(record):
     require(isinstance(record, dict) and set(record) == {"source_id", "revision", "effective_at", "text", "sha256"}
-            and all(isinstance(value, str) and value for value in record.values()), "invalid public source record")
+            and all(isinstance(value, str) and (value or key == "text") for key, value in record.items()),
+            "invalid public source record")
     require(date.fromisoformat(record["effective_at"]).isoformat() == record["effective_at"], "invalid effective date")
     require(digest(record["text"].encode("utf-8")) == record["sha256"], "source bytes differ from recorded SHA-256")
 
@@ -139,6 +140,19 @@ def stratified_groups(group_strata, counts=COUNTS, salt=SALT):
     return assigned
 
 
+def wiki_rows(raw):
+    if Path(raw).suffix == ".parquet":
+        from .datasets import parquet_records
+        columns = ["subject", "relation", "update_prompt", "generalization_prompts",
+                   "relation_is_temp_func", "is_replace", "objects"]
+        for row in parquet_records(raw, columns=columns):
+            yield encode(row)
+    else:
+        with Path(raw).open("rb") as stream:
+            for line in stream:
+                yield line.rstrip(b"\r\n")
+
+
 def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
     require(re.fullmatch(r"[a-f0-9]{40}", release) is not None, "WikiFactDiff release must be a pinned revision")
     require(cohorts.keys() == COHORTS and all(values is None or isinstance(values, list)
@@ -147,23 +161,22 @@ def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
     cohorts = {name: ({*values, *(normalize(value) for value in values)} if values is not None else None)
                for name, values in cohorts.items()}
     entries, rows, duplicates = {}, [], set()
-    with Path(raw).open("rb") as stream:
-        for number, line in enumerate(stream, 1):
-            raw_hash = digest(line.rstrip(b"\r\n"))
-            try:
-                reason, entry = wiki_record(read_json(line))
-            except (ValueError, UnicodeError):
-                reason, entry = "malformed_json", None
-            row = dict(line=number, raw_sha256=raw_hash, status=reason)
-            if entry:
-                key = entry["id"]
-                entry["raw_sha256"] = raw_hash
-                row.update(id=key, converted_sha256=digest(encode(entry)))
-                if key in entries:
-                    duplicates.add(key)
-                else:
-                    entries[key] = entry
-            rows.append(row)
+    for number, line in enumerate(wiki_rows(raw), 1):
+        raw_hash = digest(line)
+        try:
+            reason, entry = wiki_record(read_json(line))
+        except (ValueError, UnicodeError):
+            reason, entry = "malformed_json", None
+        row = dict(line=number, raw_sha256=raw_hash, status=reason)
+        if entry:
+            key = entry["id"]
+            entry["raw_sha256"] = raw_hash
+            row.update(id=key, converted_sha256=digest(encode(entry)))
+            if key in entries:
+                duplicates.add(key)
+            else:
+                entries[key] = entry
+        rows.append(row)
     for row in rows:
         if row.get("id") in duplicates:
             row["status"] = "duplicate_lineage"
@@ -208,6 +221,7 @@ def prepare_wiki(raw, out, release, cohorts, *, counts=COUNTS, salt=SALT):
     write_json(out / "exposure.json", exposure)
     write_json(out / "census.json", dict(dataset="Orange/WikiFactDiff", configuration=WIKI_CONFIG, release=release,
                raw_sha256=file_hash(raw), records=rows, attrition=dict(Counter(row["status"] for row in rows)),
+               raw_record_hashes="canonical projected Parquet fields" if Path(raw).suffix == ".parquet" else "JSONL line bytes",
                salt=salt, group_sizes=dict(Counter(len(keys) for keys in members.values())),
                counts=dict(Counter(assigned.values())), target=counts,
                hashes={path.name: file_hash(path) for path in sorted(out.iterdir())}))

@@ -9,6 +9,8 @@ from prima_act.benchmarks.components import hotpot_inputs, hotpot_metrics, judge
 from prima_act.benchmarks.races import ARMS as RACE_ARMS, race
 from prima_act.benchmarks.retrieval import rerank
 from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
+from prima_act.benchmarks.statistics import binomial_upper, bootstrap_cluster, power
+from prima_act.benchmarks.transfer import history_inputs, software_order
 from prima_act.native import Native
 from prima_act.wire import digest, encode
 
@@ -117,3 +119,26 @@ def test_beir_ranking_and_hotpot_unicode_offset_oracles():
     assert support[0]["start"] == 7 and support[0]["text"] == " Café."
     matches = hotpot_metrics("café", {("Title", 1)}, item)
     assert matches["joint_em"] == matches["joint_f1"] == 1
+
+
+def test_transfer_source_dates_and_model_visible_fields():
+    history = dict(question_id="abc", question="What did I say?", question_type="knowledge-update",
+                   question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["gold-visible-id"],
+                   haystack_dates=["2023/05/20 (Sat) 02:21"], answer="offline",
+                   haystack_sessions=[[dict(role="user", content="Café", has_answer=True)]],
+                   answer_session_ids=["gold-visible-id"])
+    records, question, gold, membership = history_inputs(history)
+    assert "answer" not in question and records[0]["text"] == "user: Café"
+    assert gold["turns"] == ["gold-visible-id:0"] and membership[records[0]["source_id"]]["timestamp"] == "2023-05-20T02:21:00"
+    assert software_order("golang", "go118") < software_order("golang", "go1210")
+    assert software_order("nodejs", "012x") < software_order("nodejs", "4x")
+    assert software_order("ros2", "iron") < software_order("ros2", "jazzy")
+
+
+def test_paired_bootstrap_and_power_keep_cluster_denominators():
+    rows = [dict(block=block, delta=1, weight=1) for block in ("a", "a", "b")]
+    ci = bootstrap_cluster(rows, draws=20)
+    assert ci["ci95"] == [1, 1] and ci["clusters"] == 2
+    assert binomial_upper(0, 512) == pytest.approx(0.005834, abs=0.00001)
+    assert binomial_upper(1, 512) > binomial_upper(0, 512)
+    assert power(0.20, 1024)["approximate_required"] == 1737

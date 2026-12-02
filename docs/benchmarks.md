@@ -60,3 +60,40 @@ Release Fresh scheduler.
   reuses cells with verified seals and preserves an interrupted cell's
   partial output before replaying it. `audit-cell` can replay the archive
   without the inference environment.
+
+## Transfer, load and freeze
+
+`datasets --root datasets` downloads the pinned releases into one
+shared directory. It verifies BEIR's published archive checksums and
+records SHA-256 for the archive, corpus, questions and gold as defined
+by each upstream release. HotpotQA uses a [pinned mirror](https://huggingface.co/datasets/namlh2004/hotpotqa/tree/7e54db4656209750ff487f6fdf8e39a66dba136b)
+because the original CMU host is no longer reachable from this device.
+`--verify-only` checks the cache offline. Install `.[data]` for Parquet
+conversion.
+
+`calibrate` checks the historical PrefixRisk harm event on 512 held-out
+calibration groups. `freeze` checks measured development results, disjoint
+calibration, B03, dataset hashes, sample feasibility and operator signoff,
+then writes a read-only registration. An explicit estimation-only study
+permits incomplete exposure evidence or insufficient projected power.
+The historical threshold and the deployment fallback are recorded
+separately from the primary research arm.
+
+`versionqa` reads the released evaluation CSV and versioned chunks.
+The hashed row identity includes the released row position, so repeated
+wording with different version contexts remains in the evaluation.
+Source offsets refer to the released chunk. Strict citation scoring
+requires a separate reference file keyed by these IDs, with aliases,
+exact versioned support sets, provenance, project or Act and time
+semantics. Normalized reference equality is the local native answer
+measure. `history` preserves original conversation turn order and source
+session IDs. It scores native session recall independently of strict
+turn-level scoring and reports excluded or unannotated cases. Native
+reference fields such as `has_answer` remain offline.
+
+`secondary` runs B09's predeclared load–deadline grid, B10's strict
+factorial and graph ablation, and B11's context and second-model controls.
+Provide a frozen alternate model manifest for B11 model portability.
+Each cell retains the same audit and score files as B07. The paired
+bootstrap resamples independent trace blocks and preserves their arms
+and repeats.

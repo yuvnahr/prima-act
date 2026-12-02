@@ -22,6 +22,7 @@ class Stream:
             self.latest[record["source_id"]] = record
         self.current = {(record["source_id"], record["revision"]): record for record in self.latest.values()}
         self.known = self.latest.copy()
+        self.revision_keys = set(self.archive)
         self.events, self.history, self.queue = [], [], deque()
         self.applied = 0
         self.demand_ids = set()
@@ -55,9 +56,9 @@ class Stream:
             require(event["id"] not in self.event_ids, "duplicate offered edit")
             require(previous is None or previous["effective_at"] < record["effective_at"], "edit did not advance effective time")
             require(previous is None or previous["revision"] != record["revision"], "edit reused immutable revision")
-            require(all(old["record"]["source_id"] != identity or old["record"]["revision"] != record["revision"]
-                        for old in self.events) and (identity, record["revision"]) not in self.archive,
-                    "edit reused archived revision")
+            key = identity, record["revision"]
+            require(key not in self.revision_keys, "edit reused archived revision")
+            self.revision_keys.add(key)
             self.event_ids.add(event["id"])
             self.log("edit_offered", event=event["id"], scheduled=event["arrival"])
             self.events.append(event)

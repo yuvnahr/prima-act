@@ -10,9 +10,13 @@ dependencies = ["tokenizers==0.22.2"]
 
 [project.optional-dependencies]
 test = ["pytest>=9,<10"]
+data = ["pyarrow==23.0.1", "packaging==26.4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 prima_act = ["assets/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -6,6 +6,7 @@ __pycache__/
 *.egg-info/
 /build/
 /runs/
+/datasets/
 *.dll
 *.so
 *.dylib
