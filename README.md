@@ -1,5 +1,8 @@
 # PRIMA-ACT
 
+For a fresh Windows development setup or a collaborator's overnight run,
+use the [Windows collaborator guide](docs/windows-collaborator.md).
+
 From PowerShell at the repository root, start the sequential benchmark runner.
 
 ```powershell

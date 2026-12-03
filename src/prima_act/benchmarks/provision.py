@@ -1,8 +1,10 @@
 """Download only files from the pinned real-inference model releases."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import re
 from urllib.request import urlopen
+from uuid import uuid4
 
 from ..wire import read_json, require
 from .data import file_hash, write_json
@@ -40,6 +42,19 @@ def model_files(root, directory, repo, revision):
         return dict(workers.map(fetch_file, files.items()))
 
 
+def model_settings(role, repo, revision, device):
+    spec = dict(repository=repo, revision=revision, directory=role, dtype="float32", device="cpu",
+                truncation_side="right", max_length=512)
+    if role == "encoder":
+        spec.update(batch_size=32, query_prefix="Represent this sentence for searching relevant passages: ")
+    if role == "verifier":
+        spec["entailment_index"] = 1
+    if role == "reader":
+        spec.update(dtype="float16" if device == "cuda" else "float32", device=device,
+                    quantization="bnb-nf4", max_length=4096, decoding="greedy")
+    return spec
+
+
 def acquire_models(root, device):
     root = Path(root)
     require(device in {"cpu", "cuda"}, "unknown model profile")
@@ -50,13 +65,13 @@ def acquire_models(root, device):
     roles = {}
     for role, (repo, revision) in MODELS.items():
         pins = model_files(root, role, repo, revision)
-        roles[role] = dict(repository=repo, revision=revision, directory=role, files=pins, dtype="float32",
-                           device="cpu", truncation_side="right", max_length=512)
-    roles["encoder"].update(batch_size=32, query_prefix="Represent this sentence for searching relevant passages: ")
-    roles["verifier"]["entailment_index"] = 1
-    roles["reader"].update(dtype="float16" if device == "cuda" else "float32", device=device,
-                           quantization="bnb-nf4", max_length=4096, decoding="greedy")
-    write_json(path, dict(schema=1, placement="split", models=roles, cpu_threads=4))
+        roles[role] = model_settings(role, repo, revision, device) | {"files": pins}
+    partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        write_json(partial, dict(schema=1, placement="split", models=roles, cpu_threads=4))
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
     return path
 
 
