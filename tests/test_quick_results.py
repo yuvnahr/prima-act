@@ -59,6 +59,9 @@ def test_repeat_export_and_portable_import_are_allowlisted(tmp_path):
     assert strict["complete"] == 0 and strict["bounds"] == [-1, 0]
     archive = run / "portable-results.zip"
     result.archive(bundle, archive)
+    initial_archive = result.hashed(archive)
+    result.archive(bundle, archive)
+    assert result.hashed(archive) == initial_archive
     imported = result.import_archive(archive, tmp_path / "import")
     assert result.verify(imported) == result.verify(bundle)
     with pytest.raises(ValueError, match="different evidence"):

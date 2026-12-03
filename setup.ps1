@@ -241,14 +241,14 @@ try {
         $paths = @{ RunId = $stamp; DatasetRoot = $data; OutputRoot = $output; Device = $effective; Prepared = $inputs.prepared
                     ControllerPython = $controller; WorkerPython = $worker; Wheelhouse = $Wheelhouse; Library = $Library }
         if ($inputs.panels) { $paths.DevelopmentPanels = $inputs.panels }
-        $launcher = Join-Path $root 'Run-QuickBenchmarks.ps1'
+        $quickLauncherPath = Join-Path $root 'Run-QuickBenchmarks.ps1'
         $exporter = Join-Path $root 'Publish-QuickResults.ps1'
         Write-Host "Resolved development-v2 with certificates, device $effective, budget $BudgetSeconds seconds."
         $exitCode = 1
         try {
             $exitCode = Invoke-PrimaQuickDispatch -Paths $paths -BudgetSeconds $BudgetSeconds -PlanOnly:$PlanOnly -Launcher {
                 param($forward)
-                & $launcher @forward | Out-Host
+                & $quickLauncherPath @forward | Out-Host
                 $LASTEXITCODE
             }
         } finally {

@@ -17,6 +17,7 @@ from ..wire import digest, encode, require
 RUN_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{8}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 PIN = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
+VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,99}")
 STAGE_STATES = {"running", "complete/audited", "blocked", "omitted", "failed", "partial", "unverified"}
 FILES = {"run.json", "offers.json", "pairs.json", "tables.json", "report.md", "raw-inventory.json"}
 LIMIT = 24 * 1024**2
@@ -67,7 +68,7 @@ def stages(matrix):
         status = row.get("status")
         require(status in STAGE_STATES, "unknown quick stage status")
         reason = str(row.get("reason", ""))
-        portable = re.fullmatch(r"[a-zA-Z0-9 ().,_-]{1,160}", reason)
+        portable = re.fullmatch(r"[a-zA-Z0-9 ().,/_-]{1,160}", reason) and not re.search(r"(?:^|[\s(])/", reason)
         yield dict(id=name(row["id"]), card=name(row["card"]), status=status, coverage=name(row.get("coverage")),
                    planned=number(row.get("planned")), forecast_seconds=number(row.get("forecast_seconds")),
                    elapsed_seconds=number(row.get("elapsed_seconds")), exit_code=number(row.get("exit_code")),
@@ -238,8 +239,9 @@ def export(run, output, *, setup_seconds=None):
                 logical_processors=number(host.get("logical_processors")), ram_bytes=number(host.get("ram_total_bytes")),
                 gpu_memory_mib=[number(gpu.get("total_mib")) for gpu in host.get("gpu", ())],
                 model_sha256=pin(model.get("manifest_sha256")), worker_sha256=pin(model.get("worker_sha256")),
-                runtime={key: name(str(value).split()[0].replace("+", "-")) for key, value in model.get("runtime", {}).items()
-                         if key in {"python", "torch", "transformers", "cuda"} and value},
+                runtime={key: version for key, value in model.get("runtime", {}).items()
+                         if key in {"python", "torch", "transformers", "cuda"} and value
+                         and (version := str(value).split()[0]) and VERSION.fullmatch(version)},
                 inputs={name(key): pin(value) for key, value in fingerprint.get("caches", {}).items()},
                 development_sha256=hashed(development) if development.is_file() else None,
                 plan_sha256=hashed(run / "plan.json") if plan else None, seed=number(summary.get("seed")),
@@ -277,12 +279,30 @@ def export(run, output, *, setup_seconds=None):
 
 def archive(bundle, destination):
     verify(bundle)
+    require(not destination.is_symlink(), "portable ZIP cannot link outside its destination")
+    if destination.exists():
+        with ZipFile(destination) as zipped:
+            members = load(bundle / "manifest.json")["files"] | {
+                "manifest.json": {"sha256": hashed(bundle / "manifest.json"),
+                                  "bytes": (bundle / "manifest.json").stat().st_size}}
+            names = {f"{bundle.name}/{key}" for key in members}
+            require(set(zipped.namelist()) == names and len(zipped.infolist()) == len(names)
+                    and all(zipped.getinfo(f"{bundle.name}/{key}").file_size == member["bytes"]
+                            and digest(zipped.read(f"{bundle.name}/{key}")) == member["sha256"]
+                            for key, member in members.items()), "portable ZIP already contains different evidence")
+        return
     with TemporaryDirectory(dir=destination.parent) as folder:
         temporary = Path(folder) / "results.zip"
         with ZipFile(temporary, "x", compression=ZIP_DEFLATED, compresslevel=6) as zipped:
             for path in sorted(bundle.iterdir()):
                 zipped.write(path, f"{bundle.name}/{path.name}")
-        os.replace(temporary, destination)
+        try:
+            if os.name == "nt":
+                temporary.rename(destination)
+            else:
+                os.link(temporary, destination)
+        except FileExistsError:
+            archive(bundle, destination)
 
 
 def import_archive(source, output):
