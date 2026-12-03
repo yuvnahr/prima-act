@@ -253,6 +253,7 @@ def main():
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
     parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
     parser.add_argument("--embedding-cache", type=Path)
+    parser.add_argument("--cpu-readiness", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--source-block")
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
@@ -260,6 +261,8 @@ def main():
     args = parser.parse_args()
     if (args.card == PANEL) != bool(args.certificate_unit):
         parser.error(f"--certificate-unit is required for {PANEL} only")
+    if args.cpu_readiness and (args.card != "Model" or args.device != "cpu"):
+        parser.error("--cpu-readiness requires the CPU Model callback")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:
@@ -275,7 +278,7 @@ def main():
         else:
             serving = Serving(worker, Native(args.library), embedding_cache=args.embedding_cache if args.profile == V2 else None)
             if args.card == "Model":
-                result = model_check(args.development / "baseline", args.out, serving)
+                result = model_check(args.development / "baseline", args.out, serving, cpu_readiness=args.cpu_readiness)
             elif args.card == "B02":
                 base = verify_partition(args.development, "baseline")
                 archive_pilot_inputs(base, args.out)

@@ -233,26 +233,32 @@ def main():
                                          gpu=[{k: v for k, v in row.items() if k != "free_mib"} for row in host["gpu"]])))
         cached = False
         cached_from = None
+        cpu = args.device == "cpu"
+        callback_status = "cpu_readiness_callbacks_verified" if cpu else "model_callbacks_verified"
+        callback_budget = 600 if cpu else 300
         if args.readiness_cache and args.readiness_cache.is_file():
             prior = read(args.readiness_cache)
             prior_receipt = Path(prior["receipt"])
             cached = (prior["fingerprint"] == fingerprint and prior_receipt.is_file()
                       and file_hash(prior_receipt) == prior["sha256"]
-                      and read(prior_receipt)["status"] == "model_callbacks_verified")
+                      and read(prior_receipt)["status"] == callback_status)
             if cached:
                 cached_from = str(prior_receipt)
         usage, code = {}, 0
         if not cached:
             prepared = args.out / "development"
             prepare_development(Path(state["prepared"]), prepared, v2=True)
-            code = run_owned([args.controller, "-B", "-m", "prima_act.benchmarks.quick_work", "Model", "--out",
+            command = [args.controller, "-B", "-m", "prima_act.benchmarks.quick_work", "Model", "--out",
                               args.out / "Model", "--models", state["model"], "--development", prepared,
-                              "--worker-python", args.worker, "--device", args.device, "--library", args.library],
-                             perf_counter_ns() + 300 * NS, args.out / "callback.log", usage=usage)
+                              "--worker-python", args.worker, "--device", args.device, "--library", args.library]
+            if cpu:
+                command.append("--cpu-readiness")
+            code = run_owned(command, perf_counter_ns() + callback_budget * NS, args.out / "callback.log", usage=usage)
             if code == 0 and args.readiness_cache:
                 callback = (args.out / "Model/receipt.json").resolve()
                 atomic_json(args.readiness_cache, dict(fingerprint=fingerprint, receipt=str(callback), sha256=file_hash(callback)))
         state.update(device=args.device, library_sha256=library_sha, hardware=host, callback_exit=code, job=usage,
+                     callback_budget_seconds=callback_budget, callback_contract=callback_status,
                      callback_reused=cached, callback_receipt=cached_from, readiness_fingerprint=fingerprint)
         atomic_json(args.out / "inputs.json", state)
         require(code == 0 and not usage.get("remaining_job_processes"), "paid readiness callback failed; see callback.log")

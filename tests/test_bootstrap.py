@@ -2,16 +2,36 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
 from prima_act.benchmarks import bootstrap_data
-from prima_act.benchmarks.data import COHORTS, WIKI_CONFIG
+from prima_act.benchmarks.data import COHORTS, WIKI_CONFIG, source
 from prima_act.benchmarks.datasets import WIKI_RELEASE, sources
+from prima_act.benchmarks.pilot import model_check
 from prima_act.wire import digest, encode
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_cpu_probe_limits_paid_generation_and_separates_readiness_receipts(tmp_path):
+    initial = source("lineage", "1", "Pinned development callback.", "2024-01-01")
+    (tmp_path / "corpus.public.json").write_bytes(encode([initial]))
+    (tmp_path / "development.public.json").write_bytes(encode({"units": [
+        dict(id="lineage", group="group", question="What is the public development passage?", initial=initial)]}))
+    reader_caps = []
+
+    def attempt(_demand, _records, _frontier, _arm, caps, _account):
+        reader_caps.append((caps["reader_calls"], caps["output_tokens"]))
+        return dict(retrieval={"pairs": 32}, reader=[{"text": "probe"}], charges={"pairs": 32})
+
+    worker = SimpleNamespace(entailment=lambda *_: [1.0], provenance={"device": "cpu"}, compute={})
+    serving = SimpleNamespace(worker=worker, attempt=attempt)
+    assert model_check(tmp_path, tmp_path / "small", serving, cpu_readiness=True)["status"] == "cpu_readiness_callbacks_verified"
+    assert model_check(tmp_path, tmp_path / "original", serving)["status"] == "model_callbacks_verified"
+    assert reader_caps == [(1, 8), (4, 192)]
 
 
 def test_portable_kit_has_only_public_development_and_offline_development_labels(tmp_path):

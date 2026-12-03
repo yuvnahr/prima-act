@@ -44,20 +44,22 @@ def wiki_labels(path):
     return label
 
 
-def model_check(prepared, out, serving):
+def model_check(prepared, out, serving, *, cpu_readiness=False):
     prepared, out = Path(prepared), Path(out)
     out.mkdir(parents=True)
     corpus = read_json((prepared / "corpus.public.json").read_bytes())
     unit, = select_units(read_json((prepared / "development.public.json").read_bytes()), 1)
     records = [unit["initial"], *[record for record in corpus if record["source_id"] != unit["id"]][:127]]
     selected = {(record["source_id"], record["revision"]): record for record in records}
+    caps = dict(LIMITS, reader_calls=1, output_tokens=8) if cpu_readiness else LIMITS
     trace = serving.attempt(dict(id=unit["id"], question=unit["question"]), selected, 0,
-                            ARMS["B"] | {"retrieval": "fixed32"}, LIMITS, Counter())
+                            ARMS["B"] | {"retrieval": "fixed32"}, caps, Counter())
     require(trace["retrieval"]["pairs"] == 32 and trace["reader"], "model check needs paid scores and actual reader output")
     text = records[0]["text"]
     probabilities = serving.worker.entailment(text, [text])
     require(len(probabilities) == 1 and 0 <= probabilities[0] <= 1, "verifier worker is unavailable")
-    receipt = dict(status="model_callbacks_verified", model=serving.worker.provenance, attempts=[trace],
+    status = "cpu_readiness_callbacks_verified" if cpu_readiness else "model_callbacks_verified"
+    receipt = dict(status=status, model=serving.worker.provenance, attempts=[trace],
                    verifier_probabilities=probabilities, compute=dict(serving.worker.compute))
     write_json(out / "receipt.json", receipt)
     return dict(status=receipt["status"], model=serving.worker.provenance, resource_usage=trace["charges"],
