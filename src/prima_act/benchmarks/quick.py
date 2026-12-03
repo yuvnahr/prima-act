@@ -7,7 +7,8 @@ import sys
 from time import perf_counter_ns
 
 from .certificate import PANEL, PROFILE
-from .quick_plan import CERT_STAGES, SEED, STAGES, SHORT_LIMIT, allocation, choose, compatible_timings, forecast, trace_window_seconds
+from .quick_plan import (CERT_STAGES, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATORY, V2_POLICY, V2_STAGES,
+                         allocation, choose, compatible_timings, forecast, trace_window_seconds)
 from .quick_process import NS, arguments, atomic_json, monotonic_clock, run_owned
 from .quick_inputs import sha
 
@@ -38,11 +39,21 @@ class Scheduler:
         self.logs = args.run / "logs"
         self.logs.mkdir()
         self.stages = STAGES + CERT_STAGES if getattr(args, "include_certificates", False) else STAGES
+        self.v2 = getattr(args, "profile", None) == V2
+        if self.v2:
+            self.stages = V2_STAGES
         self.plan = dict(purpose="development_only", schema=1, id=self.run.name, seed=SEED,
                          budget_seconds=args.budget, finalization_reserve_seconds=self.reserve / NS,
                          short_conflict=False, stages=[forecast(stage, {}) for stage in self.stages])
         if getattr(args, "include_certificates", False):
             self.plan["certificate_panel"] = dict(id=PANEL, profile=PROFILE, version=1)
+        if self.v2:
+            self.plan.update(profile=V2, schema=2, mandatory=V2_MANDATORY, serving_policy=V2_POLICY,
+                             variant_names=["B-legacy", "C-legacy", "B-optimized", "C-optimized", "B-strictReuse",
+                                            "B-cert100", "B-certFixed", "B-refresh", "C-admission"],
+                             core_blocks=3, core_offers_per_arm=3, pilot_minimum_lineages=3,
+                             alternate_reader_timing="half the measured Model callback wall time",
+                             pilot_fallback="Full100 and 1.5 times the measured callback with a two-second floor")
         self.checkpoint("planning")
 
     def seconds_left(self):
@@ -55,6 +66,9 @@ class Scheduler:
         if "certificate_panel" in self.plan:
             fields["certificate_panel"] = self.plan["certificate_panel"]
             fields["source_tree"] = self.plan.get("source_tree")
+        if self.v2:
+            fields["profile"] = V2
+            fields["source_dirty"] = self.plan.get("source_dirty")
         atomic_json(self.run / "plan.json", self.plan)
         atomic_json(self.run / "matrix.json", list(self.rows.values()))
         atomic_json(self.run / "summary.json", dict(
@@ -93,6 +107,7 @@ class Scheduler:
         except OSError as exc:
             row.update(status="failed", reason=f"launch failure: {exc}")
         else:
+            row["exit_code"] = result
             if result is None:
                 row.update(status="partial", reason="stage deadline reached")
             elif result != 0:
@@ -194,7 +209,10 @@ class Scheduler:
         if not Path(state["library"]).is_file():
             self.skip("Model", "native DLL unavailable", status="blocked")
             return None
-        dev_ready = self.run_stage("Development", self.py(".quick_panels", "prepare", state["prepared"], dev),
+        prepare = self.py(".quick_panels", "prepare", state["prepared"], dev)
+        if self.v2:
+            prepare.append("--development-v2")
+        dev_ready = self.run_stage("Development", prepare,
                                    25, artifact=dev / "manifest.json")
         inputs = dev if dev_ready else self.run / "probe-inputs"
         if not dev_ready and not self.run_stage(
@@ -223,6 +241,8 @@ class Scheduler:
                           "--pilot", self.run / "B02/pilot.json")
         if state.get("alternate"):
             command.extend(("--alternate-models", state["alternate"]))
+        if self.v2:
+            command.extend(("--profile", V2))
         return command
 
     def model_card(self, row, state, *, index=0, seconds=None):
@@ -309,7 +329,7 @@ class Scheduler:
             else:
                 self.model_card(row, state)
             if row["id"] == f"{PANEL}-stress" and self.rows[row["id"]]["status"] == "complete/audited":
-                for index in range(1, 5):
+                for index in range(1, 6 if self.v2 else 5):
                     if allocation(row) > self.seconds_left():
                         self.skip(f"{row['id']}-{index:03d}", "whole stress unit exceeds remaining budget", card=PANEL,
                                   planned=row["selected_size"], forecast_seconds=allocation(row))
@@ -350,6 +370,8 @@ class Scheduler:
             self.plan.update({key: state[key] for key in ("fingerprint", "hardware", "device", "available")})
             if "certificate_panel" in self.plan:
                 self.plan["source_tree"] = state.get("source_tree")
+            if self.v2:
+                self.plan.update(source_revision=state["fingerprint"]["code"], source_dirty=state.get("source_dirty"))
         history = list(prior_summaries(self.run))
         prior = compatible_timings(history, state["fingerprint"]) if state else {}
         rows = self.forecast(prior)
@@ -382,7 +404,10 @@ class Scheduler:
                                             changed=sorted(key for key in left.keys() | right.keys()
                                                            if left.get(key) != right.get(key)))
         self.compare(durations[0] if durations else None, rows, state)
-        self.finish("development_report")
+        missing = [id for id in V2_MANDATORY if self.rows.get(id, {}).get("status") != "complete/audited"] if self.v2 else []
+        if missing:
+            self.plan["mandatory_incomplete"] = missing
+        self.finish("partial_development" if missing else "development_report")
 
 
 if __name__ == "__main__":

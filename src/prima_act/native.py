@@ -55,6 +55,9 @@ class Usage(c.Structure):
         return {name: getattr(self, name) for name in self.keys}
 
 
+SUPPLY = c.CFUNCTYPE(c.c_int, Usage, c.POINTER(Bytes))
+
+
 class Proposal(c.Structure):
     _fields_ = [("name", Bytes), ("candidate", Bytes), ("target", c.c_size_t)]
 
@@ -150,7 +153,7 @@ class Native:
         return dict(paid=result.paid, target=result.target, incomplete=bool(result.incomplete),
                     pool_complete=bool(result.pool_complete), ranking=list(result.ids[:result.ranked]))
 
-    def confirm(self, initial, setup, proposals, diagnostics, finals, caps, recheck, verifier):
+    def confirm(self, initial, setup, proposals, diagnostics, finals, caps, recheck, verifier, *, supply=None):
         require(isinstance(caps, dict) and caps.keys() == set(Usage.keys), "expected all five confirmation caps")
         limits = {key: integer(caps[key], 0, UINT64_MAX, f"confirmation cap {key!r}") for key in Usage.keys}
         recheck = flag(recheck, "recheck")
@@ -175,10 +178,32 @@ class Native:
             return 0
 
         result = Confirmation()
-        self.check(self.lib.prima_confirm_trace(
-            Bytes.view(initial), Bytes.view(setup), actions, len(actions), checks, len(checks),
-            gates, len(gates), Usage(**limits), recheck, callbacks.wrap(VERIFY, observe),
-            callbacks.wrap(APPLICATION, applied), c.byref(result)), callbacks)
+        initial, setup = Bytes.view(initial), Bytes.view(setup)
+        verify_cb = callbacks.wrap(VERIFY, observe)
+        apply_cb = callbacks.wrap(APPLICATION, applied)
+        if supply is None:
+            status = self.lib.prima_confirm_trace(initial, setup, actions, len(actions), checks, len(checks),
+                                                  gates, len(gates), Usage(**limits), recheck, verify_cb,
+                                                  apply_cb, c.byref(result))
+        else:
+            require(not proposals, "lazy confirmation cannot preload proposals")
+            retained = []
+
+            def provide(spent, destination):
+                candidate = supply(spent.as_dict())
+                if candidate is None:
+                    return 0
+                retained.append(Bytes.view(candidate))
+                destination[0] = retained[-1]
+                return 1
+
+            lazy = self.lib.prima_confirm_lazy_v2
+            lazy.restype = c.c_int
+            lazy.argtypes = (Bytes, Bytes, c.POINTER(Bytes), c.c_size_t, c.POINTER(Bytes), c.c_size_t, Usage,
+                             c.c_int, VERIFY, APPLICATION, SUPPLY, c.POINTER(Confirmation))
+            status = lazy(initial, setup, checks, len(checks), gates, len(gates), Usage(**limits), recheck,
+                          verify_cb, apply_cb, callbacks.wrap(SUPPLY, provide), c.byref(result))
+        self.check(status, callbacks)
         return dict(approved=bool(result.approved), exhausted=bool(result.exhausted),
                     selected=result.selected, reason=result.reason.decode(), used=result.used.as_dict(),
                     applied_proposals=applied_proposals)

@@ -166,6 +166,10 @@ def inventory(args):
                 compiler=bool(shutil.which("g++")), git=revision is not None)
     if getattr(args, "include_certificates", False) and revision:
         result["source_tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=args.root, text=True).strip()
+        result["source_dirty"] = bool(subprocess.check_output(
+            ["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=args.root))
+    if getattr(args, "profile", None) == "development-v2":
+        fingerprint["profile"] = args.profile
     return result
 
 

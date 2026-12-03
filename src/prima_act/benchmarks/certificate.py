@@ -39,7 +39,7 @@ def validate_arm(arm):
     mode = arm.get("certificate_mode")
     require(profile == PROFILE and arm.get("strict") is True and arm.get("retrieval") in POLICIES
             and set(arm) <= {"strict", "retry", "retrieval", "recheck", "packing", "scoring_profile",
-                             "certificate_mode", "certificate_admission"}
+                             "certificate_mode", "certificate_admission", "serving_v2"}
             and type(arm.get("retry")) is bool and type(arm.get("recheck")) is bool
             and arm.get("packing", "closure") in ("closure", "sentence", "coalesced")
             and ("certificate_mode" not in arm or mode in MODES), "unsupported canonical arm")

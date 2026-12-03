@@ -14,7 +14,7 @@ from .data import file_hash, write_json
 from .models import record_stage_resources
 from .pilot import model_check, pilot, select_units, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot
-from .quick_plan import SEED
+from .quick_plan import SEED, V2
 from .registration import calibration_observation, calibration_pool
 from .replay import NS
 from .report import read
@@ -32,14 +32,18 @@ class DevelopmentDesign:
     rate: float
     model: dict
     development_sha256: str | None
+    pilot_provenance: dict | None = None
 
     def settings(self):
-        return dict(purpose=PURPOSE, primary=dict(fixed=self.fixed, deadline_ns=self.deadline_ns,
+        value = dict(purpose=PURPOSE, primary=dict(fixed=self.fixed, deadline_ns=self.deadline_ns,
                                                   rate=0.7 * self.rate), caps=LIMITS, model=self.model,
                     reference_rate=self.rate, development_sha256=self.development_sha256, seeds=[SEED])
+        if self.pilot_provenance is not None:
+            value["pilot_provenance"] = self.pilot_provenance
+        return value
 
 
-def prepare_development(prepared, out):
+def prepare_development(prepared, out, *, v2=False):
     """Read only allowlisted development files and retain genuine development records."""
     census = read(prepared / "census.json")
     names = ("development.public.json", "development.truth.json")
@@ -53,11 +57,21 @@ def prepare_development(prepared, out):
     by_id = {row["id"]: row for row in truth["units"]}
     require(len(by_id) == len(truth["units"]) and all(unit["id"] in by_id for unit in units),
             "development truth disagrees with public identities")
-    records = sorted((unit["initial"] for unit in units), key=lambda row: row["source_id"])
     first = len(units) // 4
     second = first * 2
     partitions = {"baseline": units[:first], "diagnostic": units[first:second], "comparison": units[second:]}
+    if v2:
+        by_group = {}
+        for unit in public["units"]:
+            by_group.setdefault(unit["group"], []).append(unit)
+        partitions = {name: [unit for chosen in selected for unit in sorted(
+            by_group[chosen["group"]], key=lambda row: (row["id"] != chosen["id"], row["id"]))]
+            for name, selected in partitions.items()}
+    records = sorted((unit["initial"] for selected in partitions.values() for unit in selected),
+                     key=lambda row: row["source_id"])
+    require(len(records) == len({row["source_id"] for row in records}), "duplicate development source")
     out.mkdir()
+    partition_hashes = {}
     for partition, selected in partitions.items():
         directory = out / partition
         directory.mkdir()
@@ -66,9 +80,14 @@ def prepare_development(prepared, out):
         for name, payload in files.items():
             write_json(directory / name, payload)
         write_json(directory / "census.json", dict(purpose=PURPOSE, hashes={name: file_hash(directory / name) for name in files}))
-    result = dict(schema=1, kind="prima-act-development", purpose=PURPOSE, seed=SEED, source=pins,
+        if v2:
+            partition_hashes[partition] = file_hash(directory / "census.json")
+    result = dict(schema=2 if v2 else 1, kind="prima-act-development", purpose=PURPOSE, seed=SEED, source=pins,
                   visible_records=len(records), groups={name: [unit["group"] for unit in selected]
                                                       for name, selected in partitions.items()})
+    if v2:
+        result["groups"] = {name: list(dict.fromkeys(groups)) for name, groups in result["groups"].items()}
+        result["partition_census_sha256"] = partition_hashes
     write_json(out / "manifest.json", result)
     return result
 
@@ -76,13 +95,20 @@ def prepare_development(prepared, out):
 def verify_partition(development, partition):
     manifest = read(development / "manifest.json")
     require(manifest["kind"] == "prima-act-development" and manifest["purpose"] == PURPOSE
-            and manifest["schema"] == 1 and manifest["seed"] == SEED, "wrong development manifest")
+            and manifest["schema"] in (1, 2) and manifest["seed"] == SEED, "wrong development manifest")
     root = development / partition
     census = read(root / "census.json")
     names = {"corpus.public.json", "development.public.json", "development.truth.json"}
     require(census["purpose"] == PURPOSE and census["hashes"].keys() == names
             and all(file_hash(root / name) == pin for name, pin in census["hashes"].items()),
             "archived development partition differs from its pins")
+    if manifest["schema"] == 2:
+        groups = manifest["groups"]
+        require(groups.keys() == {"baseline", "diagnostic", "comparison"}
+                and len(set().union(*map(set, groups.values()))) == sum(map(len, groups.values()))
+                and manifest["partition_census_sha256"][partition] == file_hash(root / "census.json")
+                and set(groups[partition]) == {row["group"] for row in read(root / "development.public.json")["units"]},
+                "development v2 partition or group binding differs")
     return root
 
 
@@ -223,6 +249,7 @@ def main():
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
+    parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
     parser.add_argument("--source-block")
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
@@ -271,10 +298,14 @@ def main():
                 design = DevelopmentDesign(draft.get("selected_fixed", "full100"),
                                            max(2 * NS, draft.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
                                            draft.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
-                                           file_hash(manifest) if manifest.is_file() else None)
+                                           file_hash(manifest) if manifest.is_file() else None,
+                                           dict(source="development_pilot" if draft else "callback_fallback",
+                                                receipt_sha256=file_hash(args.pilot) if draft else file_hash(args.model_check),
+                                                reader_estimate_ns=round(seconds * NS))
+                                           if args.profile == V2 else None)
                 if args.card == PANEL:
                     result = run_certificate_panel(args.out, args.development, design, serving,
-                                                   args.certificate_unit, index=args.index)
+                                                   args.certificate_unit, index=args.index, profile=args.profile)
                 elif args.card in {"B07", "B09", "B10", "B11"}:
                     result = run_matched(args, design, serving)
                 else:

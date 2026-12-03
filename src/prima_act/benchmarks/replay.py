@@ -6,6 +6,7 @@ from time import perf_counter_ns, sleep
 from ..wire import digest, encode, require
 from .certificate import BATCH_RECORDS, MAX_ROUNDS, PROOF_BYTES, ReleaseCheck, configuration
 from .data import validate_source
+from .serving_v2 import policy
 
 NS = 1_000_000_000
 
@@ -112,7 +113,13 @@ class Stream:
             def phase(name):
                 phases[name] = self.now()
                 barrier(name, request, len(attempts) + 1)
-            result = attempt(demand, selected, snapshot, arm, caps, account, phase)
+                return phases[name]
+            v2 = policy(arm)
+            reuse = v2 and v2["strict_reuse"]
+            if reuse and attempts:
+                result = attempt(demand, selected, snapshot, arm, caps, account, phase, previous=attempts[-1])
+            else:
+                result = attempt(demand, selected, snapshot, arm, caps, account, phase)
             artifact = result["approved"]
             before_encode = self.now()
             if artifact is not None:
@@ -144,7 +151,8 @@ class Stream:
             else:
                 outcome = "published"
             result["outcome"] = outcome
-            if outcome == "stale_frontier" and arm["retry"] and len(attempts) < 8 and account["pairs"] < caps["pairs"]:
+            if (outcome == "stale_frontier" and arm["retry"] and len(attempts) < 8
+                    and (account["pairs"] < caps["pairs"] or (reuse and result.get("reuse_inputs")))):
                 with self.ready:
                     self.log("retry", demand=request)
                     self.queue.append(work)
@@ -272,7 +280,8 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
             on_terminal(row)
 
     def barrier(name, request, number):
-        if name == phase_edits and number == 1:
+        if number == 1 and phase_edits and (name == phase_edits or
+                (name == "certificate_sample" and policy(arm) and not stream.events)):
             for event in events:
                 stream.edit(event)
 

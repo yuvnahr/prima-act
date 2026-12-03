@@ -221,5 +221,9 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("prepare", "probe-inputs"))
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--development-v2", action="store_true")
     args = parser.parse_args()
-    (prepare_development if args.mode == "prepare" else probe_inputs)(args.source, args.out)
+    if args.mode == "prepare":
+        prepare_development(args.source, args.out, v2=args.development_v2)
+    else:
+        probe_inputs(args.source, args.out)

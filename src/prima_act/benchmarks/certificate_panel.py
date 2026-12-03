@@ -9,25 +9,32 @@ from .cells import materialize_cell, score_cell
 from .certificate import BATCH_RECORDS, PANEL, PROFILE, configuration, key, with_certificate
 from .data import citation, source, write_json
 from .pilot import quantile, wiki_labels
-from .quick_plan import SEED
+from .quick_plan import SEED, V2, V2_POLICY
 from .replay import NS
 from .retrieval import words
 from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster
 
-UNITS = ("core", "gate", "depth", "admission", "refresh", "drift", "stress")
+UNITS = ("core", "gate", "depth", "admission", "refresh", "drift", "stress", "policies")
 CAPS = dict(LIMITS, certificate_pairs=1024)
 GATE_CASE = "Q81143/P1082"
 CONTRASTS = (("B-canonical", "B-cert100"), ("C-canonical", "C-cert100"), ("B-cert100", "B-certFixed"),
              ("fixed32-cert100", "fixed32-certFixed"), ("C-cert100", "C-admission"), ("B-canonical", "B-refresh"),
              ("B-legacy", "B-canonical"), ("C-legacy", "C-canonical"))
+V2_CONTRASTS = CONTRASTS + (
+    ("B-legacy", "C-legacy"), ("B-legacy", "B-optimized"), ("C-legacy", "C-optimized"),
+    ("B-optimized", "C-optimized"), ("B-optimized", "B-strictReuse"), ("B-optimized", "B-cert100"),
+    ("B-cert100", "B-refresh"), ("B-certFixed", "B-refresh"), ("B-optimized", "B-refresh"),
+    ("eager", "one"), ("eager", "lazy"), ("eager", "targeted"),
+)
+STRESS_LEVELS = ((0, 1, .3), (1, 1, .7), (4, 1, .7), (8, 1, .7), (8, .5, 1.2), (8, 2, 1.2))
 
 
 def read(path):
     return read_json(path.read_bytes())
 
 
-def arms_for(unit, fixed, table=None):
+def arms_for(unit, fixed, table=None, *, v2=False, min_reader_ns=0):
     b = dict(ARMS["B"], retrieval=fixed)
     c = ARMS["C"]
     fixed32 = dict(b, retrieval="fixed32")
@@ -47,6 +54,20 @@ def arms_for(unit, fixed, table=None):
                   "admission": ("C-cert100", "C-admission"), "refresh": ("B-canonical", "B-refresh"),
                   "drift": ("B-legacy", "B-canonical", "C-legacy", "C-canonical"),
                   "stress": ("B-canonical", "B-cert100", "C-canonical", "C-cert100")}
+    if v2:
+        settings = dict(V2_POLICY, min_reader_ns=min_reader_ns)
+        for name, arm in dict(arms).items():
+            if "scoring_profile" in arm and unit != "drift":
+                arms[name] = dict(arm, serving_v2=settings)
+        arms["B-optimized"] = dict(arms["B-canonical"], serving_v2=settings)
+        arms["C-optimized"] = dict(arms["C-canonical"], serving_v2=settings)
+        arms["B-strictReuse"] = dict(arms["B-optimized"], serving_v2=dict(settings, strict_reuse=True))
+        selections.update(core=("B-legacy", "C-legacy", "B-optimized", "C-optimized", "B-strictReuse"),
+                          refresh=("B-optimized", "B-strictReuse", "B-cert100", "B-certFixed", "B-refresh"),
+                          stress=("B-optimized", "B-strictReuse", "B-cert100", "C-optimized"))
+        if unit == "policies":
+            return {mode: dict(arms["B-optimized"], serving_v2=dict(settings, generation=mode))
+                    for mode in ("eager", "one", "lazy", "targeted")}
     return {name: arms[name] for name in selections[unit]}
 
 
@@ -64,7 +85,7 @@ def control_passage(unit, index, *, prefix="housekeeping"):
     return source(f"{prefix}:{unit['id']}:{index}", "1", record["text"], record["effective_at"])
 
 
-def workload(cohort, design, unit, block):
+def workload(cohort, design, unit, block, *, v2=False):
     """Specify rates and public edits independently of answers and model outcomes."""
     rng = Random(SEED + block)
     order = list(cohort)
@@ -74,22 +95,36 @@ def workload(cohort, design, unit, block):
     tight = unit == "stress" and block >= 4
     depth = 0 if unit == "drift" else (0, 1, 4, 8)[min(block, 3)] if unit == "stress" else 1
     deadline = design.deadline_ns // 2 if tight else design.deadline_ns
-    interval = round(NS / (0.7 * design.rate))
+    load = .7
+    if v2 and unit in {"core", "stress", "policies"}:
+        order = list(cohort)
+        Random(SEED).shuffle(order)
+        representatives = list({item["group"]: item for item in reversed(order)}.values())
+        selected = representatives[block:block + 1] if unit == "core" else representatives[:3] if unit == "stress" else representatives[3:4]
+        size = len(selected)
+        require(size, "no distinct lineage for the v2 block")
+        if unit == "stress":
+            depth, multiple, load = STRESS_LEVELS[block]
+        else:
+            depth, multiple = ((0, 1), (1, 1), (2, 1))[block] if unit == "core" else (0, 1)
+        deadline = round(design.deadline_ns * multiple)
+    interval = round(NS / (load * design.rate))
     demands, edits, provenance = [], [], []
     for i, subject in enumerate(selected):
         arrival = i * interval
         stratum = "none" if not depth else ("mixed" if i else "irrelevant-heavy")
         demands.append(demand(subject, arrival, deadline, stratum))
-        unrelated = [item for item in order[size:] if item["group"] != subject["group"] and
-                     item["relation"] != subject["relation"]]
+        others = [item for item in order if item["id"] != subject["id"]] if v2 else order[size:]
+        unrelated = [item for item in others if item["group"] != subject["group"] and
+                     (v2 or item["relation"] != subject["relation"])]
         require(len(unrelated) >= depth, "too few distinct development sources for edit schedule")
         terms = set(words(subject["question"]))
         near = max(unrelated, key=lambda item: (len(terms.intersection(words(item["edit"]["text"]))), item["id"]))
-        same_entity = next((item for item in order[size:] if item["id"].split("/", 1)[0] == subject["id"].split("/", 1)[0]
+        same_entity = next((item for item in others if item["id"].split("/", 1)[0] == subject["id"].split("/", 1)[0]
                             and item["relation"] != subject["relation"]), None)
         for j in range(depth):
             other = unrelated[j]
-            relevant = i == 1 and j == depth - 1
+            relevant = (i == 1 or v2 and unit == "core" and block == 2) and j == depth - 1
             record = subject["edit"] if relevant else control_passage(other, i * 8 + j)
             kind = "answer_replacement" if relevant else "unrelated_insert"
             if not relevant and j == 0:
@@ -105,7 +140,8 @@ def workload(cohort, design, unit, block):
                 record = source(f"housekeeping-{i}", "1", "Housekeeping: a historical catalog entry was reformatted.",
                                 other["edit"]["effective_at"])
                 kind = "housekeeping"
-            tick = arrival + max(1, deadline * max(1, j) // (depth * 3 + 3))
+            burst = v2 and depth >= 8 and j >= 4
+            tick = arrival + max(1, deadline * (4 if burst else max(1, j)) // (depth * 3 + 3))
             id = f"{i}-{j}"
             edits.append(event(id, tick, record))
             provenance.append(dict(event=id, kind=kind, passage=subject["id"] if relevant else other["id"]))
@@ -120,7 +156,8 @@ def workload(cohort, design, unit, block):
             next(row for row in provenance if row["event"] == edit["id"])["kind"] = "unrelated_insert"
         seen[edit["record"]["source_id"]] = r["effective_at"]
     return demands, edits, dict(
-        edits_per_window=depth, deadline_multiple=0.5 if tight else 1, rate=0.7 * design.rate, provenance=provenance)
+        edits_per_window=depth, deadline_multiple=deadline / design.deadline_ns if v2 else 0.5 if tight else 1,
+        rate=load * design.rate, provenance=provenance)
 
 
 def gate_cases(cohort, records, design, serving):
@@ -249,7 +286,7 @@ def reencode(worker, directory, specs, records):
     return dict(documents=len(expected), queries=len(queries), elapsed_ns=perf_counter_ns() - started)
 
 
-def run_panel(out, development, design, serving, unit, *, index=0):
+def run_panel(out, development, design, serving, unit, *, index=0, profile="legacy-v1"):
     from .quick_work import verify_partition
 
     out = Path(out)
@@ -259,9 +296,11 @@ def run_panel(out, development, design, serving, unit, *, index=0):
     labels = wiki_labels(root / "development.truth.json")
     require(unit in UNITS and type(index) is int and index >= 0, "unknown certificate comparison unit")
     out.mkdir()
+    v2 = profile == V2
     preflight_start = perf_counter_ns()
     timing = calibration(serving, records, cohort) if unit == "admission" else None
-    options = arms_for(unit, design.fixed, timing["table"] if timing else None)
+    options = arms_for(unit, design.fixed, timing["table"] if timing else None, v2=v2,
+                       min_reader_ns=(design.pilot_provenance or {}).get("reader_estimate_ns", 0) // 2)
     if timing:
         write_json(out / "admission.json", timing)
     if unit in {"gate", "refresh"}:
@@ -277,12 +316,15 @@ def run_panel(out, development, design, serving, unit, *, index=0):
         offers, events, settings = tail_case(cohort, records, design, serving)
         work = [("tail", offers, events, settings, "during_encode")]
     else:
-        offers, events, settings = workload(cohort, design, unit, index)
-        work = [(f"{index:02d}", offers, events, settings, None)]
+        indices = range(3) if v2 and unit == "core" else (index,)
+        work = [(f"{i:02d}", *workload(cohort, design, unit, i, v2=v2), None) for i in indices]
     specs = []
     for i, (block, offers, events, settings, phase) in enumerate(work):
         order = list(options)
-        if (i + index) % 2:
+        if v2 and unit == "core":
+            rotation = 2 * i % len(order)
+            order = order[rotation:] + order[:rotation]
+        elif (i + index) % 2:
             order.reverse()
         for name in order:
             arm = options[name]
@@ -295,6 +337,8 @@ def run_panel(out, development, design, serving, unit, *, index=0):
                         development=design.settings(), panel=PANEL, comparison=unit)
             if config:
                 spec["certificate"] = config
+            if v2:
+                spec.update(profile=V2, reader_output_cap=serving.output_cap, seed=SEED + index + i)
             if phase:
                 spec["phase_edits"] = phase
             specs.append(spec)
@@ -306,7 +350,7 @@ def run_panel(out, development, design, serving, unit, *, index=0):
         materialize_cell(target, spec, records, serving)
         score_cell(target, records, labels_for(spec, labels))
     rebuilt = reencode(serving.worker, out, specs, records) if unit == "gate" else None
-    if unit == "gate":
+    if unit == "gate" and not v2:
         gate = {spec["block"]: read(out / spec["key"] / "trace.json")["rows"][0] for spec in specs}
         positive, fresh = gate["safe"], gate["fresh-safe"]
         require(positive["artifact"] and positive["attempts"][0]["accepted"] > positive["attempts"][0]["frontier"]
@@ -317,7 +361,7 @@ def run_panel(out, development, design, serving, unit, *, index=0):
                                             semantic_fields_equal={k: v for k, v in released.items() if k != "frontier"} ==
                                             {k: v for k, v in rerun.items() if k != "frontier"}))
     result = regenerate(out, records, labels)
-    if unit == "refresh":
+    if unit == "refresh" and not v2:
         candidate = next(row for row in result["cells"] if row["arm"] == "B-refresh")
         require(candidate.get("resources", {}).get("certificate_pairs", 0) >= len(records),
                 "controlled full refresh did not buy a visible-corpus scan")
@@ -325,12 +369,14 @@ def run_panel(out, development, design, serving, unit, *, index=0):
                 offered=sum(row["planned"] for row in result["cells"]), integrity=result["integrity"])
 
 
-def regenerate(directory, records, labels):
+def regenerate(directory, records, labels, *, contrasts=None):
     from .terminal_audit import partial_terminals
 
     grid = read(directory / "grid.json")
     require(grid and all(spec["panel"] == PANEL for spec in grid) and
             len({spec["key"] for spec in grid}) == len(grid), "invalid certificate grid")
+    v2 = all(spec.get("profile") == V2 for spec in grid)
+    contrasts = contrasts if contrasts is not None else V2_CONTRASTS if v2 else CONTRASTS
     blocks, results, paired, cells, adaptive = defaultdict(dict), {}, [], [], []
     for spec in grid:
         name, block = spec["arm_name"], spec["block"]
@@ -393,12 +439,12 @@ def regenerate(directory, records, labels):
             row.update(status="partial", **partial_terminals(target, spec))
         cells.append(row)
     for block, arms in blocks.items():
-        for before, after in CONTRASTS:
+        for before, after in contrasts:
             if not {before, after} <= arms.keys():
                 continue
             a, b = arms[before], arms[after]
             require(all(a[k] == b[k] for k in ("demands", "events", "caps", "model", "corpus_sha256", "development",
-                                              "settings", "seed")) and a["arm"]["retrieval"] == b["arm"]["retrieval"],
+                                              "settings", "seed")) and (v2 or a["arm"]["retrieval"] == b["arm"]["retrieval"]),
                     "paired certificate inputs differ")
             for offer in a["demands"]:
                 x = results.get((block, before), {}).get(offer["id"])
@@ -412,8 +458,8 @@ def regenerate(directory, records, labels):
                                    stratum=offer["stratum"], compare=[before, after], outcome=outcome, delta=delta,
                                    terminal_delta_ns=cost, base=x, candidate=y, base_trace=a["key"] + "/trace.json",
                                    candidate_trace=b["key"] + "/trace.json"))
-    contrasts = []
-    for before, after in CONTRASTS:
+    summaries = []
+    for before, after in contrasts:
         rows = [row for row in paired if row["compare"] == [before, after]]
         if rows:
             complete = [row for row in rows if row["delta"] is not None]
@@ -421,7 +467,7 @@ def regenerate(directory, records, labels):
             signed = sum(row["delta"] for row in complete)
             interval = bootstrap_cluster([dict(block=row["block"], delta=row["delta"], weight=1) for row in complete],
                                          draws=1000) if len({row["block"] for row in complete}) >= 2 else None
-            contrasts.append(dict(compare=[before, after], planned=len(rows), audited=len(complete), counts=dict(counts),
+            summaries.append(dict(compare=[before, after], planned=len(rows), audited=len(complete), counts=dict(counts),
                                   gain=signed / len(complete) if complete else None,
                                   planned_bounds=[(signed - counts["incomplete"]) / len(rows),
                                                   (signed + counts["incomplete"]) / len(rows)], bootstrap=interval))
@@ -430,7 +476,7 @@ def regenerate(directory, records, labels):
                      unverified_cross_edit_publications=sum(row.get("unverified_cross_edit_publications", 0) for row in cells),
                      certified=sum(row.get("certified", 0) for row in cells),
                      certified_blocks=len({row["block"] for row in cells if row.get("certified")}))
-    return dict(panel=PANEL, cells=cells, paired=paired, contrasts=contrasts, adaptive=adaptive, integrity=integrity)
+    return dict(panel=PANEL, cells=cells, paired=paired, contrasts=summaries, adaptive=adaptive, integrity=integrity)
 
 
 if __name__ == "__main__":

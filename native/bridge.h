@@ -52,6 +52,13 @@ PRIMA_API int prima_confirm_trace(PrimaBytes initial, PrimaBytes setup, const Pr
                                   const PrimaBytes* finals, size_t nfinals, PrimaUsage caps,
                                   int recheck, PrimaVerifier verifier, PrimaApplication applied,
                                   PrimaConfirmation* out);
+/* V2 supplies at most one proposal after rejecting the incumbent. Return 0 for
+   no proposal, 1 with a borrowed byte view, or -1 for a callback error. */
+typedef int (*PrimaSupply)(PrimaUsage spent, PrimaBytes* candidate);
+PRIMA_API int prima_confirm_lazy_v2(PrimaBytes initial, PrimaBytes setup, const PrimaBytes* tests,
+                                   size_t ntests, const PrimaBytes* finals, size_t nfinals,
+                                   PrimaUsage caps, int recheck, PrimaVerifier verifier,
+                                   PrimaApplication applied, PrimaSupply supply, PrimaConfirmation* out);
 
 typedef struct PrimaSession PrimaSession;
 typedef struct { int64_t arrival, deadline; } PrimaDemand;

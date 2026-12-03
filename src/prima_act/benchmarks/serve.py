@@ -11,6 +11,8 @@ from ..wire import digest, encode, read_json, require
 from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
 from .retrieval import Lexical, reciprocal_rank, rerank
+from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis,
+                         policy as serving_policy, reader_binding, repair_reason, retrieval_binding, reused_reply)
 
 INSTRUCTION = ('\nReturn just JSON with "answer" (string), "claims" (a list of short factual statements supporting '
                'the answer), and "citations" (a list of evidence labels, e.g. ["E1"]). '
@@ -83,8 +85,9 @@ class Serving:
             self.canonical.encode(records[start:start + 32], promote=True)
         return self.canonical
 
-    def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None):
+    def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None, *, previous=None):
         question, request = demand["question"], demand["id"]
+        v2 = serving_policy(arm)
         timing = {}
         trace = dict(frontier=frontier, stages_ns=timing, batches=[], candidates=[], charges={})
         used = Counter()
@@ -116,7 +119,7 @@ class Serving:
             require(self.canonical is not None, "canonical retrieval was not prepared")
             dense, trace["canonical"] = measure("dense", self.canonical.rank, question, corpus, min(100, len(corpus)))
         else:
-            if self.visible is not records:
+            if (not v2 or not v2["efficient"] or arm["retrieval"] in {"hybrid", "probe68"}) and self.visible is not records:
                 self.lexical = measure("lexical_index", Lexical, corpus)
                 self.visible = records
             dense = measure("dense", self.worker.rank, question, corpus, min(100, len(corpus)))
@@ -126,6 +129,19 @@ class Serving:
         pool = [keys[i] for i in indices]
         trace.update(dense_pool=pool, dense_scores=[value for _, value in dense])
         policy = arm["retrieval"]
+        reusable = None
+        if v2 and v2["strict_reuse"]:
+            binding = measure("reuse_retrieval_inputs", retrieval_binding, demand, records, arm,
+                              self.worker.provenance, pool, trace["dense_scores"])
+            trace["reuse_inputs"] = binding
+            if previous is not None:
+                require(previous["outcome"] == "stale_frontier" and previous["frontier"] < frontier
+                        and previous["approved"], "reuse needs a rejected approved attempt and a fresh snapshot")
+                if binding and binding == previous.get("reuse_inputs") and not previous["retrieval"]["incomplete"]:
+                    reusable = previous
+                trace["reuse"] = dict(version=1, source_frontier=previous["frontier"],
+                                      source_approval_sha256=digest(encode(previous["approved"])),
+                                      retrieval_sha256=binding, reused_pairs=0)
         if policy in ("native_dense", "hybrid"):
             ranking = pool[:10] if policy == "native_dense" else reciprocal_rank(pool, self.lexical.rank(question))
         else:
@@ -141,8 +157,15 @@ class Serving:
             def score(batch):
                 return measure("rerank", self.worker.rerank, question, [records[pool[i]]["text"] for i in batch])
 
-            retrieval = rerank(trace["dense_scores"], pool, policy, caps["pairs"] - account["pairs"], score,
-                               tail=tail, charged=charged)
+            if reusable:
+                retained = reusable["retrieval"]
+                logits = dict(zip(retained["positions"], retained["logits"], strict=True))
+                retrieval = measure("reuse_rerank", rerank, trace["dense_scores"], pool, policy, retained["pairs"],
+                                    lambda batch: [logits[i] for i in batch], tail=tail)
+                trace["reuse"]["reused_pairs"] = retrieval["pairs"]
+            else:
+                retrieval = rerank(trace["dense_scores"], pool, policy, caps["pairs"] - account["pairs"], score,
+                                   tail=tail, charged=charged)
             trace["retrieval"] = retrieval
             if retrieval["incomplete"]:
                 return complete("pair_budget")
@@ -179,32 +202,87 @@ class Serving:
         trace["prompt"] = prompt
         expected_tokens = packed["tokens"]
         artifacts, replies = [], []
-        for proposal in range(2):
-            if proposal:
-                prompt += "\nLook for an alternative that is directly supported by the cited text."
-                expected_tokens = measure("packing", self.worker.count, prompt)
-                if expected_tokens > caps["prompt_tokens"]:
-                    break
+        mode = v2["generation"] if v2 else "eager"
+        if v2:
+            trace["generation_v2"] = dict(decision=None, diagnostics=[], admission=[], winner=None)
+
+        def generate(candidate_prompt, expected_tokens, *, estimate=0):
             output_budget = min(self.output_cap, caps["output_tokens"] - account["output_tokens"] - used["output_tokens"])
-            if output_budget == 0 or account["reader_calls"] + used["reader_calls"] == caps["reader_calls"]:
-                break
-            charge("reader_calls", 1)
-            generated = measure("reader", self.worker.generate, prompt, output_budget)
+            binding = None
+            reused = None
+            if v2 and v2["strict_reuse"]:
+                binding = measure("reuse_reader_binding", reader_binding, candidate_prompt, output_budget,
+                                  expected_tokens, trace["packed_records"], self.worker.provenance)
+                reused = measure("reuse_reader_lookup", reused_reply, reusable, len(replies), binding)
+            denial = ("prompt_budget" if expected_tokens > caps["prompt_tokens"] else
+                      "reader_budget" if not reused and (output_budget == 0 or
+                      account["reader_calls"] + used["reader_calls"] == caps["reader_calls"]) else None)
+            if v2:
+                tick = barrier(f"reader_admission_{len(replies)}")
+                if tick is not None and tick + (0 if reused else estimate) >= demand["deadline"]:
+                    denial = denial or "reader_slack"
+                trace["generation_v2"]["admission"].append(
+                    dict(tick=tick, prompt_tokens=expected_tokens, output_cap=output_budget, denial=denial))
+            if denial:
+                return denial
+            if reused:
+                generated = reused
+            else:
+                charge("reader_calls", 1)
+                generated = measure("reader", self.worker.generate, candidate_prompt, output_budget)
+                charge("output_tokens", generated["output_tokens"])
             require(generated["input_tokens"] == expected_tokens, "reader prompt token count differs from packing")
-            charge("output_tokens", generated["output_tokens"])
-            replies.append(generated | {"prompt": prompt})
+            require(type(generated["output_tokens"]) is int and 0 <= generated["output_tokens"] <= output_budget,
+                    "reader exceeded the requested output cap")
+            if binding:
+                generated = generated | {"binding": binding}
+            replies.append(generated | {"prompt": candidate_prompt})
             artifacts.append(parse_candidate(generated["text"], selected, request, frontier))
+            if v2:
+                trace["generation_v2"]["diagnostics"].append(diagnosis(generated, selected, output_budget))
+            return None
+
+        denial = generate(prompt, expected_tokens)
+        if not denial and mode == "eager":
+            alternate = prompt + ALTERNATE
+            denial = generate(alternate, measure("packing", self.worker.count, alternate))
+        if v2:
+            generation = trace["generation_v2"]
+            generation["decision"] = denial or ("eager" if mode == "eager" else "one_only" if mode == "one" else None)
         trace.update(candidates=artifacts, reader=replies)
         if not artifacts:
-            return complete("reader_budget")
+            return complete(denial or "reader_budget")
         control = arm.get("confirmation_control")
         require(control is None or control in ("sham", "recheck"), "unknown matched confirmation control")
-        modes = (False, True) if control else (arm["recheck"],)
+        modes = (False, True) if control else (arm["recheck"] and not (v2 and v2["efficient"]),)
         decisions = []
+
+        def alternative(spent, observations):
+            reason = repair_reason(generation["diagnostics"][0], observations)
+            generation["first_rejection"] = reason
+            if reason not in REPAIR:
+                generation["decision"] = reason
+                return None
+            left = {key: remaining[key] - spent[key] for key in Usage.keys}
+            if not can_reserve_alternate(left, artifacts[0], DIAGNOSTICS, FINALS):
+                generation["decision"] = "confirmation_budget"
+                return None
+            alternate = alternate_prompt(prompt, mode, reason)
+            refusal = generate(alternate, measure("packing", self.worker.count, alternate),
+                               estimate=v2["min_reader_ns"])
+            if refusal:
+                generation["decision"] = refusal
+                return None
+            candidate = encode(artifacts[1])
+            generation["decision"] = ("alternate_wire_limit" if len(candidate) > WIRE_CAP else
+                                      "duplicate_alternate" if artifacts[0] == artifacts[1] else "alternate")
+            return candidate if generation["decision"] == "alternate" else None
+
         for recheck in modes:
             remaining = {key: caps[key] - account[key] - used[key] for key in Usage.keys}
             final, confirmation = measure("verification", self.confirm, question, artifacts, records,
-                                          {"recheck": recheck}, remaining)
+                                          {"recheck": recheck}, remaining,
+                                          supplier=alternative if mode in {"lazy", "targeted"} else None)
             for key, value in confirmation["used"].items():
                 charge(key, value)
             decisions.append(dict(approved=final, confirmation=confirmation, recheck=recheck))
@@ -215,10 +293,14 @@ class Serving:
             trace["confirmation"] = confirmation
             decision = decisions[0]
         final, confirmation = decision["approved"], decision["confirmation"]
+        if v2:
+            generation["winner"] = confirmation["selected"] if final else None
+            if generation["decision"] is None:
+                generation["decision"] = ("first_approved" if final else confirmation["reason"])
         barrier("post_final")
         return complete("approved" if final else confirmation["reason"] or "verification_rejected", final)
 
-    def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=()):
+    def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=(), *, supplier=None):
         if any(len(encode(candidate)) > WIRE_CAP for candidate in candidates):
             return None, dict(reason="candidate_wire_limit", used=dict.fromkeys(Usage.keys, 0), observations=[],
                               applied_proposals=[], setup_bytes=0, approved=False, selected=0, exhausted=False)
@@ -240,8 +322,12 @@ class Serving:
             clean = passed
             if not final:
                 passed = next(scripted, passed)
-            observations.append(dict(candidate=wires.index(wire), final=final, obligation=obligation,
-                                     passed=passed, clean=clean, probabilities=probabilities))
+            observation = dict(candidate=wires.index(wire), final=final, obligation=obligation,
+                               passed=passed, clean=clean, probabilities=probabilities)
+            if supplier and obligation == "joint_entailment" and not passed:
+                observation["failure"] = ("entailment" if any(normalize(artifact["answer"]) in normalize(claim)
+                                                              for claim in artifact["claims"]) else "attribution")
+            observations.append(observation)
             return 0 if passed else 1
 
         require(self.native is not None, "native TemporalConfirm library required for serving")
@@ -249,9 +335,16 @@ class Serving:
                      if wire != wires[0]]
         setup = encode(dict(initial=wires[0].decode(), proposals=[wire.decode() for _, wire, _ in proposals],
                             diagnostics=DIAGNOSTICS, finals=FINALS))
+        def supply(spent):
+            wire = supplier(spent, observations)
+            if wire is not None:
+                wires.append(wire)
+            return wire
+
         result = self.native.confirm(wires[0], setup, proposals, [encode(test) for test in DIAGNOSTICS],
-                                     [encode(test) for test in FINALS], caps, arm["recheck"], observe)
+                                     [encode(test) for test in FINALS], caps, arm["recheck"], observe,
+                                     supply=supply if supplier else None)
         result.update(observations=observations, setup_bytes=len(setup))
-        approved = ([wires[0], *(wire for _, wire, _ in proposals)][result["selected"]]
+        approved = ((wires if supplier else [wires[0], *(wire for _, wire, _ in proposals)])[result["selected"]]
                     if result["approved"] else None)
         return read_json(approved) if approved else None, result

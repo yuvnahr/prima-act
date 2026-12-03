@@ -134,6 +134,7 @@ def arguments():
     for name in ("worker-python", "prepared", "wheelhouse", "library", "panels", "alternate-models"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    parser.add_argument("--profile", choices=("legacy-v1", "development-v2"), default="legacy-v1")
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--include-certificates", action="store_true", help="run the retrieval-invariance development panel")
     return parser
@@ -144,6 +145,8 @@ def supervise(argv):
     args = parser.parse_args(argv)
     if os.name != "nt" or not 1 <= args.budget <= 18000 or args.frequency <= 0:
         parser.error("quick benchmarks require Windows and a budget from 1 to 18000 seconds")
+    if args.profile == "development-v2" and not args.include_certificates:
+        parser.error("development-v2 requires the certificate panel")
     entered = args.entered * NS // args.frequency
     clock = monotonic_clock(entered, args.boot_tick)
     deadline = entered + args.budget * NS
@@ -157,7 +160,7 @@ def supervise(argv):
         code = run_owned([args.controller, "-B", "-m", "prima_act.benchmarks.quick", *argv],
                          deadline - margin, args.run / "controller.log", clock=clock)
         if code == 0:
-            return int(json.loads(summary_path.read_bytes()).get("status") == "partial_report")
+            return int(json.loads(summary_path.read_bytes()).get("status") in {"partial_report", "partial_development"})
         reason = "deadline" if code is None else f"controller exit {code}"
     except KeyboardInterrupt:
         reason = "operator interrupt"

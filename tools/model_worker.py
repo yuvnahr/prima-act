@@ -193,8 +193,12 @@ class Models:
         elapsed = perf_counter() - before
         generated = output[0, ids.shape[-1]:]
         prefill = (marker.first - before) if marker.first is not None else elapsed
+        eos = model.generation_config.eos_token_id
+        eos = eos if isinstance(eos, list) else [eos]
+        stop = ("eos" if len(generated) and generated[-1].item() in eos else
+                "token_limit" if len(generated) == max_new_tokens else "other")
         return dict(text=tokenizer.decode(generated, skip_special_tokens=True), input_tokens=ids.shape[-1],
-                    output_tokens=len(generated), generation_seconds=elapsed, time_to_first_token_seconds=prefill,
+                    output_tokens=len(generated), stop=stop, generation_seconds=elapsed, time_to_first_token_seconds=prefill,
                     decode_seconds=elapsed - prefill,
                     cuda_stream_ns=round(cuda_start.elapsed_time(cuda_end) * 1_000_000) if cuda_start else 0,
                     peak_gpu_bytes=torch.cuda.max_memory_allocated() if self.device == "cuda" else None)

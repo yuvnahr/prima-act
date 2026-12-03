@@ -52,7 +52,7 @@ bool ready(const Report& report) {
 Result temporal_confirm(const Task& task, const Verifier& verifier,
                         const Limits& cap, bool confirm, Confirmation rule,
                         const Observer& observed, const ShamSize& sham_size,
-                        const ApplicationObserver& applied) {
+                        const ApplicationObserver& applied, const LazyProposal& supply) {
     const std::uint64_t q = task.tests.size();
     const bool strong = !task.final_tests.empty();
     if (q == 0 || q > unlimited / 8 || task.final_tests.size() > unlimited / 8 ||
@@ -68,6 +68,8 @@ Result temporal_confirm(const Task& task, const Verifier& verifier,
     for (const auto& a : task.proposals)
         if (a.target >= q)
             throw std::invalid_argument("proposal target out of range");
+    if (supply && (!strong || !task.proposals.empty()))
+        throw std::invalid_argument("lazy confirmation requires strong finals and no preloaded proposals");
     Result result{task.initial, false, false, {}};
     auto spend = [&](const Usage& cost) {
         if (!charge(result.used, cap, cost)) {
@@ -183,10 +185,20 @@ Result temporal_confirm(const Task& task, const Verifier& verifier,
             }
             if (strong) rejected.push_back(source);
         }
-        if (depth == 2)
+        if (result.exhausted || depth == 2)
             return false;
+        std::vector<Action> deferred;
+        if (supply && depth == 0) {
+            Action candidate;
+            if (supply(result.used, candidate)) {
+                if (candidate.target >= q)
+                    throw std::invalid_argument("deferred proposal target out of range");
+                deferred.push_back(std::move(candidate));
+            }
+        }
+        const auto& proposals = supply ? deferred : task.proposals;
         for (bool failed_target : {true, false}) {
-            for (const auto& a : task.proposals) {
+            for (const auto& a : proposals) {
                 if ((report[a.target] == Status::Fail) != failed_target || a.source == source)
                     continue;
                 const auto response = quote(a.source);
@@ -198,7 +210,7 @@ Result temporal_confirm(const Task& task, const Verifier& verifier,
                 }
                 if (!spend({2, 1, 0, 0, request.size() + response.size()}))
                     return false;
-                if (applied) applied(source, static_cast<std::size_t>(&a - task.proposals.data()));
+                if (applied) applied(source, static_cast<std::size_t>(&a - proposals.data()));
                 Report after;
                 if (!check(a.source, false, after))
                     return false;

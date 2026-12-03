@@ -114,6 +114,110 @@ def audit(trace, demands, events, arm, caps=CAPS):
     return audit_trace(trace, demands, events, arm, caps, records=RECORDS)
 
 
+@pytest.mark.parametrize("first,mode,calls,decision", [
+    ("ok", "lazy", 1, "first_approved"),
+    ("bad json", "one", 1, "one_only"),
+    ("bad json", "lazy", 2, "alternate"),
+    ("bad json", "targeted", 2, "alternate"),
+    ('{"answer":"UNKNOWN","claims":[],"citations":[]}', "targeted", 1, "unknown"),
+    ('{"answer":"X","claims":["X"],"citations":["E1"]}', "targeted", 2, "alternate"),
+])
+def test_deferred_generation_replays_single_ledger(first, mode, calls, decision):
+    class Reader(Model):
+        count_calls = 0
+
+        def generate(self, prompt, max_new_tokens):
+            self.count_calls += 1
+            answer = super().generate(prompt, max_new_tokens)
+            if self.count_calls == 1 and first != "ok":
+                answer["text"] = first
+            return answer
+
+        def entailment(self, premise, claims):
+            return [float(claim != "X") for claim in claims]
+
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation=mode, efficient=True,
+                                                             min_reader_ns=0, strict_reuse=False))
+    engine = Serving(Reader(), Native())
+    trace, demands = controlled([], arm, engine=engine)
+    attempt, = trace["rows"][0]["attempts"]
+    assert len(attempt["reader"]) == calls
+    assert attempt["generation_v2"]["decision"] == decision
+    assert attempt["charges"]["applications"] == (calls == 2)
+    assert bool(attempt["approved"]) is (decision in {"first_approved", "alternate"})
+    spec = dict(demands=demands, events=[], arm=arm, caps=CAPS, reader_output_cap=48,
+                certificate=configuration(arm, CAPS))
+    cells.audit_inference(trace, spec, RECORDS)
+    attempt["generation_v2"]["decision"] = "fabricated"
+    with pytest.raises(ValueError, match="disposition|schedule|reproduce"):
+        cells.audit_inference(trace, spec, RECORDS)
+
+
+@pytest.mark.parametrize("changes,seconds,reason", [
+    ({"reader_calls": 1}, 0, "reader_budget"),
+    ({"output_tokens": 10}, 0, "reader_budget"),
+    ({"work": 2}, 0, "confirmation_budget"),
+    ({"bytes": 560}, 0, "confirmation_budget"),
+    ({}, 90, "reader_slack"),
+])
+def test_deferred_candidate_respects_remaining_limits(changes, seconds, reason):
+    class Reader(Model):
+        def generate(self, prompt, max_new_tokens):
+            return dict(super().generate(prompt, max_new_tokens), text="malformed")
+
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="targeted", efficient=True,
+                                                             min_reader_ns=seconds, strict_reuse=False))
+    caps = CAPS | changes
+    trace, demands = controlled([], arm, caps, engine=Serving(Reader(), Native()))
+    attempt, = trace["rows"][0]["attempts"]
+    assert attempt["generation_v2"]["decision"] == reason
+    assert len(attempt["reader"]) == 1
+    cells.audit_inference(trace, dict(demands=demands, events=[], arm=arm, caps=caps, reader_output_cap=48,
+                                     certificate=configuration(arm, caps)), RECORDS)
+
+
+@pytest.mark.parametrize("retrieval,index,expected", [
+    ("fixed32", None, True), ("fixed32", "s085", True), ("prefix", "s085", False),
+    ("fixed32", "s000", False),
+])
+def test_strict_retry_rebuilds_snapshot_and_replays_reuse(retrieval, index, expected):
+    arm = dict(FIXED, retrieval=retrieval, scoring_profile=PROFILE,
+               serving_v2=dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=True))
+    caps = dict(CAPS, pairs=32, reader_calls=1) if index is None else CAPS
+    edit_event = edit(identity=index)
+
+    class Reader(Model):
+        def rerank(self, question, texts):
+            return [float("Service profile is" in text) for text in texts]
+
+        def generate(self, prompt, max_new_tokens):
+            generated = super().generate(prompt, max_new_tokens)
+            if "Service profile is P2." in prompt:
+                generated["text"] = generated["text"].replace("P1", "P2")
+            return generated
+
+    if index == "s000":
+        edit_event["record"] = source(index, "2", "Service profile is P2.", "2023-01-01")
+    trace, demands = controlled([edit_event], arm, caps, engine=Serving(Reader(), Native()))
+    row, = trace["rows"]
+    first, second = row["attempts"]
+    assert first["outcome"] == "stale_frontier" and first["approved"]["frontier"] == 0
+    assert not first.get("release_receipt")
+    assert bool(second["reuse"]["reused_pairs"]) is expected
+    assert ("reused_sha256" in second["reader"][0]) is expected
+    assert second["approved"]["frontier"] == second["frontier"] == second["applied"] == second["accepted"] == 1
+    assert second["charges"]["verifications"] == 2
+    assert bool(second["charges"].get("reader_calls")) is not expected
+    assert row["outcome"] == "published"
+    assert second["approved"]["answer"] == ("P2" if index == "s000" else "P1")
+    spec = dict(demands=demands, events=[edit_event], arm=arm, caps=caps, reader_output_cap=48,
+                certificate=configuration(arm, caps), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+    second["reuse"]["source_approval_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="reuse receipt"):
+        cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
 def test_certificate_seals_real_pool_and_scores_accepted_unapplied_truth(tmp_path, monkeypatch):
     event = edit()
     arm = with_certificate(FIXED)

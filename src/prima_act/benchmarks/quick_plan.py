@@ -1,5 +1,5 @@
 """Outcome-blind admission and comparable elapsed-time forecasts."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
 from .certificate import PANEL
@@ -7,6 +7,9 @@ from .certificate import PANEL
 
 SEED = 17
 SHORT_LIMIT = 900
+V2 = "development-v2"
+V2_POLICY = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=False)
+V2_MANDATORY = ("B00", "B01", "B03", "Development", "Model", "B02", f"{PANEL}-core", f"{PANEL}-refresh")
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,16 @@ CERT_STAGES = (
     Stage(f"{PANEL}-drift", WIKI, 1, 1, 4, 100, 1250, "legacy and canonical B/C without edits"),
     Stage(f"{PANEL}-stress", WIKI, 10, 2, 8, 125, 9600, "whole matched stress units over edit and deadline levels"),
 )
+
+
+V2_STAGES = tuple(
+    replace(stage, unit_size=3, paid_calls=63, unit="three-lineage pilot") if stage.id == "B02" else
+    replace(stage, full_size=3, unit_size=3, paid_calls=15, full_seconds=2000,
+            unit="three distinct open-loop blocks across five arms") if stage.id == f"{PANEL}-core" else
+    replace(stage, paid_calls=5, full_seconds=1250, unit="same-block strict restart, reuse, cert100 and full refresh")
+    if stage.id == f"{PANEL}-refresh" else stage
+    for stage in STAGES + CERT_STAGES
+) + (Stage(f"{PANEL}-policies", WIKI, 1, 1, 4, 75, 1250, "eager, one-only, lazy and targeted readers"),)
 
 
 def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verification_seconds=None):

@@ -13,11 +13,14 @@ param(
     [string]$OutputRoot = 'runs/quick-benchmarks',
     [ValidateSet('auto', 'cpu', 'cuda')][string]$Device = 'auto',
     [string]$Prepared,
+    [string]$ControllerPython,
     [string]$WorkerPython,
     [string]$Wheelhouse,
     [string]$Library,
     [string]$DevelopmentPanels,
     [string]$AlternateModels,
+    [ValidateSet('legacy-v1', 'development-v2')][string]$Profile = 'legacy-v1',
+    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$')][string]$RunId,
     [switch]$PlanOnly,
     [switch]$IncludeCertificates
 )
@@ -28,20 +31,24 @@ $ErrorActionPreference = 'Stop'
 $frequency = [Diagnostics.Stopwatch]::Frequency
 $end = $entered + $BudgetSeconds * $frequency
 $root = $PSScriptRoot
-$config = Join-Path $root '.venv/pyvenv.cfg'
-$controller = Join-Path $root '.venv/Scripts/python.exe'
-if (-not (Test-Path -LiteralPath $controller -PathType Leaf)) {
-    throw 'Prepare the CPython 3.14 controller environment in .venv first. See docs/quick-benchmarks.md.'
-}
-$base = Get-Content -LiteralPath $config | Where-Object { $_ -match '^home\s*=' } | Select-Object -First 1
-# Start the base executable directly so the handle being watched owns the job.
-$base = Join-Path (($base -split '=', 2)[1].Trim()) 'python.exe'
-$runName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-
 function Resolve-QuickPath([string]$RelativePath) {
     if ([IO.Path]::IsPathRooted($RelativePath)) { return [IO.Path]::GetFullPath($RelativePath) }
     [IO.Path]::GetFullPath((Join-Path $root $RelativePath))
 }
+
+$controller = Resolve-QuickPath $(if ($ControllerPython) { $ControllerPython } else { '.venv/Scripts/python.exe' })
+$config = Join-Path (Split-Path (Split-Path $controller)) 'pyvenv.cfg'
+if (-not (Test-Path -LiteralPath $controller -PathType Leaf) -or -not (Test-Path -LiteralPath $config -PathType Leaf)) {
+    throw 'Prepare a CPython 3.14 controller venv first. See docs/quick-benchmarks.md.'
+}
+$base = Get-Content -LiteralPath $config | Where-Object { $_ -match '^home\s*=' } | Select-Object -First 1
+# Start the base executable directly so the handle being watched owns the job.
+$base = Join-Path (($base -split '=', 2)[1].Trim()) 'python.exe'
+$runName = $RunId
+if (-not $runName) {
+    $runName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+}
+if ($Profile -eq 'development-v2' -and -not $IncludeCertificates) { throw 'development-v2 requires -IncludeCertificates.' }
 
 function Quote-QuickArgument([string]$Argument) {
     '"' + (($Argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
@@ -51,7 +58,7 @@ $run = Join-Path (Resolve-QuickPath $OutputRoot) $runName
 $arguments = @('-B', '-m', 'prima_act.benchmarks.quick_process', '--entered', "$entered",
     '--boot-tick', "$bootEntered", '--frequency', "$frequency", '--budget', "$BudgetSeconds",
     '--controller', $controller, '--run', $run,
-    '--root', $root, '--data', (Resolve-QuickPath $DatasetRoot), '--device', $Device)
+    '--root', $root, '--data', (Resolve-QuickPath $DatasetRoot), '--device', $Device, '--profile', $Profile)
 foreach ($item in @(@('prepared', $Prepared), @('worker-python', $WorkerPython), @('wheelhouse', $Wheelhouse),
                     @('library', $Library), @('panels', $DevelopmentPanels), @('alternate-models', $AlternateModels))) {
     if ($item[1]) { $arguments += @(('--' + $item[0]), (Resolve-QuickPath $item[1])) }

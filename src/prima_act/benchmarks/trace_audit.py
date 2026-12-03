@@ -134,7 +134,9 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
                     "invalid resource charge")
             used.update(charges)
             if config:
-                expect_retry = outcome == "stale_frontier" and arm["retry"] and i + 1 < 8 and used["pairs"] < caps["pairs"]
+                reusable = arm.get("serving_v2", {}).get("strict_reuse") and attempt.get("reuse_inputs")
+                expect_retry = (outcome == "stale_frontier" and arm["retry"] and i + 1 < 8
+                                and (used["pairs"] < caps["pairs"] or bool(reusable)))
                 require((i + 1 in retries[key]) == expect_retry, "experimental retry differs from its cap or release decision")
                 release = None
                 if item["order"] in cross:
