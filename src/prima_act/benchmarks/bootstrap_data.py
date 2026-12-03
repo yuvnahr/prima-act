@@ -176,7 +176,7 @@ def resolve_paths(args, device):
             optional[card] = "development reservations unavailable"
             continue
         try:
-            if card in OPTIONAL:
+            if card in OPTIONAL or card in PUBLIC_PANELS:
                 for file in files:
                     pinned_dataset(root, file, args.offline)
             else:

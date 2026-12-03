@@ -30,8 +30,6 @@ if locks:
         import torch
         import transformers
 
-        if torch_version[0].endswith("+cu126"):
-            assert torch.cuda.is_available(), "installed NVIDIA driver does not expose CUDA for the pinned worker"
     else:
         import matplotlib
         import pyarrow

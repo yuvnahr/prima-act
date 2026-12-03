@@ -7,8 +7,11 @@ DENIED = {"metadata_unavailable", "unknown_edit_scope", "required_authority_miss
 
 class Authority:
     def __init__(self, spec, records, edits):
-        require(spec["version"] == 1 and spec["mode"] in {"guard", "metadata"}
-                and len(spec["records"]) <= 64 and len(spec["scopes"]) <= 64, "unknown authority policy")
+        require(type(spec["version"]) is int and spec["version"] == 1 and spec["mode"] in {"guard", "metadata"}
+                and type(spec["complete"]) is bool and isinstance(spec["records"], list) and len(spec["records"]) <= 64
+                and isinstance(spec["scopes"], dict) and len(spec["scopes"]) <= 64
+                and all(type(value) is str and 0 < len(value) <= 256 for value in spec["scopes"].values()),
+                "unknown authority policy")
         self.spec = spec
         self.rows = {}
         known = {(row["source_id"], row["revision"]): row for row in records + [edit["record"] for edit in edits]}

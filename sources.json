@@ -276,9 +276,9 @@
       "upstream_path": "TemporalConfirm/v2/controller.hpp",
       "destination": "native/vendor/temporal/controller.hpp",
       "kind": "adapted",
-      "adaptation": "Declares an optional observer for admitted proposal applications.",
+      "adaptation": "Declares the proposal application observer and an optional deferred proposal for the versioned development confirmation entry point.",
       "upstream_sha256": "f2884345b047450aa4560d5b3e06ed8bda2e3e97123fe761ee87df4a6a1d1725",
-      "local_sha256": "2a77d6c401288d00ce121a4bac414bfe1bca362e748a10e8a08783fb22a3a2e5",
+      "local_sha256": "3edebcedc2b276937276c46aa62f534babcec701ac5d06d2d37807e08016944f",
       "git_blob": "8f0b64d652b6592b2c3832de105452957c570689"
     },
     {
@@ -286,9 +286,9 @@
       "upstream_path": "TemporalConfirm/v2/controller.cpp",
       "destination": "native/vendor/temporal/controller.cpp",
       "kind": "adapted",
-      "adaptation": "Emits parent and proposal indices after application admission and before the child diagnostic.",
+      "adaptation": "Emits application indices and admits one optional deferred proposal after incumbent checks in the same task ledger. With preloaded proposals it retains the historical confirmation path.",
       "upstream_sha256": "ae4bb6e2d9d118ff60b135f452dbbe4e15831b641339b06b7d46fdec8214fad0",
-      "local_sha256": "38cdf9fa5a804f0087b6ca157fc61429cbff0bd3bfcdac1d93aaf4e4d0aca13c",
+      "local_sha256": "2c486d3aa4a291f003f462864d8e3b7392164bf0110f93cc73fc5867bc2dab86",
       "git_blob": "311337b0456c14451fbfadb681987f373886e921"
     },
     {

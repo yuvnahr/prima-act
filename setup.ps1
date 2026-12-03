@@ -120,13 +120,15 @@ $cache = Join-Path $root 'runs/bootstrap'
 $setupDir = Join-Path $cache $stamp
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$saved = @{ Path = $env:Path; PYTHONPATH = $env:PYTHONPATH; PYTHONNOUSERSITE = $env:PYTHONNOUSERSITE }
+$saved = @{ Path = $env:Path; PYTHONPATH = $env:PYTHONPATH; PYTHONNOUSERSITE = $env:PYTHONNOUSERSITE
+            PIP_DISABLE_PIP_VERSION_CHECK = $env:PIP_DISABLE_PIP_VERSION_CHECK }
 $receipt = [ordered]@{ schema = 1; status = 'in_progress'; requested_device = $Device; offline = [bool]$Offline }
 $exitCode = 1
 $runPath = $null
 try {
     $env:PYTHONPATH = $null
     $env:PYTHONNOUSERSITE = '1'
+    $env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
     $git = (Get-Command git.exe -ErrorAction Stop).Source
     $check = & $git -C $root rev-parse --is-shallow-repository
     if ($LASTEXITCODE) { throw 'Use a full Git clone. A source ZIP is insufficient for B00 verification.' }
@@ -134,7 +136,8 @@ try {
         if ($Offline) { throw 'Offline setup requires a full clone. Online, run git fetch --unshallow from the authorized origin.' }
         Invoke-Required $git @('-C', $root, 'fetch', '--unshallow')
     }
-    Invoke-Required $git @('-C', $root, 'cat-file', '-e', 'b5ec46dc6809afebf80146a57592350099a1f377^{commit}')
+    & $git -C $root cat-file -e 'b5ec46dc6809afebf80146a57592350099a1f377^{commit}'
+    if ($LASTEXITCODE) { throw 'The historical fixture object is missing. Fetch the full main history from the authorized remote, or obtain a full Git bundle from the owner.' }
     $receipt.revision = & $git -C $root rev-parse HEAD
     if ($LASTEXITCODE) { throw 'Cannot resolve source revision.' }
     $receipt.tree = & $git -C $root rev-parse 'HEAD^{tree}'
@@ -180,6 +183,10 @@ try {
     $torch = if ($effective -eq 'cuda') { '2.9.1+cu126' } else { '2.9.1+cpu' }
     $receipt.worker = Get-PrimaEnvironment '.model-venv' '10' $Python310 $workerLock $torch $WorkerWheelhouse
     $worker = $receipt.worker.executable
+    if ($effective -eq 'cuda') {
+        & $worker -I -c 'import torch; raise SystemExit(not torch.cuda.is_available())'
+        if ($LASTEXITCODE) { throw 'The pinned Torch worker cannot access CUDA. Check the NVIDIA driver and CUDA_VISIBLE_DEVICES.' }
+    }
 
     if (-not $Wheelhouse) {
         $Wheelhouse = Join-Path $cache 'wheelhouse'
