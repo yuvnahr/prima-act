@@ -6,7 +6,8 @@ import shutil
 import sys
 from time import perf_counter_ns
 
-from .quick_plan import SEED, STAGES, SHORT_LIMIT, allocation, choose, compatible_timings, forecast, trace_window_seconds
+from .certificate import PANEL, PROFILE
+from .quick_plan import CERT_STAGES, SEED, STAGES, SHORT_LIMIT, allocation, choose, compatible_timings, forecast, trace_window_seconds
 from .quick_process import NS, arguments, atomic_json, monotonic_clock, run_owned
 from .quick_inputs import sha
 
@@ -36,9 +37,12 @@ class Scheduler:
         self.unreaped_model_job = False
         self.logs = args.run / "logs"
         self.logs.mkdir()
+        self.stages = STAGES + CERT_STAGES if getattr(args, "include_certificates", False) else STAGES
         self.plan = dict(purpose="development_only", schema=1, id=self.run.name, seed=SEED,
                          budget_seconds=args.budget, finalization_reserve_seconds=self.reserve / NS,
-                         short_conflict=False, stages=[forecast(stage, {}) for stage in STAGES])
+                         short_conflict=False, stages=[forecast(stage, {}) for stage in self.stages])
+        if getattr(args, "include_certificates", False):
+            self.plan["certificate_panel"] = dict(id=PANEL, profile=PROFILE, version=1)
         self.checkpoint("planning")
 
     def seconds_left(self):
@@ -48,6 +52,9 @@ class Scheduler:
         elapsed = (self.clock() - self.entered) / NS
         fields = {name: self.plan.get(name) for name in ("fingerprint", "hardware", "device", "effective_device",
                                                         "model", "comparison")}
+        if "certificate_panel" in self.plan:
+            fields["certificate_panel"] = self.plan["certificate_panel"]
+            fields["source_tree"] = self.plan.get("source_tree")
         atomic_json(self.run / "plan.json", self.plan)
         atomic_json(self.run / "matrix.json", list(self.rows.values()))
         atomic_json(self.run / "summary.json", dict(
@@ -121,7 +128,16 @@ class Scheduler:
         return {}
 
     def forecast(self, previous, measured=None, retrieval=None, verification=None):
-        rows = [forecast(stage, previous, measured, retrieval, verification) for stage in STAGES]
+        rows = [forecast(stage, previous, measured, retrieval, verification) for stage in self.stages]
+        for row in rows:
+            if row["id"].startswith(PANEL + "-"):
+                row.update(card=PANEL, certificate_unit=row["id"].removeprefix(PANEL + "-"), short=False)
+                if measured is not None:
+                    estimate = row["setup_seconds"] + row["paid_calls"] * max(2, measured * 1.35)
+                    if row["full_size"] == row["unit_size"]:
+                        estimate = max(estimate, row["full_seconds"])
+                    row.update(projected_seconds=estimate,
+                               sample_timing="paid callback and whole-unit allowance for canonical setup and latency variation")
         self.plan["stages"] = rows
         return {row["id"]: row for row in rows}
 
@@ -211,7 +227,7 @@ class Scheduler:
 
     def model_card(self, row, state, *, index=0, seconds=None):
         card = row.get("card", row["id"])
-        id = row["id"] if index == 0 else f"{card}-{index:03d}"
+        id = row["id"] if index == 0 else f"{row['id'] if card == PANEL else card}-{index:03d}"
         if self.unreaped_model_job:
             self.skip(id, "previous model-process termination exceeded its cleanup allowance", card=card, status="blocked")
             return False
@@ -225,6 +241,8 @@ class Scheduler:
             command.extend(("--natural-mode", row.get("mode", "accelerated")))
             if source_block := row.get("source_block"):
                 command.extend(("--source-block", source_block))
+        if card == PANEL:
+            command.extend(("--certificate-unit", row["certificate_unit"]))
         if row["coverage"] == "full":
             command.append("--full")
         return self.run_stage(id, command, seconds, card=card,
@@ -241,7 +259,7 @@ class Scheduler:
                        projected_seconds=max(row["projected_seconds"], row["setup_seconds"] + horizon))
 
     def compare(self, measured, rows, state):
-        model_rows = [rows[stage.id] for stage in STAGES if "Model" in stage.dependencies]
+        model_rows = [rows[stage.id] for stage in self.stages if "Model" in stage.dependencies]
         dev = self.run / "development/manifest.json"
         pending = []
         if self.plan.get("short_conflict"):
@@ -281,13 +299,22 @@ class Scheduler:
                 pending.append(row)
         decision = choose(pending, self.seconds_left())
         self.plan["short_conflict"] |= decision["short_conflict"]
-        for row in sorted(pending, key=lambda row: not row["short"]):
+        priority = {name: i for i, name in enumerate(("B02", "B07", *(stage.id for stage in CERT_STAGES)))}
+        for row in sorted(pending, key=lambda row: (not row["short"], priority.get(row["id"], 100)
+                                                   if "certificate_panel" in self.plan else 0)):
             self.price_trace(row, measured)
             if allocation(row) > self.seconds_left() or decision["short_conflict"] and not row["short"]:
                 self.skip(row["id"], "matched unit did not fit after protecting short work",
                           planned=row["selected_size"], forecast_seconds=allocation(row), card=row.get("card"))
             else:
                 self.model_card(row, state)
+            if row["id"] == f"{PANEL}-stress" and self.rows[row["id"]]["status"] == "complete/audited":
+                for index in range(1, 5):
+                    if allocation(row) > self.seconds_left():
+                        self.skip(f"{row['id']}-{index:03d}", "whole stress unit exceeds remaining budget", card=PANEL,
+                                  planned=row["selected_size"], forecast_seconds=allocation(row))
+                    else:
+                        self.model_card(row, state, index=index)
         primary = rows["B07"]
         if self.rows.get("B07", {}).get("status") != "complete/audited" or primary["coverage"] == "full":
             return
@@ -321,12 +348,14 @@ class Scheduler:
         state = self.input_state()
         if state:
             self.plan.update({key: state[key] for key in ("fingerprint", "hardware", "device", "available")})
+            if "certificate_panel" in self.plan:
+                self.plan["source_tree"] = state.get("source_tree")
         history = list(prior_summaries(self.run))
         prior = compatible_timings(history, state["fingerprint"]) if state else {}
         rows = self.forecast(prior)
         cpu = state or {"git": bool(shutil.which("git")), "compiler": bool(shutil.which("g++"))}
         unavailable = {} if cpu["git"] and cpu["compiler"] else {"B00": "needs Git and C++", "B01": "needs B00"}
-        for stage in STAGES:
+        for stage in self.stages:
             for dependency in stage.dependencies:
                 if reason := state.get("available", {}).get(dependency):
                     unavailable[stage.id] = reason

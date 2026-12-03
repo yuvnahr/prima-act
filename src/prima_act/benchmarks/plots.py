@@ -83,4 +83,46 @@ def render_tables(tables, path):
         ax.tick_params(axis="x", labelrotation=15)
         ax.legend()
         save(fig, "evidence-survival")
+    if cells := tables.get("certificate_cells"):
+        rows = [cell for cell in cells if cell["status"] == "complete/audited" and cell["edits_per_window"] is not None]
+        groups = defaultdict(list)
+        for row in rows:
+            groups[row["arm"], row["deadline_multiple"], row["edits_per_window"]].append(row)
+        if groups:
+            fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained", sharey=True)
+            for ax, endpoint in zip(axes, ("global_strict", "validated"), strict=True):
+                for arm, deadline in sorted({(arm, deadline) for arm, deadline, _ in groups}):
+                    rates = sorted(rate for key, limit, rate in groups if (key, limit) == (arm, deadline))
+                    values = [groups[arm, deadline, rate] for rate in rates]
+                    ax.plot(rates, [100 * sum(r["endpoints"][endpoint] for r in group) / sum(r["planned"] for r in group)
+                                    for group in values], marker="o", label=f"{arm} · deadline {deadline:g}×")
+                ax.set(title=endpoint.replace("_", " ").title(), xlabel="Scheduled edits per deadline window")
+            axes[0].set_ylabel("Supported on-time answers per offer (%)")
+            axes[1].legend(fontsize="x-small")
+            save(fig, "certificate-yields")
+        stops = defaultdict(lambda: defaultdict(int))
+        for row in cells:
+            for reason, count in row.get("proof_stops", {}).items():
+                intensity = row["edits_per_window"]
+                stops["Forced" if intensity is None else str(intensity)][reason] += count
+        if stops:
+            fig, ax = plt.subplots(figsize=(7.5, 4), layout="constrained")
+            levels = sorted(stops)
+            bottom = [0] * len(levels)
+            for reason in sorted({reason for values in stops.values() for reason in values}):
+                height = [stops[level][reason] for level in levels]
+                ax.bar(levels, height, bottom=bottom, label=reason.replace("_", " "))
+                bottom = [a + b for a, b in zip(height, bottom, strict=True)]
+            ax.set(xlabel="Scheduled edits per deadline window", ylabel="Release checks")
+            ax.legend(fontsize="small")
+            save(fig, "certificate-decisions")
+    if pairs := tables.get("certificate_pairs"):
+        fig, ax = plt.subplots(figsize=(7.5, 4), layout="constrained")
+        for label, y in (("rescued", 1), ("tie", 0), ("lost", -1)):
+            rows = [row for row in pairs if row["outcome"] == label]
+            ax.scatter([row["terminal_delta_ns"] / 1_000_000 for row in rows], [y] * len(rows), label=label)
+        ax.set(xlabel="Candidate minus control time to terminal (ms)", yticks=[-1, 0, 1])
+        ax.set_yticklabels(["Loss", "Tie", "Rescue"])
+        ax.axvline(0, color="0.6", linewidth=0.8)
+        save(fig, "certificate-rescues-losses")
     return names

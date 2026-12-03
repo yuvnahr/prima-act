@@ -1,6 +1,8 @@
 """Local inference subprocess. Install the pinned worker environment separately."""
 import json
+from base64 import b64encode
 from pathlib import Path
+from struct import pack
 import sys
 from time import perf_counter, process_time_ns
 
@@ -20,6 +22,7 @@ class Models:
         torch.set_num_threads(self.spec.get("cpu_threads", 4))
         self.loaded, self.vectors = {}, {}
         self.reader_tokenizer = None
+        self.canonical_encoder = None
 
     def profile(self):
         return dict(python=sys.version, torch=torch.__version__, transformers=transformers.__version__,
@@ -34,6 +37,7 @@ class Models:
         self.loaded.clear()
         self.vectors.clear()
         self.reader_tokenizer = None
+        self.canonical_encoder = None
         if self.device == "cuda":
             torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats()
@@ -86,6 +90,37 @@ class Models:
     def index(self, texts):
         self.vectors.update(zip(texts, self.encode(list(texts.values())), strict=True))
         return len(texts)
+
+    def canonical_encode(self, question=None, texts=()):
+        spec = self.spec["models"]["encoder"]
+        if spec.get("device", self.device) != "cpu" or spec["dtype"] != "float32" or spec.get("quantization"):
+            raise ValueError("canonical encoder requires unquantized CPU float32")
+        threads = torch.get_num_threads()
+        deterministic = torch.are_deterministic_algorithms_enabled()
+        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+        torch.set_num_threads(1)
+        torch.use_deterministic_algorithms(True)
+        try:
+            if self.canonical_encoder is None:
+                model = AutoModel.from_pretrained(self.root / spec["directory"], local_files_only=True,
+                                                  dtype=torch.float32, use_safetensors=True,
+                                                  attn_implementation="eager").to("cpu").eval()
+                self.canonical_encoder = self.tokenizing("encoder"), model
+            tokenizer, model = self.canonical_encoder
+            encoded = []
+            # Each text determines the shape of its own encoder call.
+            inputs = [spec["query_prefix"] + question, *texts] if question is not None else texts
+            with torch.backends.mkldnn.flags(enabled=False):
+                for text in inputs:
+                    batch = tokenizer([text], return_tensors="pt", padding=False, truncation=True,
+                                      max_length=spec["max_length"])
+                    values = model(**batch).last_hidden_state[0, 0].float()
+                    vector = torch.nn.functional.normalize(values, dim=0).tolist()
+                    encoded.append(b64encode(pack(f"<{len(vector)}f", *vector)).decode("ascii"))
+            return encoded
+        finally:
+            torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
+            torch.set_num_threads(threads)
 
     def retain(self, identities):
         self.vectors = {key: self.vectors[key] for key in identities if key in self.vectors}
@@ -168,8 +203,10 @@ class Models:
 def main():
     models = Models(Path(sys.argv[1]), sys.argv[2])
     operations = {name: getattr(models, name) for name in
-                  ("profile", "reset", "index", "retain", "rank", "rerank", "entailment", "count", "generate")}
+                  ("profile", "reset", "index", "retain", "rank", "rerank", "entailment", "count", "generate",
+                   "canonical_encode")}
     for line in sys.stdin.buffer:
+        name, cpu = None, process_time_ns()
         try:
             request = json.loads(line)
             name = request.pop("op")
@@ -184,6 +221,8 @@ def main():
             response = dict(result=result, compute=compute)
         except Exception as exc:
             response = dict(error=f"{type(exc).__name__}: {exc}")
+            if name == "canonical_encode":
+                response["compute"] = {"canonical_encode_cpu_ns": process_time_ns() - cpu}
         print(json.dumps(response, allow_nan=False), flush=True)
 
 

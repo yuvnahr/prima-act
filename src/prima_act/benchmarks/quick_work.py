@@ -211,6 +211,8 @@ def run_calibration(args, worker):
 
 def main():
     from contextlib import ExitStack
+    from .certificate import PANEL
+    from .certificate_panel import UNITS, run_panel as run_certificate_panel
     from .quick_panels import run_panel
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -222,9 +224,12 @@ def main():
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
     parser.add_argument("--source-block")
+    parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
     add_worker_arguments(parser)
     args = parser.parse_args()
+    if (args.card == PANEL) != bool(args.certificate_unit):
+        parser.error(f"--certificate-unit is required for {PANEL} only")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:
@@ -267,7 +272,10 @@ def main():
                                            max(2 * NS, draft.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
                                            draft.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
                                            file_hash(manifest) if manifest.is_file() else None)
-                if args.card in {"B07", "B09", "B10", "B11"}:
+                if args.card == PANEL:
+                    result = run_certificate_panel(args.out, args.development, design, serving,
+                                                   args.certificate_unit, index=args.index)
+                elif args.card in {"B07", "B09", "B10", "B11"}:
                     result = run_matched(args, design, serving)
                 else:
                     result = run_panel(args, worker, serving, design)

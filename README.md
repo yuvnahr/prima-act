@@ -25,3 +25,6 @@ requires the explicit `-EstimationOnly` option.
 
 See [benchmark operation and evidence](docs/benchmarks.md) for individual
 commands, label requirements and release receipts.
+
+The separate Windows quick runner accepts `-IncludeCertificates` for the
+development-only retrieval-invariance experiment. See the [release contract and reproduction commands](docs/certificates.md).

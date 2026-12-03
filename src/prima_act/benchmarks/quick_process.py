@@ -135,6 +135,7 @@ def arguments():
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument("--include-certificates", action="store_true", help="run the retrieval-invariance development panel")
     return parser
 
 

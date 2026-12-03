@@ -2,6 +2,8 @@
 from dataclasses import asdict, dataclass
 from math import isfinite
 
+from .certificate import PANEL
+
 
 SEED = 17
 SHORT_LIMIT = 900
@@ -46,6 +48,17 @@ STAGES = (
 )
 
 
+CERT_STAGES = (
+    Stage(f"{PANEL}-core", WIKI, 2, 2, 8, 130, 3000, "two natural offers per arm in one complete four-arm block"),
+    Stage(f"{PANEL}-gate", WIKI, 5, 5, 6, 160, 1250, "paid forced safe, unsafe, tie, amendment and fresh rerun"),
+    Stage(f"{PANEL}-depth", WIKI, 1, 1, 4, 100, 1250, "B and fixed32 matched protection depths"),
+    Stage(f"{PANEL}-admission", WIKI, 1, 1, 2, 135, 900, "adaptive always-probe and admission pair"),
+    Stage(f"{PANEL}-refresh", WIKI, 1, 1, 3, 100, 900, "forced strict retry and paid full dense refresh pair"),
+    Stage(f"{PANEL}-drift", WIKI, 1, 1, 4, 100, 1250, "legacy and canonical B/C without edits"),
+    Stage(f"{PANEL}-stress", WIKI, 10, 2, 8, 125, 9600, "whole matched stress units over edit and deadline levels"),
+)
+
+
 def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verification_seconds=None):
     measured = prior.get(stage.id)
     known = type(measured) in (int, float) and isfinite(measured) and measured >= 0
@@ -81,6 +94,12 @@ def trace_window_seconds(row, deadline, reference_rate):
         return sum(2 * (deadline + count / (multiple * reference_rate)) for multiple in (0.3, 0.7, 1.2))
     if row["id"] in {"B10", "B11"}:
         return row["paid_calls"] / row["unit_size"] * (deadline + count / rate)
+    if row["id"].startswith(PANEL + "-"):
+        unit = row["id"].removeprefix(PANEL + "-")
+        if unit in {"gate", "drift", "depth", "refresh"}:
+            return 0
+        return row["paid_calls"] * (deadline + (1 / rate if unit in {"core", "stress"} else 0)) / (
+            2 if unit in {"core", "stress"} else 1)
     return 0
 
 
@@ -117,6 +136,6 @@ def compatible_timings(summaries, fingerprint):
                 comparable = all(prior.get(key) == fingerprint.get(key) for key in ("host", "code", "working_source_sha256"))
             if not comparable:
                 continue
-            if row.get("status") == "complete/audited" and row.get("coverage") == "full":
+            if row.get("status") == "complete/audited" and row.get("coverage") == "full" and not row["id"].startswith(PANEL):
                 estimates.setdefault(row["id"], row["elapsed_seconds"])
     return estimates

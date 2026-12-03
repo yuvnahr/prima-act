@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import pytest
 
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
+from prima_act.benchmarks.certificate import PANEL
 from prima_act.benchmarks.quick import Scheduler
 from prima_act.benchmarks import quick_panels
 from prima_act.benchmarks.quick_plan import SEED, STAGES, choose, compatible_timings, forecast
@@ -67,6 +68,25 @@ def test_fake_clock_allocates_one_origin_and_keeps_partial_receipts(tmp_path):
     assert scheduler.rows["third"]["reason"].startswith("launch failure")
     assert not scheduler.run_stage("late", ["fast"], 10)
     assert scheduler.rows["late"]["status"] == "omitted"
+
+
+def test_certificate_forecasts_are_opt_in_and_keep_baseline_ids(tmp_path):
+    off, on = tmp_path / "off", tmp_path / "on"
+    off.mkdir()
+    on.mkdir()
+    args = dict(entered=0, frequency=NS, budget=18000)
+    ordinary = Scheduler(SimpleNamespace(run=off, **args), [], clock=lambda: 0)
+    enabled = Scheduler(SimpleNamespace(run=on, include_certificates=True, **args), [], clock=lambda: 0)
+    baseline, extended = ordinary.forecast({}, 10), enabled.forecast({}, 10)
+    assert all(extended[key] == row for key, row in baseline.items())
+    assert "certificate_panel" not in ordinary.plan and enabled.plan["certificate_panel"]["id"] == PANEL
+    core = extended[f"{PANEL}-core"]
+    assert core["selected_size"] == core["unit_size"] == 2
+    assert core["paid_calls"] == 4 * core["selected_size"]
+    assert core["projected_seconds"] >= 3000
+    statuses = [dict(fingerprint="host", timings=[dict(id=f"{PANEL}-core", status="complete/audited", coverage="full",
+                                                        elapsed_seconds=3)])]
+    assert compatible_timings(statuses, "host") == {}
 
 
 def test_development_prepare_and_grid_never_read_reserved_truth(tmp_path, monkeypatch):

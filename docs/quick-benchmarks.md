@@ -74,6 +74,8 @@ Quick preflight checks assets individually and uses eligible local caches.
 ```powershell
 .\Run-QuickBenchmarks.ps1 -PlanOnly -BudgetSeconds 60
 .\Run-QuickBenchmarks.ps1 -BudgetSeconds 1800
+.\Run-QuickBenchmarks.ps1 -IncludeCertificates -PlanOnly -BudgetSeconds 60
+.\Run-QuickBenchmarks.ps1 -IncludeCertificates -BudgetSeconds 18000
 .\Run-QuickBenchmarks.ps1 -Library runs/benchmark-repair-native/libprima_act_native.dll -BudgetSeconds 1800
 ```
 
@@ -164,3 +166,8 @@ A favorable small panel merits more compute when the effect repeats across
 distinct matched blocks, the claimed rescues reconcile to the traces, and
 the paid-work gains persist after retries and verification. Stable evidence
 from untouched groups is a separate publication requirement.
+
+`-IncludeCertificates` adds a separate development grid and plots. The
+runner prices complete matched units within the original clock after
+protecting short work. Install the repository's `.[report]` extra before
+launching the enabled run. See [certificate methods and evidence](certificates.md).

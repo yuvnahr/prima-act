@@ -2,14 +2,21 @@
 from collections import Counter, defaultdict, deque
 
 from ..wire import digest, encode, read_json, require
+from .certificate import configuration
+from .certificate_audit import CertificateAudit
 
 
-def audit_trace(trace, demands, events, arm, caps):
+def audit_trace(trace, demands, events, arm, caps, *, records=None):
+    config = configuration(arm, caps)
+    if config is None:
+        require(not {"certificate_configuration", "canonical_evidence", "certificate_arm", "certificate_caps"} & trace.keys(),
+                "experimental evidence requires an experimental arm")
     offers = {row["id"]: row for row in demands}
     edits = {row["id"]: row for row in events}
     require(len(offers) == len(demands) and len(edits) == len(events), "duplicate public trace key")
     offered, edit_offers, accepted, applied = {}, {}, [], 0
     queue, encountered, captures, certificates, finished = deque(), defaultdict(list), defaultdict(list), defaultdict(list), {}
+    slices, retries = defaultdict(list), defaultdict(set)
     previous = -1
     active = None
     for index, item in enumerate(trace["history"]):
@@ -29,6 +36,9 @@ def audit_trace(trace, demands, events, arm, caps):
         elif kind == "accepted":
             require(event in edit_offers and event not in accepted and item["sequence"] == len(accepted) + 1,
                     "edit accepted out of order")
+            if config:
+                prior = trace["history"][index - 1]
+                require(prior["kind"] == "edit_offered" and prior["event"] == event, "edit acceptance is not atomic")
             accepted.append(event)
         elif kind == "applied":
             require(active is None and applied < len(accepted) and event == accepted[applied]
@@ -43,10 +53,22 @@ def audit_trace(trace, demands, events, arm, caps):
             require(active == demand and item["snapshot"] == applied
                     and len(captures[demand]) == len(certificates[demand]), "invalid capture")
             captures[demand].append(applied)
+        elif kind == "certificate_slice":
+            require(config and arm.get("certificate_mode") and active == demand
+                    and len(captures[demand]) == len(certificates[demand]) + 1
+                    and item["applied"] == applied and item["accepted"] == len(accepted)
+                    and type(item["attempt"]) is int and item["attempt"] == len(encountered[demand])
+                    and type(item["lock_wait_ns"]) is int and 0 <= item["lock_wait_ns"] <= time,
+                    "probe slice is inconsistent with the sequencer")
+            slices[demand, item["attempt"]].append(item)
         elif kind == "certificate":
             require(active == demand and len(captures[demand]) == len(certificates[demand]) + 1
                     and item["snapshot"] == captures[demand][-1] and item["applied"] == applied
                     and item["accepted"] == len(accepted), "certification frontier differs from event replay")
+            if "proof_sha256" in item:
+                require(config and type(item["attempt"]) is int and item["attempt"] == len(encountered[demand])
+                        and type(item["final_lock_wait_ns"]) is int and 0 <= item["final_lock_wait_ns"] <= time,
+                        "final proof sample is inconsistent with the sequencer")
             certificates[demand].append(item)
         elif kind in {"retry", "terminal"}:
             require(active == demand and demand not in finished, "unexpected demand disposition")
@@ -56,6 +78,7 @@ def audit_trace(trace, demands, events, arm, caps):
                 check = certificates[demand][-1]
                 require(check["time"] < offers[demand]["deadline"] and check["accepted"] != check["snapshot"]
                         and check["artifact_sha256"], "retry had no timely stale approval")
+                retries[demand].add(len(encountered[demand]))
                 queue.append(demand)
             else:
                 finished[demand] = item
@@ -65,6 +88,18 @@ def audit_trace(trace, demands, events, arm, caps):
             "offered, accepted and terminal ledger did not reconcile")
     rows = {row["id"]: row for row in trace["rows"]}
     require(offers.keys() == rows.keys() and len(rows) == len(trace["rows"]), "missing or duplicate terminal rows")
+    cross = set()
+    if config:
+        ordered = [edits[event] for event in accepted]
+        scorer = CertificateAudit(trace, records, ordered, arm, caps)
+        checked = sorted((item["order"], key, i, item) for key in offers for i, item in enumerate(certificates[key], 1))
+        spent = Counter()
+        for order, key, number, sample in checked:
+            attempt = rows[key]["attempts"][number - 1]
+            if scorer.attempt(attempt, offers[key], sample, slices[key, number], ordered, spent[key]):
+                cross.add(order)
+            spent[key] += attempt["charges"].get("certificate_pairs", 0)
+        require(scorer.seen_queries == scorer.queries.keys(), "unbound canonical query evidence")
     for key, offer in offers.items():
         row, terminal = rows[key], finished[key]
         attempts = row["attempts"]
@@ -88,7 +123,7 @@ def audit_trace(trace, demands, events, arm, caps):
                 outcome = "deadline"
             elif not payload:
                 outcome = attempt["reason"]
-            elif arm["strict"] and item["accepted"] != item["snapshot"]:
+            elif arm["strict"] and item["accepted"] != item["snapshot"] and item["order"] not in cross:
                 outcome = "stale_frontier"
             else:
                 outcome = "published"
@@ -98,6 +133,23 @@ def audit_trace(trace, demands, events, arm, caps):
             require(all(field in caps and type(value) is int and value >= 0 for field, value in charges.items()),
                     "invalid resource charge")
             used.update(charges)
+            if config:
+                expect_retry = outcome == "stale_frontier" and arm["retry"] and i + 1 < 8 and used["pairs"] < caps["pairs"]
+                require((i + 1 in retries[key]) == expect_retry, "experimental retry differs from its cap or release decision")
+                release = None
+                if item["order"] in cross:
+                    release = dict(version=1, contract="retrieval-invariance-v1", sample=item["order"],
+                                   snapshot=item["snapshot"], accepted=item["accepted"], checked_at=item["time"],
+                                   approved_sha256=item["artifact_sha256"], proof_sha256=item["proof_sha256"])
+                require(attempt.get("release_receipt") == release and
+                        (i != len(attempts) - 1 or row.get("release_receipt") == release),
+                        "published bytes lack their own release receipt")
+                if "release_proof" in attempt:
+                    require(type(attempt.get("final_lock_ns")) is int and
+                            0 <= attempt["final_lock_ns"] <= terminal["time"] - item["time"],
+                            "invalid final certificate lock interval")
+            else:
+                require("release_proof" not in attempt and "canonical" not in attempt, "unexpected experimental attempt evidence")
         require(all(value <= caps[field] for field, value in used.items()) and dict(used) == row["used"],
                 "terminal resources do not reconcile")
         if len(encountered[key]) > len(attempts):
@@ -115,4 +167,7 @@ def audit_trace(trace, demands, events, arm, caps):
                     "released bytes differ from the approved object")
         else:
             require(wire is None and terminal["artifact_sha256"] is None, "miss contains publication bytes")
-    return dict(offered=len(offers), edits=len(accepted), publications=sum(row["artifact"] is not None for row in rows.values()))
+    result = dict(offered=len(offers), edits=len(accepted), publications=sum(row["artifact"] is not None for row in rows.values()))
+    if config:
+        result.update(certificate_version=1, certified_releases=len(cross), reference=scorer.reference, adaptive=scorer.adaptive)
+    return result

@@ -1,0 +1,313 @@
+from base64 import b64encode
+from collections import Counter
+from copy import deepcopy
+from itertools import product
+from math import sqrt
+from random import Random
+from struct import pack
+from threading import Event, Thread
+
+import pytest
+
+from prima_act.benchmarks import cells
+from prima_act.benchmarks.certificate import DIMENSIONS, PROFILE, configuration, with_certificate
+from prima_act.benchmarks.data import citation, source
+from prima_act.benchmarks.replay import Stream
+from prima_act.benchmarks.scoring import score_trace
+from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
+from prima_act.benchmarks.trace_audit import audit_trace
+from prima_act.native import Native
+from prima_act.prefix_replay import stage_features, stage_probability
+from prima_act.wire import digest, encode
+
+
+RECORDS = [source(f"s{i:03}", "1", "Service profile is P1." if not i else f"Distractor {i}.", "2022-01-01")
+           for i in range(103)]
+DEMAND = dict(id="offer", question="What is the service profile?", arrival=0, deadline=90)
+CAPS = dict(LIMITS, certificate_pairs=32)
+FIXED = dict(ARMS["B"], retrieval="fixed32")
+
+
+def blob(score):
+    return b64encode(pack(f"<{DIMENSIONS}f", score, sqrt(1 - score * score), *([0] * (DIMENSIONS - 2)))).decode()
+
+
+class Model:
+    provenance = {"model": "deterministic test encoder"}
+
+    def __init__(self, hook=lambda: None):
+        self.compute = Counter()
+        self.hook = hook
+
+    def canonical_encode(self, *, question=None, texts=()):
+        self.compute["canonical_encode_cpu_ns"] += 1
+        values = [1] if question else []
+        for text in texts:
+            if text.startswith("Edit "):
+                self.hook()
+                values.append(float(text.split()[1]))
+            elif text.startswith("Distractor "):
+                values.append((200 - int(text.split()[1][:-1])) / 200)
+            else:
+                values.append(1)
+        return [blob(score) for score in values]
+
+    def rerank(self, question, texts):
+        return [float(text == RECORDS[0]["text"]) for text in texts]
+
+    def count(self, prompt):
+        return len(prompt.split())
+
+    def generate(self, prompt, max_new_tokens):
+        return dict(text='{"answer":"P1","claims":["Service profile is P1."],"citations":["E1"]}',
+                    input_tokens=self.count(prompt), output_tokens=10)
+
+    def entailment(self, premise, claims):
+        return [1.0] * len(claims)
+
+
+def edit(i=0, *, score=-0.5, identity=None, arrival=0):
+    return dict(id=f"edit-{i}", arrival=arrival,
+                record=source(identity or f"new-{i}", str(i + 2), f"Edit {score} public passage.", "2023-01-01"))
+
+
+def controlled(events, arm, caps=CAPS, *, engine=None, on_phase=None, stagger=False, deadline=90):
+    request = dict(DEMAND, deadline=deadline)
+    rows = []
+    counter = [0]
+    stream = Stream(RECORDS, lambda: counter[0])
+    engine = engine or Serving(Model(), Native())
+    canonical = engine.canonical or engine.prepare_canonical(RECORDS, arm)
+    rest = iter(events)
+
+    def barrier(name, _request, n):
+        if n == 1 and name == "during_encode":
+            for event in next_batch():
+                stream.edit(event)
+        if n == 1 and stagger and name == "certificate_round_done":
+            for event in next_batch():
+                stream.edit(event)
+        if on_phase:
+            on_phase(name, n, stream, counter)
+
+    def next_batch():
+        if stagger:
+            event = next(rest, None)
+            return [event] if event else []
+        return rest
+
+    stream.offer(request)
+    while stream.queue:
+        stream.admit()
+        stream.turn(stream.queue.popleft(), engine.attempt, arm, caps, barrier, rows.append, canonical)
+    stream.admit()
+    return dict(rows=rows, history=stream.history, clock="simulated_ticks", certificate_configuration=configuration(arm, caps),
+                certificate_arm=arm, certificate_caps=caps, canonical_evidence=canonical.evidence,
+                certificate_entailment_threshold=0.5), [request]
+
+
+def truth(_demand, latest, _eligible):
+    return dict(aliases=["P2" if "new-0" in latest else "P1"], support_sets=[[citation(latest["s000"])]])
+
+
+def audit(trace, demands, events, arm, caps=CAPS):
+    return audit_trace(trace, demands, events, arm, caps, records=RECORDS)
+
+
+def test_certificate_seals_real_pool_and_scores_accepted_unapplied_truth(tmp_path, monkeypatch):
+    event = edit()
+    arm = with_certificate(FIXED)
+    case = dict(demands=[DEMAND], events=[event], arm=arm, caps=CAPS, corpus_sha256=digest(encode(RECORDS)),
+                certificate=configuration(arm, CAPS), model=Model.provenance)
+    engine = Serving(Model(), Native())
+
+    def test_schedule(*_args, **_kwargs):
+        return controlled([event], arm, engine=engine)[0]
+
+    monkeypatch.setattr(cells, "run_trace", test_schedule)
+    cells.materialize_cell(tmp_path / "cell", case, RECORDS, engine)
+    receipt = cells.verify_cell(tmp_path / "cell", RECORDS)
+    assert receipt["certified_releases"] == 1 and receipt["reference"][0]["depth"] == 100
+    score = cells.score_cell(tmp_path / "cell", RECORDS, truth)
+    row, = score["rows"]
+    assert score["false_certifications"] == 0 and score["harmful_releases"] == 1
+    assert row["capture_correct"] and not row["correct"] and row["accepted_frontier"] == 1
+    assert score["endpoints"] == {"global_strict": 0, "validated": 0, "application": 0}
+
+
+@pytest.mark.parametrize("mode,depth,cross", [("cert100", 100, 0), ("certFixed", 32, 1), ("refresh", 100, 0)])
+def test_tail_edit_distinguishes_consumed_prefix_from_top100(mode, depth, cross):
+    arm = with_certificate(FIXED, mode)
+    events = [edit(identity="s085")]
+    trace, demands = controlled(events, arm)
+    result = audit(trace, demands, events, arm)
+    proof = trace["rows"][0]["attempts"][0]["release_proof"]
+    assert proof["depth"] == depth and result["certified_releases"] == cross
+    if cross:
+        assert result["reference"][0]["full_pool_changed"]
+    else:
+        assert len(trace["rows"][0]["attempts"]) == 2
+
+
+@pytest.mark.parametrize("n,cross", [(7, 1), (8, 1), (9, 0)])
+def test_round_eight_allows_one_final_resample(n, cross):
+    arm = with_certificate(FIXED)
+    events = [edit(i) for i in range(n)]
+    trace, demands = controlled(events, arm, stagger=True)
+    assert audit(trace, demands, events, arm)["certified_releases"] == cross
+    attempt = trace["rows"][0]["attempts"][0]
+    assert attempt["charges"]["certificate_pairs"] == min(n, 8)
+    assert len(attempt["release_proof"]["rounds"]) == min(n, 8)
+    if not cross:
+        assert next(row for row in trace["history"] if row["kind"] == "certificate")["stop"] == "round_limit"
+
+
+@pytest.mark.parametrize("cap,charged,cross", [(0, 0, 0), (1, 0, 0), (2, 2, 1), (3, 2, 1)])
+def test_dense_pair_cap_is_independent_of_reranking(cap, charged, cross):
+    arm = with_certificate(FIXED)
+    caps = dict(CAPS, certificate_pairs=cap)
+    events = [edit(0), edit(1)]
+    trace, demands = controlled(events, arm, caps)
+    assert audit(trace, demands, events, arm, caps)["certified_releases"] == cross
+    assert trace["rows"][0]["used"].get("certificate_pairs", 0) == charged
+    assert trace["rows"][0]["used"]["pairs"] == (32 if cross else 64)
+
+
+@pytest.mark.parametrize("tick,cross", [(89, 1), (90, 0), (91, 0)])
+def test_deadline_is_checked_after_probe(tick, cross):
+    arm, events = with_certificate(FIXED), [edit()]
+
+    def phase(name, number, stream, clock):
+        if name == "certificate_round_done":
+            clock[0] = tick
+
+    trace, demands = controlled(events, arm, on_phase=phase)
+    assert audit(trace, demands, events, arm)["certified_releases"] == cross
+    assert trace["rows"][0]["checked_at"] == tick
+
+
+def test_producer_advances_while_probe_is_blocked():
+    begin, done = Event(), Event()
+    arm, events = with_certificate(FIXED), [edit(0), edit(1)]
+    worker = None
+
+    def waiting():
+        begin.set()
+        assert done.wait(2)
+
+    def phase(name, number, stream, clock):
+        nonlocal worker
+        if name == "certificate_probe" and worker is None:
+            def producer():
+                assert begin.wait(2)
+                stream.edit(events[1])
+                done.set()
+            worker = Thread(target=producer)
+            worker.start()
+
+    trace, demands = controlled(events[:1], arm, engine=Serving(Model(waiting), Native()), on_phase=phase)
+    worker.join(timeout=2)
+    assert not worker.is_alive() and audit(trace, demands, events, arm)["certified_releases"] == 1
+    assert len(trace["rows"][0]["attempts"][0]["release_proof"]["rounds"]) == 2
+
+
+def test_forged_below_floor_score_fails_after_redigest_and_in_direct_scoring():
+    arm, events = with_certificate(FIXED), [edit()]
+    trace, demands = controlled(events, arm)
+    assert score_trace(trace, demands, events, RECORDS, truth)["certified_releases"] == 1
+    forged = deepcopy(trace)
+    proof = forged["rows"][0]["attempts"][0]["release_proof"]
+    proof["rounds"][0]["rows"][0]["score"] = -0.4
+    next(row for row in forged["history"] if row["kind"] == "certificate")["proof_sha256"] = digest(encode(proof))
+    with pytest.raises(ValueError, match="certificate row, score"):
+        score_trace(forged, demands, events, RECORDS, truth)
+
+
+def test_exhaustive_three_edit_oracle():
+    initial = dict(enumerate((4, 2, 1, 0)))
+    accepted = Counter()
+    for sequence in product(product(range(5), repeat=2), repeat=3):
+        revisions = {k: (0, v) for k, v in initial.items()}
+        for index, (k, value) in enumerate(sequence, 1):
+            revisions[k] = (index, value)
+        rebuilt = sorted(revisions, key=lambda k: (-revisions[k][1], k))
+        for depth in (1, 2):
+            safe = all(k >= depth and value < initial[depth - 1] for k, value in sequence)
+            unchanged = [(k, revisions[k][0]) for k in rebuilt[:depth]] == [(k, 0) for k in range(depth)]
+            assert not safe or unchanged
+            accepted[depth] += safe
+            accepted["conservative"] += depth == 2 and unchanged and not safe
+    assert accepted == {1: 4096, 2: 216, "conservative": 981}
+
+
+def test_unknown_or_lexical_policy_refused_on_opt_in():
+    for policy in ("probe68", "native_dense", "hybrid", "random68", "unknown"):
+        with pytest.raises(ValueError, match="unsupported canonical arm"):
+            with_certificate(dict(FIXED, retrieval=policy))
+    assert configuration(dict(FIXED, scoring_profile=PROFILE), CAPS)["version"] == 1
+
+
+@pytest.mark.parametrize("failure,reason", [("admission", "admission_slack"), ("missing", "no_timing_bin"),
+                                            ("worker", "probe_error"), ("short", "probe_error")])
+def test_admission_and_failed_dispatch_preserve_work(failure, reason):
+    table = None
+    if failure in {"admission", "missing"}:
+        table = dict(version=1, final_ns=1, bins={"miss:1": 90} if failure == "admission" else {})
+    arm = with_certificate(FIXED, admission=table)
+    events = [edit()]
+
+    class FaultModel(Model):
+        failed = False
+
+        def canonical_encode(self, *, question=None, texts=()):
+            if not question and any(text.startswith("Edit ") for text in texts) and not self.failed:
+                self.failed = True
+                self.compute["canonical_encode_cpu_ns"] += 1
+                if failure == "worker":
+                    raise BrokenPipeError("model exited")
+                return []
+            return super().canonical_encode(question=question, texts=texts)
+
+    model = FaultModel() if failure in {"worker", "short"} else Model()
+    trace, demands = controlled(events, arm, engine=Serving(model, Native()))
+    assert audit(trace, demands, events, arm)["certified_releases"] == 0
+    attempt = trace["rows"][0]["attempts"][0]
+    row, = attempt["release_proof"]["rounds"]
+    assert row["stop"] == reason
+    assert row["charged"] == int(failure in {"worker", "short"})
+    if row["charged"]:
+        assert attempt["release_compute"]["canonical_encode_cpu_ns"] == 2
+
+
+@pytest.mark.parametrize("identity,cross", [("a-first", 0), ("z-last", 0)])
+def test_both_exact_tie_orders_fail_closed(identity, cross):
+    arm, events = with_certificate(FIXED), [edit(identity=identity, score=0.505)]
+    trace, demands = controlled(events, arm)
+    assert audit(trace, demands, events, arm)["certified_releases"] == cross
+    assert trace["rows"][0]["attempts"][0]["release_proof"]["rounds"][0]["rows"][0]["kind"] == "entrant"
+
+
+def test_frozen_prefixrisk_flips_on_tail_only_change():
+    rng = Random(3109)
+    for i in range(588):
+        n = 32 if i % 2 else 64
+        top, gap = rng.uniform(.25, .95), rng.uniform(.001, .5)
+        head = [top - gap * j / n for j in range(n)]
+        low = rng.uniform(-.98, head[-1] - .002)
+        center, spread = rng.uniform(-10, 10), rng.uniform(.0001, 8)
+        logits = [rng.gauss(center, spread) for _ in range(n)]
+    before, after = head + [head[-1] - .001] * (100 - n), head + [low] * (100 - n)
+    assert n == 32 and before[:n] == after[:n]
+    assert stage_features(before, logits)[3:5] != stage_features(after, logits)[3:5]
+    assert stage_probability(before, logits) > .30 >= stage_probability(after, logits)
+
+
+def test_transient_entrant_cannot_be_erased_by_later_revision():
+    arm = with_certificate(FIXED)
+    first = edit(score=.9, identity="transient")
+    second = edit(1, identity="transient")
+    second["record"] = source("transient", "3", second["record"]["text"], "2023-01-02")
+    trace, demands = controlled([first, second], arm)
+    assert audit(trace, demands, [first, second], arm)["certified_releases"] == 0
+    attempt = trace["rows"][0]["attempts"][0]
+    assert [row["kind"] for row in attempt["release_proof"]["rounds"][0]["rows"]] == ["entrant", "below_floor"]

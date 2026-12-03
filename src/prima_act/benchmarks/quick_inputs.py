@@ -66,6 +66,7 @@ def git_identity(root):
     diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
     # Include current quick code in a dirty development checkout, including new files.
     files = sorted(root.glob("src/prima_act/benchmarks/quick*.py")) + [root / "Run-QuickBenchmarks.ps1"]
+    files += sorted(root.glob("src/prima_act/benchmarks/certificate*.py"))
     return result.stdout.strip(), hashlib.sha256(tracked + diff + b"".join(path.read_bytes() for path in files)).hexdigest()
 
 
@@ -154,7 +155,7 @@ def inventory(args):
     host_identity["gpu"] = [{key: val for key, val in gpu.items() if key != "free_mib"} for gpu in host["gpu"]]
     fingerprint = dict(host=host_identity, code=revision, working_source_sha256=source_fingerprint,
                        caches=cache_pins, device=device, available=available)
-    return dict(hardware=host, fingerprint=fingerprint, device=device, model=str(model), library=str(library),
+    result = dict(hardware=host, fingerprint=fingerprint, device=device, model=str(model), library=str(library),
                 worker_python=str(worker_python), prepared=str(prepared), available=available,
                 alternate=str(alternate) if alternate.is_file() else None, locked_public_campaign=locked,
                 data=str(args.data), panels=str(reservations) if reservations else None, natural_windows=natural,
@@ -163,6 +164,9 @@ def inventory(args):
                 and host["ram_available_bytes"] >= 4 * 1024**3
                 and (device == "cpu" or host["gpu"] and host["gpu"][0]["free_mib"] >= 3072),
                 compiler=bool(shutil.which("g++")), git=revision is not None)
+    if getattr(args, "include_certificates", False) and revision:
+        result["source_tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=args.root, text=True).strip()
+    return result
 
 
 if __name__ == "__main__":

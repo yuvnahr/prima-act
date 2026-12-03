@@ -1,14 +1,16 @@
 """Frozen WikiFactDiff grids, resumable cells and separate audit and score stages."""
 from collections import Counter
+from dataclasses import asdict
 import os
 from pathlib import Path
 from random import Random
 from time import perf_counter_ns
 from uuid import uuid4
 
-from .._vendor.runtime import Source, atomize, graph_for, pack, utility_scores
+from .._vendor.runtime import Source, atomize, graph_for, greedy, pack, utility_scores
 from .._vendor.selector import closure, prompt
 from ..wire import digest, encode, read_json, require
+from .certificate import compute_delta, configuration
 from .data import citation, file_hash, normalize, source, valid_citation, write_json
 from .pilot import SEEDS, select_units, wiki_labels
 from .replay import NS, run_trace
@@ -58,11 +60,20 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
     """Run one immutable cell, preserving aborted journals for an explicit rerun."""
     path = Path(path)
     inputs_hash = digest(encode(input_spec))
+    config = configuration(input_spec["arm"], input_spec["caps"])
+    if config:
+        require(input_spec.get("certificate") == config and input_spec["model"] == serving.worker.provenance,
+                "experimental cell profile or worker differs from frozen inputs")
     if (path / "sealed.json").is_file():
         sealed, _, _, _ = _read_verified_cell(path, records)
         require(sealed["inputs_sha256"] == inputs_hash, "resume attempted with different frozen cell inputs")
         return sealed
     if path.exists():
+        previous_inputs = path / "inputs.json"
+        if previous_inputs.is_file():
+            previous_spec = read_json(previous_inputs.read_bytes())
+            if config or "certificate" in previous_spec:
+                require(encode(previous_spec) == encode(input_spec), "resume attempted with different experimental inputs")
         previous = path / "attempts"
         previous.mkdir(exist_ok=True)
         partial = previous / uuid4().hex
@@ -77,7 +88,13 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
     terminal_path = path / "partial-terminals"
     terminal_path.mkdir()
     index_start = perf_counter_ns()
-    serving.prepare_cell(records)
+    canonical = None
+    if config:
+        index_compute = serving.worker.compute.copy()
+        canonical = serving.prepare_canonical(records, input_spec["arm"])
+        index_compute = compute_delta(serving.worker, index_compute)
+    else:
+        serving.prepare_cell(records)
     index_prepare_ns = perf_counter_ns() - index_start
     with journal_path.open("xb") as output:
         def journal(row):
@@ -89,7 +106,10 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
 
         trace = run_trace(records, input_spec["demands"], input_spec["events"], serving.attempt, input_spec["arm"],
                           input_spec["caps"], journal=journal if instrument else None, on_terminal=terminal,
-                          drain=input_spec.get("drain", True), observation_ns=input_spec.get("source_window_ns", 0))
+                          drain=input_spec.get("drain", True), observation_ns=input_spec.get("source_window_ns", 0),
+                          canonical=canonical, phase_edits=input_spec.get("phase_edits"))
+    if config:
+        trace.update(canonical_index_compute=index_compute, certificate_entailment_threshold=serving.entailment_threshold)
     if not input_spec.get("drain", True):
         trace["observation_window_ns"] = trace["elapsed_ns"]
     trace["index_prepare_ns"] = index_prepare_ns
@@ -104,7 +124,19 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
 
 def _replay_cell(spec, trace, records, inputs_hash, trace_hash):
     require(spec["corpus_sha256"] == digest(encode(records)), "cell's public corpus differs from freeze")
-    result = audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"])
+    config = configuration(spec["arm"], spec["caps"])
+    if config:
+        require(spec.get("certificate") == config and trace["canonical_evidence"]["model"] == spec["model"]
+                and trace["certificate_entailment_threshold"] == spec.get("entailment_threshold", 0.5),
+                "sealed canonical evidence differs from the input model or verifier")
+        if phase := spec.get("phase_edits"):
+            require(phase == "during_encode" and len(spec["demands"]) == 1, "unknown forced comparison timing")
+            offer = trace["rows"][0]["attempts"][0]
+            require(all(offer["phase_times"][phase] <= row["time"] <= offer["phase_times"]["certificate_sample"]
+                        for row in trace["history"] if row["kind"] == "accepted"), "edit escaped the forced encoding barrier")
+    else:
+        require("certificate" not in spec, "unknown experimental cell version")
+    result = audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"], records=records)
     audit_inference(trace, spec, records)
     result.update(inputs_sha256=inputs_hash, trace_sha256=trace_hash,
                   inference_boundary="retained model logits, generation and verifier probabilities")
@@ -182,6 +214,20 @@ def audit_inference(trace, spec, records):
                 require(packing["method"] == spec["arm"].get("packing", "closure")
                         and (packing["method"] == "sentence" or set(selected) == closure(selected, graph)),
                         "selected evidence violates the pack, graph or arm policy")
+                if spec.get("certificate"):
+                    tape = iter(attempt["packing_token_counts"])
+
+                    def count(text):
+                        entry = next(tape, None)
+                        require(entry and entry[0] == digest(text.encode()) and
+                                type(entry[1]) is int and entry[1] >= 0, "packing tokenizer input or count differs")
+                        return entry[1]
+
+                    expected = greedy(offer["question"], sources, atoms, graph, packing["utility"],
+                                      spec["caps"]["prompt_tokens"], count, packing["method"])
+                    require(next(tape, None) is None and all(expected[name] == packing[name] for name in (
+                        "tokens", "selected", "status")) and encode(packing["atoms"]) == encode([asdict(atom) for atom in atoms]),
+                        "canonical packing replay differs")
                 packed = pack(sources, atoms, selected, coalesce=packing["method"] == "coalesced")
                 selected = {row["label"]: citation(current[row["source_id"], row["version"]], row["start"], row["end"])
                             for row in packed}
@@ -225,7 +271,8 @@ def audit_inference(trace, spec, records):
                                    spec.get("entailment_threshold", 0.5))
             require(all(charges.get(key) == value for key, value in total.items()), "paid confirmation totals differ")
             if artifact := attempt["approved"]:
-                require(artifact in attempt["candidates"] and artifact["citations"]
+                require((not spec.get("certificate") or attempt.get("confirmation", {}).get("approved") is True)
+                        and artifact in attempt["candidates"] and artifact["citations"]
                         and all(valid_citation(span, current) and span in attempt["packed_records"] for span in artifact["citations"]),
                         "approved citation was absent from the captured pack")
 

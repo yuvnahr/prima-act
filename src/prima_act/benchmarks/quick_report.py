@@ -7,6 +7,7 @@ import re
 
 from ..wire import digest, encode, require
 from .cells import score_cell
+from .certificate import PANEL, PROFILE
 from .natural import natural_label
 from .pilot import wiki_labels
 from .pilot_audit import audit_pilot
@@ -157,6 +158,9 @@ def render(run):
     plan = read(run / "plan.json")
     matrix = read(run / "matrix.json")
     require(plan["purpose"] == "development_only", "report requires a quick development plan")
+    experimental = plan.get("certificate_panel")
+    if experimental:
+        require(experimental == dict(id=PANEL, profile=PROFILE, version=1), "unknown quick certificate panel")
     paired, cells = cell_rows(run, matrix)
     primary = [row for row in paired if row["card"] == "B07"]
     results = outcomes(primary)
@@ -279,7 +283,56 @@ def render(run):
     lines.extend(["", "The paired rows retain both offered and publication denominators, wall-clock stages and trace IDs.",
                   "Small panels describe observed cases. They cannot establish population gains or stable tail quantiles.",
                   "Compare fixed panels only when the plan's model, data, device, caps and schedules agree.", ""])
+    certificate_ok = True
+    if experimental:
+        certificate_ok = render_certificate(run, matrix, lines)
     atomic_text(run / "report.md", "\n".join(lines))
+    require(certificate_ok, "certificate panel contains an unverified sealed cell")
+
+
+def render_certificate(run, matrix, lines):
+    from .certificate_panel import regenerate
+    from .plots import render_tables
+
+    stages = [row for row in matrix if row["card"] == PANEL and (run / row["id"] / "grid.json").is_file()]
+    lines.extend(["", "## Retrieval-invariance development comparison", ""])
+    if not stages:
+        lines.append("No experimental grid reached replay. The plan and matrix retain the admission decisions.")
+        return True
+    root = verify_partition(run / "development", "comparison")
+    records = read(root / "corpus.public.json")
+    labels = wiki_labels(root / "development.truth.json")
+    results = {stage["id"]: regenerate(run / stage["id"], records, labels) for stage in stages}
+    atomic_json(run / "certificate-report.json", dict(panel=PANEL, stages=results))
+    atomic_json(run / "certificate-pairs.json", [dict(stage=id, **row) for id, result in results.items() for row in result["paired"]])
+    for id, result in results.items():
+        integrity = result["integrity"]
+        lines.append(f"- **{id}**. {integrity['certified']} checked cross-edit publications across "
+                     f"{integrity['certified_blocks']} blocks. {integrity['incomplete_cells']} incomplete cells and "
+                     f"{integrity['unverified_cells']} unverified seals.")
+        for contrast in result["contrasts"]:
+            before, after = contrast["compare"]
+            effect = contrast["gain"]
+            gain = f"{effect * 100:+.2f} percentage points" if effect is not None else "effect unavailable"
+            lines.append(f"  {before} → {after} · {gain} · {contrast['audited']} of {contrast['planned']} matched offers.")
+    certificate_cells = [row for result in results.values() for row in result["cells"]]
+    lines.extend(["", "| Arm | Global strict | Validated | Application at accepted history | Offered | Cross-edit | Harmful |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    totals = defaultdict(Counter)
+    for row in certificate_cells:
+        if row["status"] == "complete/audited":
+            values = totals[row["arm"]]
+            values.update(row["endpoints"])
+            values.update(offered=row["planned"], certified=row["certified"], harmful=row["harmful"])
+    for name, row in sorted(totals.items()):
+        lines.append(f"| {name} | {row['global_strict']} | {row['validated']} | {row['application']} | "
+                     f"{row['offered']} | {row['certified']} | {row['harmful']} |")
+    figures = render_tables(dict(certificate_cells=certificate_cells,
+                                 certificate_pairs=[row for result in results.values() for row in result["paired"]]), run)
+    if figures:
+        lines.extend(["", "Figures " + ", ".join(f"`{filename}`" for filename in figures) + "."])
+    return not any(result["integrity"]["unverified_cells"] or result["integrity"]["unverified_cross_edit_publications"]
+                   for result in results.values())
 
 
 if __name__ == "__main__":

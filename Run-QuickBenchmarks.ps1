@@ -1,3 +1,11 @@
+<#
+.SYNOPSIS
+Run the bounded Windows development benchmarks.
+.PARAMETER IncludeCertificates
+Include the opt-in retrieval-invariance development comparisons.
+.EXAMPLE
+.\Run-QuickBenchmarks.ps1 -IncludeCertificates -BudgetSeconds 18000
+#>
 [CmdletBinding()]
 param(
     [ValidateRange(1, 18000)][int]$BudgetSeconds = 18000,
@@ -10,7 +18,8 @@ param(
     [string]$Library,
     [string]$DevelopmentPanels,
     [string]$AlternateModels,
-    [switch]$PlanOnly
+    [switch]$PlanOnly,
+    [switch]$IncludeCertificates
 )
 
 $entered = [Diagnostics.Stopwatch]::GetTimestamp()
@@ -45,9 +54,10 @@ $arguments = @('-B', '-m', 'prima_act.benchmarks.quick_process', '--entered', "$
     '--root', $root, '--data', (Resolve-QuickPath $DatasetRoot), '--device', $Device)
 foreach ($item in @(@('prepared', $Prepared), @('worker-python', $WorkerPython), @('wheelhouse', $Wheelhouse),
                     @('library', $Library), @('panels', $DevelopmentPanels), @('alternate-models', $AlternateModels))) {
-    if ($item[1]) { $arguments += @('--' + $item[0], (Resolve-QuickPath $item[1])) }
+    if ($item[1]) { $arguments += @(('--' + $item[0]), (Resolve-QuickPath $item[1])) }
 }
 if ($PlanOnly) { $arguments += '--plan-only' }
+if ($IncludeCertificates) { $arguments += '--include-certificates' }
 
 $start = [Diagnostics.ProcessStartInfo]::new($base, ($arguments.ForEach({ Quote-QuickArgument $_ }) -join ' '))
 $start.WorkingDirectory = $root

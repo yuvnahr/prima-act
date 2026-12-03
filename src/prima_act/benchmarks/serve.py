@@ -8,6 +8,7 @@ from time import perf_counter_ns
 from .._vendor.runtime import Source, atomize, graph_for, greedy, utility_scores
 from ..native import Usage, WIRE_CAP
 from ..wire import digest, encode, read_json, require
+from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
 from .retrieval import Lexical, reciprocal_rank, rerank
 
@@ -64,12 +65,23 @@ class Serving:
         self.count = lru_cache(maxsize=4096)(lambda prompt: worker.count(prompt + INSTRUCTION))
         self.lexical = None
         self.visible = None
+        self.canonical = None
 
     def prepare_cell(self, records):
         self.count.cache_clear()
         self.visible = None
+        self.canonical = None
         if hasattr(self.worker, "prepare"):
             self.worker.prepare(records, reset=True)
+
+    def prepare_canonical(self, records, arm):
+        require(validate_arm(arm), "canonical cell needs an explicit scoring profile")
+        self.count.cache_clear()
+        self.visible = None
+        self.canonical = CanonicalRetrieval(self.worker)
+        for start in range(0, len(records), 32):
+            self.canonical.encode(records[start:start + 32], promote=True)
+        return self.canonical
 
     def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None):
         question, request = demand["question"], demand["id"]
@@ -100,10 +112,14 @@ class Serving:
         keys = sorted(records)
         corpus = [records[key] for key in keys]
         require(corpus, "no visible evidence corpus")
-        if self.visible is not records:
-            self.lexical = measure("lexical_index", Lexical, corpus)
-            self.visible = records
-        dense = measure("dense", self.worker.rank, question, corpus, min(100, len(corpus)))
+        if arm.get("scoring_profile"):
+            require(self.canonical is not None, "canonical retrieval was not prepared")
+            dense, trace["canonical"] = measure("dense", self.canonical.rank, question, corpus, min(100, len(corpus)))
+        else:
+            if self.visible is not records:
+                self.lexical = measure("lexical_index", Lexical, corpus)
+                self.visible = records
+            dense = measure("dense", self.worker.rank, question, corpus, min(100, len(corpus)))
         indices = [position for position, _ in dense]
         require(len(indices) == min(100, len(keys)) and len(set(indices)) == len(indices)
                 and all(type(i) is int and 0 <= i < len(keys) for i in indices), "invalid dense worker ranking")
@@ -138,7 +154,17 @@ class Serving:
         graph = graph_for(sources, atoms)
         packing = arm.get("packing", "closure")
         scores = utility_scores(question, sources, atoms)
-        packed = measure("packing", greedy, question, sources, atoms, graph, scores, caps["prompt_tokens"], self.count, packing)
+        count = self.count
+        if arm.get("scoring_profile"):
+            trace["packing_token_counts"] = tape = []
+
+            def count(text):
+                tokens = self.count(text)
+                require(type(tokens) is int and tokens >= 0, "invalid packing token count")
+                tape.append([digest(text.encode()), tokens])
+                return tokens
+
+        packed = measure("packing", greedy, question, sources, atoms, graph, scores, caps["prompt_tokens"], count, packing)
         trace["packing"] = dict(tokens=packed["tokens"], selected=packed["selected"], status=packed["status"],
                                 atoms=[asdict(atom) for atom in atoms], graph={str(k): sorted(v) for k, v in graph.items()},
                                 utility=scores, method=packing)

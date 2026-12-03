@@ -54,10 +54,13 @@ class Worker:
         if not line:
             raise RuntimeError(f"model worker exited during {operation}; see its stderr log")
         result = read_json(line)
+        self.compute.update(result.get("compute", {}))
         if "error" in result:
             raise RuntimeError(f"model operation {operation} failed: {result['error']}")
-        self.compute.update(result["compute"])
         return result["result"]
+
+    def canonical_encode(self, *, question=None, texts=()):
+        return self.call("canonical_encode", question=question, texts=list(texts))
 
     def prepare(self, records, *, reset=False):
         if reset:

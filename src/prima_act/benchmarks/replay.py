@@ -4,6 +4,7 @@ from threading import Condition, Event, Thread
 from time import perf_counter_ns, sleep
 
 from ..wire import digest, encode, require
+from .certificate import BATCH_RECORDS, MAX_ROUNDS, PROOF_BYTES, ReleaseCheck, configuration
 from .data import validate_source
 
 NS = 1_000_000_000
@@ -31,8 +32,8 @@ class Stream:
         self.now = now
         self.journal = journal
 
-    def log(self, kind, **fields):
-        row = dict(kind=kind, order=len(self.history), time=self.now(), **fields)
+    def log(self, kind, *, tick=None, **fields):
+        row = dict(kind=kind, order=len(self.history), time=self.now() if tick is None else tick, **fields)
         self.history.append(row)
         if self.journal:
             self.journal(row)
@@ -84,7 +85,7 @@ class Stream:
                 self.applied += 1
                 self.log("applied", event=event["id"], sequence=self.applied)
 
-    def turn(self, work, attempt, arm, caps, barrier, terminal):
+    def turn(self, work, attempt, arm, caps, barrier, terminal, canonical=None):
         demand, offered, attempts, account = work
         request = demand["id"]
         with self.ready:
@@ -119,11 +120,17 @@ class Stream:
                 payload = encode(artifact)
             after_encode = self.now()
             phase("certificate_sample")
-            with self.ready:
-                accepted = len(self.events)
-                checked = self.log("certificate", demand=request, applied=self.applied, accepted=accepted, snapshot=snapshot,
-                                   artifact_sha256=digest(payload) if payload else None)
-            result.update(started_at=started, checked_at=checked, accepted=accepted, applied=self.applied,
+            approval = digest(payload) if payload else None
+            if arm.get("certificate_mode"):
+                checked, applied, accepted, across = self.check_release(
+                    canonical, work, arm, caps, snapshot, selected, result, approval, phase)
+            else:
+                across = False
+                with self.ready:
+                    accepted, applied = len(self.events), self.applied
+                    checked = self.log("certificate", demand=request, applied=applied, accepted=accepted, snapshot=snapshot,
+                                       artifact_sha256=approval)
+            result.update(started_at=started, checked_at=checked, accepted=accepted, applied=applied,
                           encoding_ns=after_encode - before_encode, wire_bytes=len(payload or b""), phase_times=phases)
             attempts.append(result)
             if checked >= demand["deadline"]:
@@ -131,7 +138,7 @@ class Stream:
                 payload = None
             elif artifact is None:
                 outcome = result["reason"]
-            elif arm["strict"] and snapshot != accepted:
+            elif arm["strict"] and snapshot != accepted and not across:
                 outcome = "stale_frontier"
                 payload = None
             else:
@@ -145,17 +152,89 @@ class Stream:
         with self.ready:
             complete = self.log("terminal", demand=request, outcome=outcome,
                                 artifact_sha256=digest(payload) if payload else None)
-        terminal(dict(id=request, arrival=demand["arrival"], offered_at=offered, deadline=demand["deadline"],
-                      attempts=attempts, outcome=outcome, checked_at=checked, terminal_at=complete, used=dict(account),
-                      artifact=payload.decode("utf-8") if payload else None))
+        row = dict(id=request, arrival=demand["arrival"], offered_at=offered, deadline=demand["deadline"],
+                   attempts=attempts, outcome=outcome, checked_at=checked, terminal_at=complete, used=dict(account),
+                   artifact=payload.decode("utf-8") if payload else None)
+        if attempts and payload and "release_receipt" in attempts[-1]:
+            row["release_receipt"] = attempts[-1]["release_receipt"]
+        terminal(row)
+
+    def check_release(self, canonical, work, arm, caps, snapshot, visible, attempt, approval, phase):
+        demand, _, attempts, account = work
+        number, request = len(attempts) + 1, demand["id"]
+        check, proof_sha = None, None
+        while True:
+            wait_start = self.now()
+            with self.ready:
+                tick = self.now()
+                accepted, applied = len(self.events), self.applied
+                ordinary = tick >= demand["deadline"] or approval is None or snapshot == accepted
+                across = bool(check and not ordinary and applied == snapshot and check.covered == accepted and not check.stop)
+                reason = None
+                if check:
+                    reason = ("deadline" if tick >= demand["deadline"] else "covered" if across else
+                              "applied_changed" if applied != snapshot else check.stop or
+                              ("round_limit" if len(check.rounds) == MAX_ROUNDS else None))
+                if ordinary or across or reason:
+                    fields = {}
+                    if check:
+                        fields = dict(attempt=number, proof_sha256=proof_sha, covered=check.covered, stop=reason,
+                                      contract="retrieval-invariance-v1" if across else "global-strict",
+                                      final_lock_wait_ns=tick - wait_start)
+                    order = len(self.history)
+                    self.log("certificate", tick=tick, demand=request, applied=applied, accepted=accepted,
+                             snapshot=snapshot, artifact_sha256=approval, **fields)
+                    if check:
+                        attempt["final_lock_ns"] = self.now() - tick
+                    if across:
+                        attempt["release_receipt"] = dict(version=1, contract=fields["contract"], sample=order,
+                                                          snapshot=snapshot, accepted=accepted, checked_at=tick,
+                                                          approved_sha256=approval, proof_sha256=proof_sha)
+                    return tick, applied, accepted, across
+                if check:
+                    through = min(accepted, check.covered + BATCH_RECORDS)
+                    events = self.events[check.covered:through]
+                    sample = len(self.history)
+                    self.log("certificate_slice", tick=tick, demand=request, attempt=number, accepted=accepted,
+                             after=check.covered, through=through, applied=applied, lock_wait_ns=tick - wait_start)
+            if check is None:
+                check = ReleaseCheck(canonical, configuration(arm, caps), demand, attempt, arm, snapshot, visible,
+                                     number, approval)
+                attempt["release_proof"] = check.proof
+            else:
+                phase("certificate_probe")
+                check.extend(events, sample, caps, account, self.now)
+                phase("certificate_round_done")
+                charges = sum(row["charged"] for row in check.rounds)
+                if charges:
+                    attempt["charges"]["certificate_pairs"] = charges
+                totals = Counter(attempt.get("compute", {}))
+                for row in check.rounds:
+                    totals.update(row.get("compute", {}))
+                attempt["release_compute"] = dict(totals)
+            proof_bytes = encode(check.proof)
+            require(len(proof_bytes) <= PROOF_BYTES, "certificate proof evidence limit")
+            proof_sha = digest(proof_bytes)
 
 
 def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_terminal=None, ready_delay_ns=50_000_000,
-              drain=True, observation_ns=0):
+              drain=True, observation_ns=0, canonical=None, phase_edits=None):
+    config = configuration(arm, caps)
+    if config:
+        require(canonical is not None, "canonical evidence is unavailable")
+        require(not any(row.get("archive") or row.get("as_of") for row in demands),
+                "canonical cells require latest-only demands")
+        identifiers = [row["id"] for row in [*demands, *events]] + [event["record"][field] for event in events
+                                                                 for field in ("source_id", "revision")]
+        require(all(type(value) is str and 0 < len(value.encode()) <= 256 for value in identifiers),
+                "canonical identifier exceeds evidence capacity")
     require(demands and all(type(row["arrival"]) is int and 0 <= row["arrival"] <= row["deadline"] for row in demands),
             "invalid demand times")
     require(all(type(row["arrival"]) is int and 0 <= row["arrival"] for row in events), "invalid edit times")
-    schedule = sorted([(row["arrival"], 0, i, row) for i, row in enumerate(events)] +
+    if phase_edits is not None:
+        require(config and len(demands) == 1 and phase_edits == "during_encode" and
+                all(event["arrival"] == 0 for event in events), "invalid forced certificate timing")
+    schedule = sorted([(row["arrival"], 0, i, row) for i, row in enumerate(events) if phase_edits is None] +
                       [(row["arrival"], 1, i, row) for i, row in enumerate(demands)])
     require(type(observation_ns) is int and observation_ns >= 0, "invalid observation duration")
     origin = 0
@@ -192,6 +271,11 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
         if on_terminal:
             on_terminal(row)
 
+    def barrier(name, request, number):
+        if name == phase_edits and number == 1:
+            for event in events:
+                stream.edit(event)
+
     try:
         while True:
             with stream.ready:
@@ -204,7 +288,7 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
                     break
                 work = stream.queue.popleft() if stream.queue else None
             if work:
-                stream.turn(work, attempt, arm, caps, lambda *_: None, finish)
+                stream.turn(work, attempt, arm, caps, barrier, finish, canonical)
         thread.join()
     finally:
         cancelled.set()
@@ -216,5 +300,9 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
     delay = origin + window_end - perf_counter_ns()
     if drain and delay > 0:
         sleep(delay / NS)
-    return dict(rows=rows, history=stream.history, observation_window_ns=window_end,
-                elapsed_ns=perf_counter_ns() - origin, clock="perf_counter_ns")
+    result = dict(rows=rows, history=stream.history, observation_window_ns=window_end,
+                  elapsed_ns=perf_counter_ns() - origin, clock="perf_counter_ns")
+    if config:
+        result.update(certificate_configuration=config, canonical_evidence=canonical.evidence,
+                      certificate_arm=arm, certificate_caps=caps)
+    return result
