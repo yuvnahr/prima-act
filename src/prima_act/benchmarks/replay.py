@@ -4,6 +4,7 @@ from threading import Condition, Event, Thread
 from time import perf_counter_ns, sleep
 
 from ..wire import digest, encode, require
+from .authority import Authority, DENIED
 from .certificate import BATCH_RECORDS, MAX_ROUNDS, PROOF_BYTES, ReleaseCheck, configuration
 from .data import validate_source
 from .serving_v2 import policy
@@ -12,10 +13,11 @@ NS = 1_000_000_000
 
 
 class Stream:
-    def __init__(self, records, now, *, journal=None):
+    def __init__(self, records, now, *, journal=None, authority=None):
         for record in records:
             validate_source(record)
         self.archive = {(record["source_id"], record["revision"]): record for record in records}
+        self.authority = authority
         require(len(self.archive) == len(records), "duplicate immutable source revision")
         self.latest = {}
         for record in sorted(records, key=lambda item: (item["effective_at"], item["source_id"])):
@@ -109,12 +111,25 @@ class Stream:
             with self.ready:
                 self.log("capture", demand=request, snapshot=snapshot)
             phases = {}
+            v2 = policy(arm)
+            early = v2 and v2.get("early_exit") and arm["strict"] and not arm.get("certificate_mode")
 
             def phase(name):
+                if v2 and v2.get("journal_reader") and name.startswith("paid_reader_"):
+                    with self.ready:
+                        phases[name] = self.log("reader_dispatch", demand=request, phase=name)
+                    barrier(name, request, len(attempts) + 1)
+                    return phases[name]
+                if early and name.startswith("reader_admission_"):
+                    with self.ready:
+                        accepted = len(self.events)
+                        tick = self.log("reader_eligibility", demand=request, accepted=accepted, phase=name)
+                    phases[name] = tick
+                    barrier(name, request, len(attempts) + 1)
+                    return tick, accepted
                 phases[name] = self.now()
                 barrier(name, request, len(attempts) + 1)
                 return phases[name]
-            v2 = policy(arm)
             reuse = v2 and v2["strict_reuse"]
             if reuse and attempts:
                 result = attempt(demand, selected, snapshot, arm, caps, account, phase, previous=attempts[-1])
@@ -135,8 +150,9 @@ class Stream:
                 across = False
                 with self.ready:
                     accepted, applied = len(self.events), self.applied
+                    early_stale = result["reason"] == "stale_before_reader"
                     checked = self.log("certificate", demand=request, applied=applied, accepted=accepted, snapshot=snapshot,
-                                       artifact_sha256=approval)
+                                       artifact_sha256=approval, **({"early_stale": True} if early_stale else {}))
             result.update(started_at=started, checked_at=checked, accepted=accepted, applied=applied,
                           encoding_ns=after_encode - before_encode, wire_bytes=len(payload or b""), phase_times=phases)
             attempts.append(result)
@@ -144,9 +160,12 @@ class Stream:
                 outcome = "deadline"
                 payload = None
             elif artifact is None:
-                outcome = result["reason"]
+                outcome = "stale_frontier" if result["reason"] == "stale_before_reader" else result["reason"]
             elif arm["strict"] and snapshot != accepted and not across:
                 outcome = "stale_frontier"
+                payload = None
+            elif result.get("authority") in DENIED:
+                outcome = "authority_refused"
                 payload = None
             else:
                 outcome = "published"
@@ -176,17 +195,23 @@ class Stream:
             with self.ready:
                 tick = self.now()
                 accepted, applied = len(self.events), self.applied
-                ordinary = tick >= demand["deadline"] or approval is None or snapshot == accepted
+                verdict = None
+                if self.authority and approval and tick < demand["deadline"]:
+                    verdict = self.authority.verdict(request, snapshot, self.events, attempt["approved"])
+                ordinary = tick >= demand["deadline"] or approval is None or snapshot == accepted or verdict in DENIED
                 across = bool(check and not ordinary and applied == snapshot and check.covered == accepted and not check.stop)
                 reason = None
                 if check:
                     reason = ("deadline" if tick >= demand["deadline"] else "covered" if across else
+                              "authority_refused" if verdict in DENIED else
                               "applied_changed" if applied != snapshot else check.stop or
                               ("round_limit" if len(check.rounds) == MAX_ROUNDS else None))
                 if ordinary or across or reason:
-                    fields = {}
+                    fields = {"authority": verdict} if verdict is not None else {}
+                    if verdict is not None:
+                        attempt["authority"] = verdict
                     if check:
-                        fields = dict(attempt=number, proof_sha256=proof_sha, covered=check.covered, stop=reason,
+                        fields.update(attempt=number, proof_sha256=proof_sha, covered=check.covered, stop=reason,
                                       contract="retrieval-invariance-v1" if across else "global-strict",
                                       final_lock_wait_ns=tick - wait_start)
                     order = len(self.history)
@@ -226,7 +251,7 @@ class Stream:
 
 
 def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_terminal=None, ready_delay_ns=50_000_000,
-              drain=True, observation_ns=0, canonical=None, phase_edits=None):
+              drain=True, observation_ns=0, canonical=None, phase_edits=None, authority=None):
     config = configuration(arm, caps)
     if config:
         require(canonical is not None, "canonical evidence is unavailable")
@@ -246,7 +271,9 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
                       [(row["arrival"], 1, i, row) for i, row in enumerate(demands)])
     require(type(observation_ns) is int and observation_ns >= 0, "invalid observation duration")
     origin = 0
-    stream = Stream(records, lambda: perf_counter_ns() - origin, journal=journal)
+    require(authority is None or arm.get("certificate_mode"), "authority guard needs a canonical certificate arm")
+    guard = Authority(authority, list(records), events) if authority else None
+    stream = Stream(records, lambda: perf_counter_ns() - origin, journal=journal, authority=guard)
     rows, errors = [], []
     cancelled = Event()
     producer_done = False
@@ -314,4 +341,6 @@ def run_trace(records, demands, events, attempt, arm, caps, *, journal=None, on_
     if config:
         result.update(certificate_configuration=config, canonical_evidence=canonical.evidence,
                       certificate_arm=arm, certificate_caps=caps)
+    if guard:
+        result["authority_v1"] = authority
     return result

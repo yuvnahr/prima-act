@@ -10,6 +10,7 @@ from ..native import Usage, WIRE_CAP
 from ..wire import digest, encode, read_json, require
 from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
+from .embedding_cache import prime
 from .retrieval import Lexical, reciprocal_rank, rerank
 from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis,
                          policy as serving_policy, reader_binding, repair_reason, retrieval_binding, reused_reply)
@@ -57,7 +58,7 @@ def entailment_pass(worker, question, artifact, threshold):
 
 
 class Serving:
-    def __init__(self, worker, native=None, *, output_cap=48, entailment_threshold=0.5):
+    def __init__(self, worker, native=None, *, output_cap=48, entailment_threshold=0.5, embedding_cache=None):
         require(type(output_cap) is int and output_cap > 0, "invalid reader output cap")
         require(0 <= entailment_threshold <= 1, "invalid entailment threshold")
         self.worker = worker
@@ -68,6 +69,8 @@ class Serving:
         self.lexical = None
         self.visible = None
         self.canonical = None
+        self.embedding_cache = embedding_cache
+        self.embedding_setup = None
 
     def prepare_cell(self, records):
         self.count.cache_clear()
@@ -81,8 +84,12 @@ class Serving:
         self.count.cache_clear()
         self.visible = None
         self.canonical = CanonicalRetrieval(self.worker)
-        for start in range(0, len(records), 32):
-            self.canonical.encode(records[start:start + 32], promote=True)
+        self.embedding_setup = None
+        if self.embedding_cache and "serving_v2" in arm:
+            self.embedding_setup = prime(self.canonical, records, self.embedding_cache)
+        else:
+            for start in range(0, len(records), 32):
+                self.canonical.encode(records[start:start + 32], promote=True)
         return self.canonical
 
     def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None, *, previous=None):
@@ -136,11 +143,12 @@ class Serving:
             trace["reuse_inputs"] = binding
             if previous is not None:
                 require(previous["outcome"] == "stale_frontier" and previous["frontier"] < frontier
-                        and previous["approved"], "reuse needs a rejected approved attempt and a fresh snapshot")
+                        and (previous["approved"] or previous["reason"] == "stale_before_reader"),
+                        "reuse needs a rejected stale attempt and a fresh snapshot")
                 if binding and binding == previous.get("reuse_inputs") and not previous["retrieval"]["incomplete"]:
                     reusable = previous
                 trace["reuse"] = dict(version=1, source_frontier=previous["frontier"],
-                                      source_approval_sha256=digest(encode(previous["approved"])),
+                                      source_approval_sha256=digest(encode(previous["approved"])) if previous["approved"] else None,
                                       retrieval_sha256=binding, reused_pairs=0)
         if policy in ("native_dense", "hybrid"):
             ranking = pool[:10] if policy == "native_dense" else reciprocal_rank(pool, self.lexical.rank(question))
@@ -218,18 +226,30 @@ class Serving:
                       "reader_budget" if not reused and (output_budget == 0 or
                       account["reader_calls"] + used["reader_calls"] == caps["reader_calls"]) else None)
             if v2:
-                tick = barrier(f"reader_admission_{len(replies)}")
+                sample = barrier(f"reader_admission_{len(replies)}")
+                tick, accepted = sample if isinstance(sample, tuple) else (sample, None)
                 if tick is not None and tick + (0 if reused else estimate) >= demand["deadline"]:
                     denial = denial or "reader_slack"
+                if accepted is not None and accepted != frontier:
+                    denial = denial or "stale_before_reader"
+                extra = {"accepted": accepted} if accepted is not None else {}
                 trace["generation_v2"]["admission"].append(
-                    dict(tick=tick, prompt_tokens=expected_tokens, output_cap=output_budget, denial=denial))
+                    dict(tick=tick, prompt_tokens=expected_tokens, output_cap=output_budget, denial=denial, **extra))
             if denial:
                 return denial
             if reused:
                 generated = reused
             else:
                 charge("reader_calls", 1)
-                generated = measure("reader", self.worker.generate, candidate_prompt, output_budget)
+                if v2 and v2.get("journal_reader"):
+                    barrier(f"paid_reader_{len(replies)}")
+                try:
+                    generated = measure("reader", self.worker.generate, candidate_prompt, output_budget)
+                except (OSError, RuntimeError) as exc:
+                    if not v2 or not v2.get("journal_reader"):
+                        raise
+                    trace["reader_error"] = dict(index=len(replies), exception=type(exc).__name__)
+                    return "reader_error"
                 charge("output_tokens", generated["output_tokens"])
             require(generated["input_tokens"] == expected_tokens, "reader prompt token count differs from packing")
             require(type(generated["output_tokens"]) is int and 0 <= generated["output_tokens"] <= output_budget,
@@ -298,7 +318,10 @@ class Serving:
             if generation["decision"] is None:
                 generation["decision"] = ("first_approved" if final else confirmation["reason"])
         barrier("post_final")
-        return complete("approved" if final else confirmation["reason"] or "verification_rejected", final)
+        reason = "approved" if final else confirmation["reason"] or "verification_rejected"
+        if not final and v2 and generation["decision"] in {"stale_before_reader", "reader_error"}:
+            reason = generation["decision"]
+        return complete(reason, final)
 
     def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=(), *, supplier=None):
         if any(len(encode(candidate)) > WIRE_CAP for candidate in candidates):

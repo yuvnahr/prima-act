@@ -15,7 +15,7 @@ from .retrieval import words
 from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster
 
-UNITS = ("core", "gate", "depth", "admission", "refresh", "drift", "stress", "policies")
+UNITS = ("core", "gate", "depth", "admission", "refresh", "drift", "stress", "policies", "corpus")
 CAPS = dict(LIMITS, certificate_pairs=1024)
 GATE_CASE = "Q81143/P1082"
 CONTRASTS = (("B-canonical", "B-cert100"), ("C-canonical", "C-cert100"), ("B-cert100", "B-certFixed"),
@@ -26,6 +26,7 @@ V2_CONTRASTS = CONTRASTS + (
     ("B-optimized", "C-optimized"), ("B-optimized", "B-strictReuse"), ("B-optimized", "B-cert100"),
     ("B-cert100", "B-refresh"), ("B-certFixed", "B-refresh"), ("B-optimized", "B-refresh"),
     ("eager", "one"), ("eager", "lazy"), ("eager", "targeted"),
+    ("C-cert100", "C-authority"), ("C-metadata", "C-authority"),
 )
 STRESS_LEVELS = ((0, 1, .3), (1, 1, .7), (4, 1, .7), (8, 1, .7), (8, .5, 1.2), (8, 2, 1.2))
 
@@ -64,7 +65,8 @@ def arms_for(unit, fixed, table=None, *, v2=False, min_reader_ns=0):
         arms["B-strictReuse"] = dict(arms["B-optimized"], serving_v2=dict(settings, strict_reuse=True))
         selections.update(core=("B-legacy", "C-legacy", "B-optimized", "C-optimized", "B-strictReuse"),
                           refresh=("B-optimized", "B-strictReuse", "B-cert100", "B-certFixed", "B-refresh"),
-                          stress=("B-optimized", "B-strictReuse", "B-cert100", "C-optimized"))
+                          stress=("B-optimized", "B-strictReuse", "B-cert100", "C-optimized"),
+                          corpus=("B-optimized", "C-optimized"))
         if unit == "policies":
             return {mode: dict(arms["B-optimized"], serving_v2=dict(settings, generation=mode))
                     for mode in ("eager", "one", "lazy", "targeted")}
@@ -235,6 +237,18 @@ def labels_for(spec, standard):
     return label
 
 
+def cell_records(settings, demands, records):
+    size = settings.get("corpus_size")
+    if size is None or size == len(records):
+        return records
+    must_include = {offer["lineage"] for offer in demands}
+    targets = [row for row in records if row["source_id"] in must_include]
+    distractors = [row for row in records if row["source_id"] not in must_include]
+    require(100 <= size <= len(records) and len(targets) == len(must_include),
+            "corpus size lacks genuine eligible records")
+    return sorted(targets + distractors[:size - len(targets)], key=lambda row: row["source_id"])
+
+
 def calibration(serving, records, cohort):
     """Use independent public development texts and seven repeats per timing bin."""
     canonical = serving.prepare_canonical(records, with_certificate(ARMS["C"]))
@@ -315,30 +329,57 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
     elif unit == "depth":
         offers, events, settings = tail_case(cohort, records, design, serving)
         work = [("tail", offers, events, settings, "during_encode")]
+    elif unit == "corpus":
+        require(v2 and len(records) > 100, "larger eligible development corpus unavailable")
+        grouped = defaultdict(list)
+        for subject in cohort:
+            grouped[subject["group"]].append(subject)
+        same_entity = next((values[0] for values in grouped.values() if len({row["relation"] for row in values}) > 1
+                            and len({row["id"].split("/", 1)[0] for row in values}) == 1), None)
+        subject = same_entity or cohort[0]
+        work = [(f"size{size}", [demand(subject, 0, design.deadline_ns, "corpus-size")], [],
+                 dict(corpus_size=size, same_entity_relation_available=bool(same_entity)), None)
+                for size in (100, len(records))]
     else:
         indices = range(3) if v2 and unit == "core" else (index,)
         work = [(f"{i:02d}", *workload(cohort, design, unit, i, v2=v2), None) for i in indices]
     specs = []
     for i, (block, offers, events, settings, phase) in enumerate(work):
         order = list(options)
+        scoped = {}
+        if v2 and block == "authority" and unit == "gate":
+            original = next(row for row in records if row["source_id"] == offers[0]["lineage"])
+            amendment = events[0]["record"]
+            scope = "development-public-amendment"
+            keys = ("source_id", "revision", "sha256", "effective_at")
+            metadata = dict(version=1, complete=True, scopes={offers[0]["id"]: scope}, records=[
+                {key: original[key] for key in keys} | dict(scope=scope, kind="authority"),
+                {key: amendment[key] for key in keys} | dict(scope=scope, kind="correction",
+                                                            supersedes=[original["source_id"], original["revision"]]),
+            ])
+            scoped = {name: dict(metadata, mode=mode) for name, mode in (("C-authority", "guard"), ("C-metadata", "metadata"))}
+            order.extend(scoped)
         if v2 and unit == "core":
             rotation = 2 * i % len(order)
             order = order[rotation:] + order[:rotation]
         elif (i + index) % 2:
             order.reverse()
         for name in order:
-            arm = options[name]
+            arm = options["C-cert100" if name in scoped else name]
             if block == "fresh-safe":
                 arm = {k: v for k, v in arm.items() if k != "certificate_mode"}
             config = configuration(arm, CAPS)
+            visible = cell_records(settings, offers, records)
             spec = dict(key=f"{block}-{name}", block=block, seed=SEED + index, arm=arm, arm_name=name,
-                        model=serving.worker.provenance, corpus_sha256=digest(encode(records)), caps=CAPS,
+                        model=serving.worker.provenance, corpus_sha256=digest(encode(visible)), caps=CAPS,
                         demands=offers, events=events, drain=unit not in {"gate", "drift", "depth", "refresh"}, settings=settings,
                         development=design.settings(), panel=PANEL, comparison=unit)
             if config:
                 spec["certificate"] = config
             if v2:
                 spec.update(profile=V2, reader_output_cap=serving.output_cap, seed=SEED + index + i)
+            if name in scoped:
+                spec["authority_v1"] = scoped[name]
             if phase:
                 spec["phase_edits"] = phase
             specs.append(spec)
@@ -347,8 +388,9 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
     for spec in specs:
         print(f"{PANEL} {unit} {spec['key']}: {len(spec['demands'])} development offers", flush=True)
         target = out / spec["key"]
-        materialize_cell(target, spec, records, serving)
-        score_cell(target, records, labels_for(spec, labels))
+        visible = cell_records(spec["settings"], spec["demands"], records)
+        materialize_cell(target, spec, visible, serving)
+        score_cell(target, visible, labels_for(spec, labels))
     rebuilt = reencode(serving.worker, out, specs, records) if unit == "gate" else None
     if unit == "gate" and not v2:
         gate = {spec["block"]: read(out / spec["key"] / "trace.json")["rows"][0] for spec in specs}
@@ -391,7 +433,8 @@ def regenerate(directory, records, labels, *, contrasts=None):
         if (target / "sealed.json").is_file():
             try:
                 require((target / "inputs.json").read_bytes() == encode(spec), "certificate cell differs from planned input")
-                score = score_cell(target, records, labels_for(spec, labels))
+                visible = cell_records(spec["settings"], spec["demands"], records)
+                score = score_cell(target, visible, labels_for(spec, labels))
                 audit = read(target / "audit.json")
                 adaptive.extend(dict(cell=spec["key"], **item) for item in audit.get("adaptive", ()))
                 trace = read(target / "trace.json")
@@ -401,7 +444,8 @@ def regenerate(directory, records, labels, *, contrasts=None):
                     if item["kind"] == "certificate" and "stop" in item:
                         proof_stops[item["stop"]] += 1
                 for case in score["rows"]:
-                    attempts = observed[case["id"]]["attempts"]
+                    terminal = observed[case["id"]]
+                    attempts = terminal["attempts"]
                     case["overlaps"] = [a["accepted"] - a["frontier"] for a in attempts]
                     case["gate_avoided_retries"] = int(bool(case.get("certified") and spec["arm"]["retry"]
                                                            and case["attempt_count"] < 8
@@ -411,6 +455,16 @@ def regenerate(directory, records, labels, *, contrasts=None):
                         for check in attempt.get("release_proof", {}).get("rounds", ()):
                             if check["charged"]:
                                 probe_ns.append(check["ended_at"] - check["began_at"])
+                    if v2:
+                        case.update(first_failure=next(iter(case["failures"]), None),
+                                    remaining_slack_ns=terminal["deadline"] - terminal["checked_at"],
+                                    attempt_outcomes=[a["outcome"] for a in attempts],
+                                    authority=[a["authority"] for a in attempts if "authority" in a],
+                                    lost_support=case.get("capture_complete") is True and case["complete"] is False,
+                                    reused_pairs=sum(a.get("reuse", {}).get("reused_pairs", 0) for a in attempts),
+                                    reused_reader_calls=sum("reused_sha256" in r for a in attempts for r in a.get("reader", ())),
+                                    reader_cuda_stream_ns=sum(a.get("compute", {}).get("reader_cuda_stream_ns", 0)
+                                                              for a in attempts))
                 results[block, name] = {item["id"]: item for item in score["rows"]}
                 valid = score.get("endpoints", {}).get("validated", score["successes"])
                 row.update(status="complete/audited", endpoints=score.get("endpoints", dict(global_strict=valid,
@@ -433,8 +487,23 @@ def regenerate(directory, records, labels, *, contrasts=None):
                            terminal_p95_ns=quantile([x["terminal_ns"] for x in score["rows"]], .95),
                            gate_avoided_retries=sum(x["gate_avoided_retries"] for x in score["rows"]),
                            deadline_misses=sum(x["outcome"] in {"deadline", "expired_in_queue"} for x in score["rows"]))
+                if v2:
+                    row.update(score_sha256=digest((target / "score.json").read_bytes()),
+                               scheduled_edits=len(spec["events"]), index_prepare_ns=trace["index_prepare_ns"],
+                               embedding_cache=trace.get("canonical_index_cache"),
+                               reuse_pairs=sum(x["reused_pairs"] for x in score["rows"]),
+                               reuse_reader_calls=sum(x["reused_reader_calls"] for x in score["rows"]),
+                               first_failures=dict(Counter(x["first_failure"] or "success" for x in score["rows"])),
+                               authority=dict(Counter(reason for x in score["rows"] for reason in x["authority"])),
+                               queue_p50_ns=quantile([x["queue_ns"] for x in score["rows"]], .50))
             except (KeyError, OSError, TypeError, ValueError, RuntimeError) as exc:
                 row.update(status="unverified", reason=str(exc))
+                if v2:
+                    try:
+                        row["unverified_cross_edit_publications"] = sum(
+                            bool(value.get("release_receipt")) for value in read(target / "trace.json")["rows"])
+                    except (KeyError, OSError, TypeError, ValueError):
+                        row["cross_edit_count_unknown"] = True
         elif target.exists():
             row.update(status="partial", **partial_terminals(target, spec))
         cells.append(row)
@@ -471,12 +540,35 @@ def regenerate(directory, records, labels, *, contrasts=None):
                                   gain=signed / len(complete) if complete else None,
                                   planned_bounds=[(signed - counts["incomplete"]) / len(rows),
                                                   (signed + counts["incomplete"]) / len(rows)], bootstrap=interval))
+            if v2:
+                summaries[-1]["endpoints"] = {
+                    label: paired_endpoint(rows, field)
+                    for label, field in (("global_strict", "success"), ("validated", "validated_success"),
+                                         ("application", "application_success"))}
     integrity = dict(unverified_cells=sum(row["status"] == "unverified" for row in cells),
                      incomplete_cells=sum(row["status"] != "complete/audited" for row in cells),
                      unverified_cross_edit_publications=sum(row.get("unverified_cross_edit_publications", 0) for row in cells),
                      certified=sum(row.get("certified", 0) for row in cells),
                      certified_blocks=len({row["block"] for row in cells if row.get("certified")}))
+    if v2:
+        integrity.update(replay_discrepancies=sum(row["status"] == "unverified" for row in cells),
+                         unknown_cross_edit_cells=sum(row.get("cross_edit_count_unknown", False) for row in cells))
     return dict(panel=PANEL, cells=cells, paired=paired, contrasts=summaries, adaptive=adaptive, integrity=integrity)
+
+
+def paired_endpoint(rows, field):
+    observed = [(row["block"], row["base"].get(field, row["base"]["success"]) if row["base"] else None,
+                 row["candidate"].get(field, row["candidate"]["success"]) if row["candidate"] else None) for row in rows]
+    complete = [(block, int(after) - int(before)) for block, before, after in observed
+                if before is not None and after is not None]
+    lower = sum(int(bool(after)) - int(before is None or before) for _, before, after in observed)
+    upper = sum(int(after is None or after) - int(bool(before)) for _, before, after in observed)
+    counts = Counter(delta for _, delta in complete)
+    interval = bootstrap_cluster([dict(block=block, delta=delta, weight=1) for block, delta in complete],
+                                 draws=1000) if len({block for block, _ in complete}) >= 3 else None
+    return dict(planned=len(rows), audited=len(complete), wins=counts[1], losses=counts[-1], ties=counts[0],
+                gain=(counts[1] - counts[-1]) / len(complete) if complete else None,
+                bounds=[lower / len(rows), upper / len(rows)], bootstrap=interval)
 
 
 if __name__ == "__main__":

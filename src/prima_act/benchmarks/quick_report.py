@@ -64,6 +64,8 @@ def cell_rows(run, matrix):
                     score = score_cell(path, public, labels)
                     seen = paid_rows(score, read(path / "trace.json"), spec, trace_id)
                     row.update(status="complete/audited", terminal_rows=score["offered"], successes=score["successes"])
+                    if spec.get("profile") == "development-v2":
+                        row["score_sha256"] = digest((path / "score.json").read_bytes())
                 except (KeyError, OSError, TypeError, ValueError, RuntimeError) as exc:
                     row.update(status="unverified", reason=str(exc))
             elif path.exists():
@@ -161,6 +163,7 @@ def render(run):
     experimental = plan.get("certificate_panel")
     if experimental:
         require(experimental == dict(id=PANEL, profile=PROFILE, version=1), "unknown quick certificate panel")
+    v2 = plan.get("profile") == "development-v2"
     paired, cells = cell_rows(run, matrix)
     primary = [row for row in paired if row["card"] == "B07"]
     results = outcomes(primary)
@@ -277,6 +280,9 @@ def render(run):
                          f"{row['elapsed_seconds']:.2f} | {reason} |")
     if plan.get("short_conflict"):
         lines.extend(["", "The protected short-work estimates exceeded the available cap. The matrix records omissions."])
+    if v2 and plan.get("mandatory_incomplete"):
+        lines.extend(["", "Partial development profile. Incomplete mandatory stages",
+                      ", ".join(plan["mandatory_incomplete"]) + "."])
     if comparison := plan.get("comparison"):
         changed = ", ".join(comparison["changed"]) or "none in the recorded fingerprint"
         lines.extend(["", f"Compared with run `{comparison['prior_run']}`. Fingerprint differences · {changed}."])
@@ -285,12 +291,12 @@ def render(run):
                   "Compare fixed panels only when the plan's model, data, device, caps and schedules agree.", ""])
     certificate_ok = True
     if experimental:
-        certificate_ok = render_certificate(run, matrix, lines)
+        certificate_ok = render_certificate(run, matrix, lines, v2=v2)
     atomic_text(run / "report.md", "\n".join(lines))
     require(certificate_ok, "certificate panel contains an unverified sealed cell")
 
 
-def render_certificate(run, matrix, lines):
+def render_certificate(run, matrix, lines, *, v2=False):
     from .certificate_panel import regenerate
     from .plots import render_tables
 
@@ -320,13 +326,17 @@ def render_certificate(run, matrix, lines):
                   "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
     totals = defaultdict(Counter)
     for row in certificate_cells:
+        name = f"{row['comparison']} / {row['arm']}" if v2 else row["arm"]
+        if v2:
+            totals[name]["planned"] += row["planned"]
         if row["status"] == "complete/audited":
-            values = totals[row["arm"]]
+            values = totals[name]
             values.update(row["endpoints"])
             values.update(offered=row["planned"], certified=row["certified"], harmful=row["harmful"])
     for name, row in sorted(totals.items()):
+        covered = f"{row['offered']} of {row['planned']}" if v2 else str(row["offered"])
         lines.append(f"| {name} | {row['global_strict']} | {row['validated']} | {row['application']} | "
-                     f"{row['offered']} | {row['certified']} | {row['harmful']} |")
+                     f"{covered} | {row['certified']} | {row['harmful']} |")
     figures = render_tables(dict(certificate_cells=certificate_cells,
                                  certificate_pairs=[row for result in results.values() for row in result["paired"]]), run)
     if figures:

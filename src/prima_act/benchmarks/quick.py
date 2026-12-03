@@ -242,7 +242,7 @@ class Scheduler:
         if state.get("alternate"):
             command.extend(("--alternate-models", state["alternate"]))
         if self.v2:
-            command.extend(("--profile", V2))
+            command.extend(("--profile", V2, "--embedding-cache", self.run.parent / ".canonical-embeddings"))
         return command
 
     def model_card(self, row, state, *, index=0, seconds=None):

@@ -13,6 +13,7 @@ from ..native import WIRE_CAP, Usage
 from ..wire import digest, encode, read_json, require
 from .certificate import compute_delta, configuration
 from .data import citation, file_hash, normalize, source, valid_citation, write_json
+from .embedding_cache import profile as embedding_profile
 from .pilot import SEEDS, select_units, wiki_labels
 from .replay import NS, run_trace
 from .scoring import score_trace
@@ -115,9 +116,11 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
         trace = run_trace(records, input_spec["demands"], input_spec["events"], serving.attempt, input_spec["arm"],
                           input_spec["caps"], journal=journal if instrument else None, on_terminal=terminal,
                           drain=input_spec.get("drain", True), observation_ns=input_spec.get("source_window_ns", 0),
-                          canonical=canonical, phase_edits=input_spec.get("phase_edits"))
+                          canonical=canonical, phase_edits=input_spec.get("phase_edits"), authority=input_spec.get("authority_v1"))
     if config:
         trace.update(canonical_index_compute=index_compute, certificate_entailment_threshold=serving.entailment_threshold)
+        if serving.embedding_setup:
+            trace["canonical_index_cache"] = serving.embedding_setup
     if v2:
         trace["v2_reader_output_cap"] = serving.output_cap
     if not input_spec.get("drain", True):
@@ -135,10 +138,21 @@ def materialize_cell(path, input_spec, records, serving, *, instrument=True):
 def _replay_cell(spec, trace, records, inputs_hash, trace_hash):
     require(spec["corpus_sha256"] == digest(encode(records)), "cell's public corpus differs from freeze")
     config = configuration(spec["arm"], spec["caps"])
+    require(trace.get("authority_v1") == spec.get("authority_v1"), "authority policy differs from sealed inputs")
     if config:
         require(spec.get("certificate") == config and trace["canonical_evidence"]["model"] == spec["model"]
                 and trace["certificate_entailment_threshold"] == spec.get("entailment_threshold", 0.5),
                 "sealed canonical evidence differs from the input model or verifier")
+        if shard := trace.get("canonical_index_cache"):
+            evidence = trace["canonical_evidence"]["documents"]
+            documents = {record["sha256"]: evidence[record["sha256"]] for record in records}
+            require(serving_policy(spec["arm"]) and shard["schema"] == 1 and type(shard["hit"]) is bool
+                    and shard["identity"] == digest(encode(embedding_profile(spec["model"], records)))
+                    and shard["vector_sha256"] == digest(encode(documents))
+                    and shard["document_encodes"] == (0 if shard["hit"] else len(documents))
+                    and type(shard["stored_bytes"]) is int and shard["stored_bytes"] >= 0
+                    and type(shard["setup_ns"]) is int and 0 <= shard["setup_ns"] <= trace["index_prepare_ns"],
+                    "shared embedding shard receipt differs")
         if phase := spec.get("phase_edits"):
             require(phase == "during_encode" and len(spec["demands"]) == 1, "unknown forced comparison timing")
             offer = trace["rows"][0]["attempts"][0]
@@ -210,11 +224,13 @@ def audit_inference(trace, spec, records):
                 require(attempt["reuse_inputs"] == binding, "strict retry dependencies differ")
                 if previous:
                     require(previous["outcome"] == "stale_frontier" and previous["frontier"] < frontier
-                            and previous["approved"], "reuse source was not an approved stale attempt")
+                            and (previous["approved"] or previous["reason"] == "stale_before_reader"),
+                            "reuse source was not a stale attempt")
                     if binding and binding == previous["reuse_inputs"] and not previous["retrieval"]["incomplete"]:
                         reusable = previous
                     require(attempt["reuse"] == dict(version=1, source_frontier=previous["frontier"],
-                            source_approval_sha256=digest(encode(previous["approved"])), retrieval_sha256=binding,
+                            source_approval_sha256=digest(encode(previous["approved"])) if previous["approved"] else None,
+                            retrieval_sha256=binding,
                             reused_pairs=previous["retrieval"]["pairs"] if reusable else 0),
                             "reuse receipt differs from the source attempt and rebuilt ranking")
                 else:
@@ -272,7 +288,7 @@ def audit_inference(trace, spec, records):
             generated = attempt.get("reader", [])
             charges = attempt["charges"]
             paid_reader = [reply for reply in generated if "reused_sha256" not in reply]
-            require(charges.get("reader_calls", 0) == len(paid_reader)
+            require(charges.get("reader_calls", 0) == len(paid_reader) + int("reader_error" in attempt)
                     and charges.get("output_tokens", 0) == sum(reply["output_tokens"] for reply in paid_reader),
                     "reader token or call charges differ")
             if generated:
@@ -396,6 +412,10 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
     diagnostics = generation["diagnostics"]
     caps = spec["caps"]
     base = attempt["prompt"]
+    error = attempt.get("reader_error")
+    if error:
+        require(v2.get("journal_reader") and error["index"] == len(replies) == len(decisions) - 1
+                and type(error["exception"]) is str and bool(error["exception"]), "invalid failed reader dispatch")
     require(attempt["prompt_sha256"] == digest(base.encode())
             and type(spec["reader_output_cap"]) is int and spec["reader_output_cap"] > 0
             and 1 <= len(decisions) <= 2 and len(diagnostics) == len(replies) == len(candidates),
@@ -420,12 +440,14 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
             reused = reused_reply(previous, i, binding)
         expected = ("prompt_budget" if tokens > caps["prompt_tokens"] else
                     "reader_budget" if not reused and (output_cap == 0 or paid_calls >= caps["reader_calls"]) else
-                    "reader_slack" if tick + (0 if reused else estimate) >= offer["deadline"] else None)
-        require(entry["denial"] == expected and (i < len(replies)) == (expected is None),
+                    "reader_slack" if tick + (0 if reused else estimate) >= offer["deadline"] else
+                    "stale_before_reader" if entry.get("accepted", attempt["frontier"]) != attempt["frontier"] else None)
+        failed = bool(error and error["index"] == i)
+        require(entry["denial"] == expected and (i < len(replies) or failed) == (expected is None),
                 "reader call or denial differs from available resources")
         if expected:
             require(i == len(decisions) - 1, "reader work followed a denial")
-        else:
+        elif not failed:
             reply = replies[i]
             require(reply["input_tokens"] == tokens and type(reply["output_tokens"]) is int
                     and 0 <= reply["output_tokens"] <= output_cap
@@ -436,7 +458,7 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
                 paid_calls += 1
                 remaining_tokens -= reply["output_tokens"]
     if not replies:
-        require(len(decisions) == 1 and generation["decision"] == decisions[0]["denial"] == attempt["reason"]
+        require(len(decisions) == 1 and generation["decision"] == (decisions[0]["denial"] or "reader_error") == attempt["reason"]
                 and generation["winner"] is None and "confirmation" not in attempt,
                 "unpaid first-reader disposition differs")
         return
@@ -445,7 +467,8 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
             "reported winner differs from approval")
     if mode in {"one", "eager"}:
         require(len(decisions) == (2 if mode == "eager" else 1)
-                and generation["decision"] == (decisions[-1]["denial"] or ("eager" if mode == "eager" else "one_only"))
+                and generation["decision"] == (decisions[-1]["denial"] or
+                    ("reader_error" if error else "eager" if mode == "eager" else "one_only"))
                 and (len(replies) == 1 or replies[1]["prompt"] == base + ALTERNATE),
                 "eager or one-only reader schedule differs")
         return
@@ -515,7 +538,7 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
                 expected_decision = "confirmation_budget"
             else:
                 require(len(decisions) == 2, "affordable repair admission was skipped")
-                expected_decision = decisions[1]["denial"]
+                expected_decision = decisions[1]["denial"] or ("reader_error" if attempt.get("reader_error") else None)
                 if expected_decision is None:
                     require(replies[1]["prompt"] == alternate_prompt(base, mode, rejection), "repair prompt differs")
                     wire = encode(candidates[1]).decode()
@@ -533,7 +556,7 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
                                 winner = 1
                 require(generation["decision"] == expected_decision, "deferred reader disposition differs")
     if expected_decision not in {"alternate", "alternate_wire_limit", "duplicate_alternate",
-                                 "prompt_budget", "reader_budget", "reader_slack"}:
+                                 "prompt_budget", "reader_budget", "reader_slack", "stale_before_reader", "reader_error"}:
         require(len(decisions) == 1, "reader work was recorded despite a skipped repair")
     require(generation["decision"] == expected_decision and generation.get("first_rejection") == rejection
             and cursor == len(observations) and expected_applications == applications

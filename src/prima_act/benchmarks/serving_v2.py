@@ -22,10 +22,13 @@ def policy(arm):
     if "serving_v2" not in arm:
         return None
     value = arm["serving_v2"]
-    require(isinstance(value, dict) and value.keys() == {"generation", "efficient", "min_reader_ns", "strict_reuse"}
+    fields = {"generation", "efficient", "min_reader_ns", "strict_reuse"}
+    require(isinstance(value, dict) and fields <= value.keys() <= fields | {"early_exit", "journal_reader"}
             and value["generation"] in GENERATION and type(value["efficient"]) is bool
             and type(value["min_reader_ns"]) is int and value["min_reader_ns"] >= 0
-            and type(value["strict_reuse"]) is bool and not arm.get("confirmation_control"),
+            and type(value["strict_reuse"]) is bool and type(value.get("early_exit", False)) is bool
+            and type(value.get("journal_reader", False)) is bool
+            and not arm.get("confirmation_control"),
             "invalid development v2 serving policy")
     require(not value["strict_reuse"] or (arm.get("scoring_profile") and arm["strict"] and arm["retry"]
                                         and not arm.get("certificate_mode")),

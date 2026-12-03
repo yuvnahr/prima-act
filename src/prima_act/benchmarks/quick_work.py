@@ -188,6 +188,8 @@ def run_matched(args, design, serving):
     for spec in specs:
         spec["corpus_sha256"] = digest(encode(cell_corpus(spec, records)))
         spec["development"] = design.settings()
+        if args.profile == V2:
+            spec["profile"] = V2
 
     alternate_serving = None
 
@@ -250,6 +252,7 @@ def main():
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
     parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
+    parser.add_argument("--embedding-cache", type=Path)
     parser.add_argument("--source-block")
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
@@ -270,7 +273,7 @@ def main():
         if args.card.startswith("B04-") or args.card == "Calibration":
             result = run_calibration(args, worker) if args.card == "Calibration" else run_panel(args, worker, None, None)
         else:
-            serving = Serving(worker, Native(args.library))
+            serving = Serving(worker, Native(args.library), embedding_cache=args.embedding_cache if args.profile == V2 else None)
             if args.card == "Model":
                 result = model_check(args.development / "baseline", args.out, serving)
             elif args.card == "B02":

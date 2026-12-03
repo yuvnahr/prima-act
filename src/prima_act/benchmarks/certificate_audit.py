@@ -4,6 +4,7 @@ from heapq import nsmallest
 from math import fsum
 
 from ..wire import digest, encode, require
+from .authority import DENIED
 from .certificate import BATCH_RECORDS, MAX_ROUNDS, PROFILE, PROOF_BYTES, VECTOR_BYTES, configuration, finite, key, latest, vector
 from .data import valid_citation, validate_source
 from .retrieval import FIXED, rerank
@@ -69,7 +70,8 @@ class CertificateAudit:
                 capture == list(zip(map(tuple, attempt["dense_pool"]), attempt["dense_scores"], strict=True)),
                 "captured canonical ranking differs from exhaustive reconstruction")
         mode = self.arm.get("certificate_mode")
-        needed = mode and snapshot < accepted and check["artifact_sha256"] and check["time"] < demand["deadline"]
+        needed = (mode and snapshot < accepted and check["artifact_sha256"] and check["time"] < demand["deadline"]
+                  and check.get("authority") not in DENIED)
         if "release_proof" not in attempt:
             require(not needed and not slices and not attempt["charges"].get("certificate_pairs") and
                     "proof_sha256" not in check, "missing required retrieval-invariance receipt")
@@ -114,7 +116,8 @@ class CertificateAudit:
             for row in proof["rounds"]:
                 compute.update(row.get("compute", {}))
             require(dict(compute) == attempt["release_compute"], "certificate compute delta differs")
-        reason = ("deadline" if check["time"] >= demand["deadline"] else "applied_changed" if check["applied"] != snapshot
+        reason = ("deadline" if check["time"] >= demand["deadline"] else
+                  "authority_refused" if check.get("authority") in DENIED else "applied_changed" if check["applied"] != snapshot
                   else stop or ("covered" if covered == accepted else "round_limit" if count == MAX_ROUNDS else None))
         success = reason == "covered"
         require(reason is not None and check["stop"] == reason and

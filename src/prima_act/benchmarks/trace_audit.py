@@ -2,12 +2,16 @@
 from collections import Counter, defaultdict, deque
 
 from ..wire import digest, encode, read_json, require
+from .authority import Authority, DENIED
 from .certificate import configuration
 from .certificate_audit import CertificateAudit
+from .serving_v2 import policy
 
 
 def audit_trace(trace, demands, events, arm, caps, *, records=None):
     config = configuration(arm, caps)
+    v2 = policy(arm)
+    early = v2 and v2.get("early_exit") and arm["strict"] and not arm.get("certificate_mode")
     if config is None:
         require(not {"certificate_configuration", "canonical_evidence", "certificate_arm", "certificate_caps"} & trace.keys(),
                 "experimental evidence requires an experimental arm")
@@ -16,7 +20,7 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
     require(len(offers) == len(demands) and len(edits) == len(events), "duplicate public trace key")
     offered, edit_offers, accepted, applied = {}, {}, [], 0
     queue, encountered, captures, certificates, finished = deque(), defaultdict(list), defaultdict(list), defaultdict(list), {}
-    slices, retries = defaultdict(list), defaultdict(set)
+    slices, retries, eligibility, dispatches = defaultdict(list), defaultdict(set), defaultdict(list), defaultdict(list)
     previous = -1
     active = None
     for index, item in enumerate(trace["history"]):
@@ -61,6 +65,14 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
                     and type(item["lock_wait_ns"]) is int and 0 <= item["lock_wait_ns"] <= time,
                     "probe slice is inconsistent with the sequencer")
             slices[demand, item["attempt"]].append(item)
+        elif kind == "reader_eligibility":
+            require(early and active == demand and len(captures[demand]) == len(certificates[demand]) + 1
+                    and item["accepted"] == len(accepted), "reader eligibility differs from the sequencer")
+            eligibility[demand, len(encountered[demand])].append(item)
+        elif kind == "reader_dispatch":
+            require(v2 and v2.get("journal_reader") and active == demand
+                    and len(captures[demand]) == len(certificates[demand]) + 1, "unexpected paid reader dispatch")
+            dispatches[demand, len(encountered[demand])].append(item)
         elif kind == "certificate":
             require(active == demand and len(captures[demand]) == len(certificates[demand]) + 1
                     and item["snapshot"] == captures[demand][-1] and item["applied"] == applied
@@ -77,7 +89,7 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
                 require(arm["strict"] and arm["retry"] and certificates[demand], "ineligible retry")
                 check = certificates[demand][-1]
                 require(check["time"] < offers[demand]["deadline"] and check["accepted"] != check["snapshot"]
-                        and check["artifact_sha256"], "retry had no timely stale approval")
+                        and (check["artifact_sha256"] or check.get("early_stale")), "retry had no timely stale attempt")
                 retries[demand].add(len(encountered[demand]))
                 queue.append(demand)
             else:
@@ -89,6 +101,10 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
     rows = {row["id"]: row for row in trace["rows"]}
     require(offers.keys() == rows.keys() and len(rows) == len(trace["rows"]), "missing or duplicate terminal rows")
     cross = set()
+    guard = None
+    if "authority_v1" in trace:
+        require(config and arm.get("certificate_mode"), "authority guard needs a canonical certificate arm")
+        guard = Authority(trace["authority_v1"], list(records), events)
     if config:
         ordered = [edits[event] for event in accepted]
         scorer = CertificateAudit(trace, records, ordered, arm, caps)
@@ -96,6 +112,9 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
         spent = Counter()
         for order, key, number, sample in checked:
             attempt = rows[key]["attempts"][number - 1]
+            expected = (guard.verdict(key, sample["snapshot"], ordered[:sample["accepted"]], attempt["approved"])
+                        if guard and attempt["approved"] and sample["time"] < offers[key]["deadline"] else None)
+            require(sample.get("authority") == attempt.get("authority") == expected, "authority disposition did not replay")
             if scorer.attempt(attempt, offers[key], sample, slices[key, number], ordered, spent[key]):
                 cross.add(order)
             spent[key] += attempt["charges"].get("certificate_pairs", 0)
@@ -119,12 +138,32 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
                         for time in attempt.get("phase_times", {}).values()), "attempt barrier timestamp is out of bounds")
             if payload:
                 require(artifact["request"] == key and artifact["frontier"] == item["snapshot"], "wrong artifact identity")
+            admissions = attempt.get("generation_v2", {}).get("admission", ())
+            evidence = [(entry["time"], entry["accepted"], entry["phase"]) for entry in eligibility[key, i + 1]]
+            require(evidence == [(row["tick"], row["accepted"], f"reader_admission_{j}")
+                                 for j, row in enumerate(admissions) if "accepted" in row]
+                    and (not early or len(evidence) == len(admissions)), "reader admission lacks its atomic frontier")
+            if v2 and v2.get("journal_reader"):
+                physical = [j for j, reader in enumerate(attempt.get("reader", ())) if "reused_sha256" not in reader]
+                if failed := attempt.get("reader_error"):
+                    physical.append(failed["index"])
+                phases = attempt["phase_times"]
+                require([(entry["phase"], entry["time"]) for entry in dispatches[key, i + 1]]
+                        == [(f"paid_reader_{j}", phases[f"paid_reader_{j}"]) for j in physical]
+                        and all(phases[f"paid_reader_{j}"] >= admissions[j]["tick"] for j in physical),
+                        "paid reader dispatch did not reconcile")
+            stale = bool(early and any(row["denial"] == "stale_before_reader" and row["accepted"] > item["snapshot"]
+                                       for row in admissions))
+            require(bool(item.get("early_stale")) == stale == (attempt["reason"] == "stale_before_reader")
+                    and (not stale or not payload), "unaudited early stale outcome")
             if item["time"] >= offer["deadline"]:
                 outcome = "deadline"
             elif not payload:
-                outcome = attempt["reason"]
+                outcome = "stale_frontier" if stale else attempt["reason"]
             elif arm["strict"] and item["accepted"] != item["snapshot"] and item["order"] not in cross:
                 outcome = "stale_frontier"
+            elif attempt.get("authority") in DENIED:
+                outcome = "authority_refused"
             else:
                 outcome = "published"
             require(attempt["outcome"] == outcome and (i == len(attempts) - 1 or outcome == "stale_frontier"),

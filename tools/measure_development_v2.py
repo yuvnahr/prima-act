@@ -5,18 +5,20 @@ import sys
 from time import perf_counter_ns
 
 from prima_act.benchmarks.__main__ import add_worker_arguments, serving_worker
-from prima_act.benchmarks.cells import seal
-from prima_act.benchmarks.certificate import PANEL, PROFILE, configuration
+from prima_act.benchmarks.cells import seal, verify_cell
+from prima_act.benchmarks.certificate import PANEL, PROFILE, configuration, dot, latest, vector
 from prima_act.benchmarks.certificate_panel import CAPS, demand, regenerate
 from prima_act.benchmarks.data import file_hash, source
+from prima_act.benchmarks.models import Worker
 from prima_act.benchmarks.pilot import wiki_labels
 from prima_act.benchmarks.quick_process import run_owned
 from prima_act.benchmarks.quick_work import execute_grid, verify_partition
+from prima_act.benchmarks.retrieval import rerank
 from prima_act.benchmarks.serve import ARMS, Serving
 from prima_act.native import Native
 from prima_act.wire import digest, encode, read_json, require
 
-PHASES = {"pilot": 300, "stable": 900, "retry": 960}
+PHASES = {"pilot": 300, "stable": 900, "retry": 960, "adaptive": 240}
 MANIFEST = "73beb595d0cb51c2887781d15cdb28233756d0c161f12af7d67b72c8033206b4"
 MODELS = "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67"
 PILOT = ("Q3820791/P1082", "Q4009458/P1082", "Q46784/P1082")
@@ -82,6 +84,71 @@ def measured(args):
     require(not report["integrity"]["unverified_cells"], "experimental cells did not all replay")
 
 
+def adaptive(args):
+    historical = args.historical_run
+    prior = read_json((args.historical_supplemental / "offline-adaptive.json").read_bytes())
+    supplemental = read_json((args.historical_supplemental / "offline-vectors.json").read_bytes())
+    root = verify_partition(args.development, "comparison")
+    records = read_json((root / "corpus.public.json").read_bytes())
+    retained = {row["id"]: row for row in read_json((root / "development.public.json").read_bytes())["units"]}
+    cases = []
+    chosen = set()
+    report = read_json((historical / "certificate-report.json").read_bytes())["stages"]
+    blobs = dict(supplemental)
+    for stage, block in report.items():
+        for row in block["cells"]:
+            if row["status"] == "complete/audited":
+                current = read_json((historical / stage / row["key"] / "trace.json").read_bytes())
+                for key, value in current.get("canonical_evidence", {}).get("documents", {}).items():
+                    require(blobs.setdefault(key, value) == value, "inconsistent historical vector")
+    with Worker(args.worker_python.resolve(), args.historical_worker.resolve(), args.models,
+                args.out / "adaptive.worker.log", args.device) as worker:
+        require(worker.provenance == prior["model"], "offline rerank needs the exact historical runtime")
+        engine = Serving(worker, Native(args.library), embedding_cache=args.out / "canonical-setup")
+        arm = dict(ARMS["B"], retrieval="fixed64", scoring_profile=PROFILE, serving_v2={})
+        cold = engine.prepare_canonical(records, arm)
+        cold_cost = engine.embedding_setup
+        warm = engine.prepare_canonical(list(reversed(records)), arm)
+        warm_cost = engine.embedding_setup
+        sample = sorted({row["sha256"]: row["text"] for row in records}.items(), reverse=True)[:8]
+        regenerated = worker.canonical_encode(texts=[text for _, text in sample])
+        require(cold.evidence == warm.evidence and regenerated == [warm.evidence["documents"][key] for key, _ in sample],
+                "ordered cache and independent regeneration disagree")
+        for case in prior["cases"]:
+            if case["result"] != "unobserved_logits" or case["demand"] in chosen:
+                continue
+            target = historical / case["stage"] / case["cell"]
+            require(file_hash(target / "sealed.json") == case["seal_sha256"], "historical adaptive cell is unbound")
+            verify_cell(target, records)
+            spec, trace = (read_json((target / member).read_bytes()) for member in ("inputs.json", "trace.json"))
+            row = next(row for row in trace["rows"] if row["id"] == case["demand"])
+            attempt = row["attempts"][case["attempt"] - 1]
+            bound = {item["id"]: item for item in spec["events"]}
+            accepted = [bound[item["event"]] for item in trace["history"] if item["kind"] == "accepted"]
+            current = latest(records, accepted[:attempt["accepted"]])
+            query = vector(trace["canonical_evidence"]["queries"][attempt["canonical"]["query"]])
+            require(all(item["sha256"] in blobs for item in current.values()), "offline full ranking lacks vectors")
+            rank = sorted(((key, dot(query, vector(blobs[item["sha256"]]))) for key, item in current.items()),
+                          key=lambda item: (-item[1], item[0]))[:100]
+            pool, scores = zip(*rank, strict=True)
+            question = retained[case["demand"]]["question"]
+            paid = rerank(scores, pool, "full100", 100,
+                          lambda batch: worker.rerank(question, [current[pool[i]]["text"] for i in batch]))
+            policy = rerank(scores, pool, "prefix", 100, lambda batch: [paid["logits"][i] for i in batch])
+            cases.append(dict(stage=case["stage"], cell=case["cell"], demand=case["demand"], accepted=case["accepted"],
+                              historical_stop=attempt["retrieval"]["pairs"], rerun_stop=policy["pairs"],
+                              full_comparisons=paid["pairs"], decisions=policy["decisions"]))
+            chosen.add(case["demand"])
+            if len(chosen) == 2:
+                break
+        text = sample[0][1]
+        joint = worker.entailment(text, [text, text])
+        singleton = worker.entailment(text, [text])
+        seal(args.out, "report.json", dict(historical=prior["totals"], resolved=cases, cold=cold_cost, warm=warm_cost,
+                                           regenerated=len(sample), verifier_joint=joint, verifier_singleton=singleton,
+                                           runtime=worker.provenance))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=PHASES)
@@ -90,13 +157,20 @@ def main():
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--resume", action="store_true")
+    for item in ("historical-run", "historical-supplemental", "historical-worker"):
+        parser.add_argument("--" + item, type=Path)
     parser.add_argument("--owned-child", action="store_true", help=argparse.SUPPRESS)
     add_worker_arguments(parser)
     args = parser.parse_args()
     require(args.device == "cuda" and file_hash(args.models) == MODELS
             and file_hash(args.development / "manifest.json") == MANIFEST, "experiment input pins differ")
     if args.owned_child:
-        measured(args)
+        if args.phase == "adaptive":
+            require(all((args.historical_run, args.historical_supplemental, args.historical_worker)),
+                    "adaptive replay requires the recovered run, supplemental vectors and pinned worker")
+            adaptive(args)
+        else:
+            measured(args)
         return 0
     seconds = args.seconds if args.seconds is not None else PHASES[args.phase]
     require(0 < seconds <= PHASES[args.phase], "requested duration exceeds the fixed phase ceiling")

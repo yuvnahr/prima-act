@@ -8,7 +8,8 @@ from .certificate import PANEL
 SEED = 17
 SHORT_LIMIT = 900
 V2 = "development-v2"
-V2_POLICY = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=False)
+V2_POLICY = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=False, early_exit=True,
+                 journal_reader=True)
 V2_MANDATORY = ("B00", "B01", "B03", "Development", "Model", "B02", f"{PANEL}-core", f"{PANEL}-refresh")
 
 
@@ -69,7 +70,8 @@ V2_STAGES = tuple(
     replace(stage, paid_calls=5, full_seconds=1250, unit="same-block strict restart, reuse, cert100 and full refresh")
     if stage.id == f"{PANEL}-refresh" else stage
     for stage in STAGES + CERT_STAGES
-) + (Stage(f"{PANEL}-policies", WIKI, 1, 1, 4, 75, 1250, "eager, one-only, lazy and targeted readers"),)
+) + (Stage(f"{PANEL}-policies", WIKI, 1, 1, 4, 75, 1250, "eager, one-only, lazy and targeted readers"),
+     Stage(f"{PANEL}-corpus", WIKI, 2, 2, 4, 75, 1250, "genuine distractor corpus-size sensitivity"))
 
 
 def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verification_seconds=None):

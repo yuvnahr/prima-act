@@ -10,6 +10,7 @@ from threading import Event, Thread
 import pytest
 
 from prima_act.benchmarks import cells
+from prima_act.benchmarks.authority import Authority
 from prima_act.benchmarks.certificate import DIMENSIONS, PROFILE, configuration, with_certificate
 from prima_act.benchmarks.data import citation, source
 from prima_act.benchmarks.replay import Stream
@@ -71,11 +72,11 @@ def edit(i=0, *, score=-0.5, identity=None, arrival=0):
                 record=source(identity or f"new-{i}", str(i + 2), f"Edit {score} public passage.", "2023-01-01"))
 
 
-def controlled(events, arm, caps=CAPS, *, engine=None, on_phase=None, stagger=False, deadline=90):
+def controlled(events, arm, caps=CAPS, *, engine=None, on_phase=None, stagger=False, deadline=90, authority=None):
     request = dict(DEMAND, deadline=deadline)
     rows = []
     counter = [0]
-    stream = Stream(RECORDS, lambda: counter[0])
+    stream = Stream(RECORDS, lambda: counter[0], authority=Authority(authority, RECORDS, events) if authority else None)
     engine = engine or Serving(Model(), Native())
     canonical = engine.canonical or engine.prepare_canonical(RECORDS, arm)
     rest = iter(events)
@@ -101,9 +102,9 @@ def controlled(events, arm, caps=CAPS, *, engine=None, on_phase=None, stagger=Fa
         stream.admit()
         stream.turn(stream.queue.popleft(), engine.attempt, arm, caps, barrier, rows.append, canonical)
     stream.admit()
-    return dict(rows=rows, history=stream.history, clock="simulated_ticks", certificate_configuration=configuration(arm, caps),
+    return (dict(rows=rows, history=stream.history, clock="simulated_ticks", certificate_configuration=configuration(arm, caps),
                 certificate_arm=arm, certificate_caps=caps, canonical_evidence=canonical.evidence,
-                certificate_entailment_threshold=0.5), [request]
+                certificate_entailment_threshold=0.5) | ({"authority_v1": authority} if authority else {})), [request]
 
 
 def truth(_demand, latest, _eligible):
@@ -216,6 +217,84 @@ def test_strict_retry_rebuilds_snapshot_and_replays_reuse(retrieval, index, expe
     second["reuse"]["source_approval_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="reuse receipt"):
         cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
+def test_shared_embedding_setup_is_bounded_and_order_independent(tmp_path):
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
+                                                             min_reader_ns=0, strict_reuse=False))
+    left = Serving(Model(), Native(), embedding_cache=tmp_path)
+    cold = left.prepare_canonical(RECORDS, arm)
+    assert not left.embedding_setup["hit"] and left.embedding_setup["document_encodes"] == len(RECORDS)
+    right = Serving(Model(), Native(), embedding_cache=tmp_path)
+    warm = right.prepare_canonical(list(reversed(RECORDS)), arm)
+    assert right.embedding_setup["hit"] and not right.worker.compute
+    assert cold.evidence == warm.evidence and cold.bytes == warm.bytes
+    file, = tmp_path.glob("*.json")
+    file.write_bytes(b"invalid")
+    cold_again = right.prepare_canonical(RECORDS, arm)
+    assert not right.embedding_setup["hit"] and right.embedding_setup["reason"] == "invalid_shard"
+    assert cold_again.evidence == cold.evidence
+
+
+def test_early_strict_retry_preserves_paid_ranking_without_buying_stale_reader_work():
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
+                                                             min_reader_ns=0, strict_reuse=True, early_exit=True))
+    unexpected = edit()
+
+    def accept_after_ranking(name, number, stream, _clock):
+        if name == "post_retrieval" and number == 1:
+            stream.edit(unexpected)
+
+    caps = dict(CAPS, pairs=32)
+    trace, demands = controlled([], arm, caps, on_phase=accept_after_ranking)
+    first, second = trace["rows"][0]["attempts"]
+    assert first["reason"] == "stale_before_reader" and first["approved"] is None and not first["reader"]
+    assert first["charges"]["pairs"] == second["reuse"]["reused_pairs"] == 32
+    assert second["outcome"] == "published" and second["charges"]["reader_calls"] == 1
+    spec = dict(demands=demands, events=[unexpected], arm=arm, caps=caps, reader_output_cap=48,
+                certificate=configuration(arm, caps), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
+def test_failed_reader_dispatch_is_charged_and_replayable():
+    class BrokenReader(Model):
+        def generate(self, *_):
+            raise BrokenPipeError("mock interrupted worker")
+
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
+                                                             min_reader_ns=0, strict_reuse=False, journal_reader=True))
+    trace, demands = controlled([], arm, engine=Serving(BrokenReader(), Native()))
+    attempt, = trace["rows"][0]["attempts"]
+    assert attempt["reason"] == "reader_error" and not attempt["reader"] and attempt["charges"]["reader_calls"] == 1
+    assert sum(item["kind"] == "reader_dispatch" for item in trace["history"]) == 1
+    spec = dict(demands=demands, events=[], arm=arm, caps=CAPS, reader_output_cap=48,
+                certificate=configuration(arm, CAPS), model=Model.provenance)
+    cells.audit_inference(trace, spec, RECORDS)
+    audit(trace, demands, [], arm)
+
+
+@pytest.mark.parametrize("mode", ["guard", "metadata"])
+def test_authority_blocks_low_score_public_correction(mode):
+    events = [edit()]
+    base, revised = RECORDS[0], events[0]["record"]
+    keys = ("source_id", "revision", "sha256", "effective_at")
+    scoped = dict(version=1, mode=mode, complete=True, scopes={"offer": "service-profile"}, records=[
+        {key: base[key] for key in keys} | dict(scope="service-profile", kind="authority"),
+        {key: revised[key] for key in keys} | dict(scope="service-profile", kind="correction",
+                                                   supersedes=[base["source_id"], base["revision"]]),
+    ])
+    arm = with_certificate(FIXED)
+    trace, demands = controlled(events, arm, authority=scoped)
+    result = audit(trace, demands, events, arm)
+    assert result["certified_releases"] == 0
+    row, = trace["rows"]
+    first, second = row["attempts"]
+    assert first["authority"] == ("required_authority_missing" if mode == "guard" else "metadata_change")
+    assert not first["charges"].get("certificate_pairs") and first["outcome"] == "stale_frontier"
+    assert second["authority"] == "required_authority_missing" and row["outcome"] == "authority_refused"
+    first["authority"] = "covered"
+    with pytest.raises(ValueError, match="authority disposition"):
+        audit(trace, demands, events, arm)
 
 
 def test_certificate_seals_real_pool_and_scores_accepted_unapplied_truth(tmp_path, monkeypatch):
