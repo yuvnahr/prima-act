@@ -5,3 +5,4 @@ src/prima_act/_vendor/** -text whitespace=trailing-space,space-before-tab,cr-at-
 src/prima_act/assets/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
 # Review the frozen model asset by digest.
 src/prima_act/assets/tokenizer.json -diff
+benchmark-results/** -text
