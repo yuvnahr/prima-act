@@ -45,8 +45,10 @@ git clone --branch prima-act-development-v2 https://github.com/yuvnahr/prima-act
 Set-Location prima-act
 ```
 
-The owner can instead share a full-history Git bundle with
-`git bundle create prima-act-v2.bundle main`. In that case the collaborator
+The owner can instead share the full-history Git bundle with
+`git bundle create prima-act-v2.bundle main prima-act-v2-verified-source`.
+That tag retains the revision used by the recorded local verification.
+In that case the collaborator
 can produce the ZIP for the owner to publish from a checkout connected to
 GitHub.
 
