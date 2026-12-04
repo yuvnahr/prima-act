@@ -15,7 +15,7 @@ from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.benchmarks.certificate import PANEL
 from prima_act.benchmarks.quick import Scheduler
 from prima_act.benchmarks import quick_panels
-from prima_act.benchmarks.quick_plan import SEED, STAGES, choose, compatible_timings, forecast
+from prima_act.benchmarks.quick_plan import SEED, STAGES, V2, allocation, choose, compatible_timings, forecast
 from prima_act.benchmarks.quick_process import NS
 from prima_act.benchmarks.quick_report import outcomes, retained_jsonl
 from prima_act.benchmarks.quick_work import DevelopmentDesign, matched_specs, prepare_development
@@ -87,6 +87,23 @@ def test_certificate_forecasts_are_opt_in_and_keep_baseline_ids(tmp_path):
     statuses = [dict(fingerprint="host", timings=[dict(id=f"{PANEL}-core", status="complete/audited", coverage="full",
                                                         elapsed_seconds=3)])]
     assert compatible_timings(statuses, "host") == {}
+
+
+def test_v2_stress_forecast_prices_every_arm_through_its_last_deadline(tmp_path):
+    scheduler = Scheduler(SimpleNamespace(run=tmp_path, entered=0, frequency=NS, budget=18000,
+                                          include_certificates=True, profile=V2), [], clock=lambda: 0)
+    pilot = tmp_path / "B02"
+    pilot.mkdir()
+    write_json(pilot / "pilot.json", dict(primary_deadline_ns=60 * NS, service_rate=.02))
+    row = scheduler.forecast({}, 40)[f"{PANEL}-stress"]
+    assert row["selected_size"] == 3
+    scheduler.price_trace(row, 40)
+    assert row["trace_window_seconds"] == pytest.approx(4 * (60 + 2 / (.3 * .02)))
+    assert allocation(row) > row["trace_window_seconds"]
+    next_unit = dict(row)
+    scheduler.price_trace(next_unit, 40, stress_index=4)
+    assert next_unit["trace_window_seconds"] == pytest.approx(4 * (30 + 2 / (1.2 * .02)))
+    assert allocation(next_unit) < allocation(row)
 
 
 def test_development_prepare_and_grid_never_read_reserved_truth(tmp_path, monkeypatch):

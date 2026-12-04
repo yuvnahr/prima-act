@@ -9,7 +9,7 @@ from .cells import materialize_cell, score_cell
 from .certificate import BATCH_RECORDS, PANEL, PROFILE, configuration, key, with_certificate
 from .data import citation, source, write_json
 from .pilot import quantile, wiki_labels
-from .quick_plan import SEED, V2, V2_POLICY
+from .quick_plan import SEED, V2, V2_POLICY, V2_STRESS_LEVELS, V2_STRESS_OFFERS
 from .replay import NS
 from .retrieval import words
 from .serve import ARMS, LIMITS
@@ -28,9 +28,6 @@ V2_CONTRASTS = CONTRASTS + (
     ("eager", "one"), ("eager", "lazy"), ("eager", "targeted"),
     ("C-cert100", "C-authority"), ("C-metadata", "C-authority"),
 )
-STRESS_LEVELS = ((0, 1, .3), (1, 1, .7), (4, 1, .7), (8, 1, .7), (8, .5, 1.2), (8, 2, 1.2))
-
-
 def read(path):
     return read_json(path.read_bytes())
 
@@ -102,11 +99,12 @@ def workload(cohort, design, unit, block, *, v2=False):
         order = list(cohort)
         Random(SEED).shuffle(order)
         representatives = list({item["group"]: item for item in reversed(order)}.values())
-        selected = representatives[block:block + 1] if unit == "core" else representatives[:3] if unit == "stress" else representatives[3:4]
+        selected = (representatives[block:block + 1] if unit == "core" else
+                    representatives[:V2_STRESS_OFFERS] if unit == "stress" else representatives[3:4])
         size = len(selected)
         require(size, "no distinct lineage for the v2 block")
         if unit == "stress":
-            depth, multiple, load = STRESS_LEVELS[block]
+            depth, multiple, load = V2_STRESS_LEVELS[block]
         else:
             depth, multiple = ((0, 1), (1, 1), (2, 1))[block] if unit == "core" else (0, 1)
         deadline = round(design.deadline_ns * multiple)

@@ -1,5 +1,8 @@
 # PRIMA-ACT development v2 validation
 
+The later completed run is documented in the [overnight results](development-v2-overnight-results.md).
+This report preserves the pre-run validation and its original scope.
+
 The five-hour run remains pending. All model results here use public
 development lineages on the same Windows x64 GTX 1650 with the pinned CUDA
 12.6 model worker. Sample sizes support directional work and latency

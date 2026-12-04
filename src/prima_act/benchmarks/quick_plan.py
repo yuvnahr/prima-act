@@ -11,6 +11,9 @@ V2 = "development-v2"
 V2_POLICY = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=False, early_exit=True,
                  journal_reader=True)
 V2_MANDATORY = ("B00", "B01", "B03", "Development", "Model", "B02", f"{PANEL}-core", f"{PANEL}-refresh")
+V2_STRESS_LEVELS = ((0, 1, .3), (1, 1, .7), (4, 1, .7), (8, 1, .7), (8, .5, 1.2), (8, 2, 1.2))
+V2_STRESS_OFFERS = 3
+V2_STRESS_ARMS = 4
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,9 @@ V2_STAGES = tuple(
     replace(stage, full_size=3, unit_size=3, paid_calls=15, full_seconds=2000,
             unit="three distinct open-loop blocks across five arms") if stage.id == f"{PANEL}-core" else
     replace(stage, paid_calls=5, full_seconds=1250, unit="same-block strict restart, reuse, cert100 and full refresh")
-    if stage.id == f"{PANEL}-refresh" else stage
+    if stage.id == f"{PANEL}-refresh" else
+    replace(stage, full_size=len(V2_STRESS_LEVELS) * V2_STRESS_OFFERS, unit_size=V2_STRESS_OFFERS,
+            paid_calls=V2_STRESS_ARMS * V2_STRESS_OFFERS) if stage.id == f"{PANEL}-stress" else stage
     for stage in STAGES + CERT_STAGES
 ) + (Stage(f"{PANEL}-policies", WIKI, 1, 1, 4, 75, 1250, "eager, one-only, lazy and targeted readers"),
      Stage(f"{PANEL}-corpus", WIKI, 2, 2, 4, 75, 1250, "genuine distractor corpus-size sensitivity"))
@@ -100,7 +105,7 @@ def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verif
                         "indivisible benchmark" if full_coverage else "representative matched unit"))
 
 
-def trace_window_seconds(row, deadline, reference_rate):
+def trace_window_seconds(row, deadline, reference_rate, *, v2_stress_index=None):
     count = row["selected_size"]
     rate = 0.7 * reference_rate
     if row["id"] == "B07":
@@ -113,6 +118,9 @@ def trace_window_seconds(row, deadline, reference_rate):
         unit = row["id"].removeprefix(PANEL + "-")
         if unit in {"gate", "drift", "depth", "refresh"}:
             return 0
+        if unit == "stress" and v2_stress_index is not None:
+            _, deadline_multiple, load = V2_STRESS_LEVELS[v2_stress_index]
+            return V2_STRESS_ARMS * (deadline * deadline_multiple + (V2_STRESS_OFFERS - 1) / (load * reference_rate))
         return row["paid_calls"] * (deadline + (1 / rate if unit in {"core", "stress"} else 0)) / (
             2 if unit in {"core", "stress"} else 1)
     return 0

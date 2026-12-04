@@ -21,7 +21,8 @@ from .serve import ARMS, INSTRUCTION, LIMITS
 from .trace_audit import audit_trace
 
 
-def beir_inputs(path, name):
+def beir_inputs(path, name, *, split="test"):
+    require(split in {"test", "train"}, "unsupported BEIR split")
     with ZipFile(path) as archive:
         def records(filename):
             with archive.open(f"{name}/{filename}") as stream:
@@ -29,12 +30,17 @@ def beir_inputs(path, name):
         documents = records("corpus.jsonl")
         queries = records("queries.jsonl")
         qrels = defaultdict(dict)
-        with archive.open(f"{name}/qrels/test.tsv") as stream:
+        with archive.open(f"{name}/qrels/{split}.tsv") as stream:
             header, *judgments = (line.decode("utf-8").strip().split("\t") for line in stream)
         require(header == ["query-id", "corpus-id", "score"], "unexpected BEIR qrels format")
         for query, doc, score in judgments:
             require(doc not in qrels[query], "duplicate BEIR judgment")
             qrels[query][doc] = int(score)
+        if split == "train":
+            with archive.open(f"{name}/qrels/test.tsv") as stream:
+                next(stream)
+                for line in stream:
+                    qrels.pop(line.decode("utf-8").split("\t", 1)[0], None)
     corpus = [source(row["_id"], "1", " ".join(part for part in (row.get("title"), row["text"]) if part),
                      "2000-01-01") for row in documents]
     questions = {row["_id"]: row["text"] for row in queries if row["_id"] in qrels}
@@ -126,7 +132,8 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
             tokens = words(question)
             terms = set(tokens)
             positive_keys = [key for key, grade in truth.items() if grade > 0]
-            overlap = max((len(terms & set(words(by_key[key, "1"]["text"]))) / len(terms) for key in positive_keys),
+            overlap = max((len(terms & set(words(by_key[key, "1"]["text"]))) / len(terms) for key in positive_keys
+                           if (key, "1") in by_key),
                           default=0) if terms else 0
             rows.append(dict(query=query_id, positives=len(positive_keys), lexical_overlap=overlap,
                              pool_recall=judged_metrics([key[0] for key in pool], truth, 100)["recall"],
@@ -369,7 +376,7 @@ def evidence_outcome(terminal, item, sentences, support, diagnostic, *, packing)
                 greedy_utility=greedy_utility, optimal_utility=optimum[0] if optimum and diagnostic["exhaustive"] else None)
 
 
-def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10,
+def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, expansion_count=300,
                  panel_ids=None, exact_panel_ns=None):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
     out.mkdir(parents=True)
@@ -424,7 +431,7 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10,
         contextual = {(r["source_id"], r["revision"]): r for r in records}
         extras = sorted(expansion, key=lambda title: digest(encode([17, key, title])))
         titles = {record["source_id"] for record in records}
-        expanded = contextual | {(title, expansion[title]["revision"]): expansion[title] for title in extras[:300] if title not in titles}
+        expanded = contextual | {(title, expansion[title]["revision"]): expansion[title] for title in extras[:expansion_count] if title not in titles}
         question = item["question"]
         demand = dict(id=key, question=question, arrival=0, deadline=24 * 3600 * NS)
         required = coordinates(support)

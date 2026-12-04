@@ -8,7 +8,7 @@ from time import perf_counter_ns
 
 from .certificate import PANEL, PROFILE
 from .quick_plan import (CERT_STAGES, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATORY, V2_POLICY, V2_STAGES,
-                         allocation, choose, compatible_timings, forecast, trace_window_seconds)
+                         V2_STRESS_LEVELS, allocation, choose, compatible_timings, forecast, trace_window_seconds)
 from .quick_process import NS, arguments, atomic_json, monotonic_clock, run_owned
 from .quick_inputs import sha
 
@@ -269,14 +269,18 @@ class Scheduler:
                               coverage=row["coverage"], artifact=folder / "quick-receipt.json",
                               planned=row["selected_size"])
 
-    def price_trace(self, row, measured):
+    def price_trace(self, row, measured, *, stress_index=0):
         pilot_path = self.run / "B02/pilot.json"
         draft = read(pilot_path) if pilot_path.is_file() else {}
         deadline = max(2, (draft.get("primary_deadline_ns") or round(1.5 * measured * NS)) / NS)
         reference_rate = draft.get("service_rate") or 1 / max(0.2, measured)
-        if horizon := trace_window_seconds(row, deadline, reference_rate):
+        estimate = row["projected_seconds"]
+        if self.v2 and row["id"] == f"{PANEL}-stress":
+            estimate = row.setdefault("unpriced_seconds", estimate)
+        if horizon := trace_window_seconds(row, deadline, reference_rate,
+                                           v2_stress_index=stress_index if self.v2 else None):
             row.update(trace_window_seconds=horizon, deadline_seconds=deadline, reference_rate=reference_rate,
-                       projected_seconds=max(row["projected_seconds"], row["setup_seconds"] + horizon))
+                       projected_seconds=max(estimate, row["setup_seconds"] + horizon))
 
     def compare(self, measured, rows, state):
         model_rows = [rows[stage.id] for stage in self.stages if "Model" in stage.dependencies]
@@ -329,12 +333,15 @@ class Scheduler:
             else:
                 self.model_card(row, state)
             if row["id"] == f"{PANEL}-stress" and self.rows[row["id"]]["status"] == "complete/audited":
-                for index in range(1, 6 if self.v2 else 5):
-                    if allocation(row) > self.seconds_left():
+                for index in range(1, len(V2_STRESS_LEVELS) if self.v2 else 5):
+                    unit = dict(row) if self.v2 else row
+                    if self.v2:
+                        self.price_trace(unit, measured, stress_index=index)
+                    if allocation(unit) > self.seconds_left():
                         self.skip(f"{row['id']}-{index:03d}", "whole stress unit exceeds remaining budget", card=PANEL,
-                                  planned=row["selected_size"], forecast_seconds=allocation(row))
+                                  planned=unit["selected_size"], forecast_seconds=allocation(unit))
                     else:
-                        self.model_card(row, state, index=index)
+                        self.model_card(unit, state, index=index)
         primary = rows["B07"]
         if self.rows.get("B07", {}).get("status") != "complete/audited" or primary["coverage"] == "full":
             return
