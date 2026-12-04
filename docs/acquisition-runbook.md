@@ -105,6 +105,8 @@ Run representative B09–B11 cells from the clean precommitted secondary checkou
     --out runs/research-secondary-live/audited.json
 ```
 
+For an expired secondary stage, run the same launcher from the recovery revision with `--retry-expired runs/research-secondary-live` and a new `--out` directory. It checks the original plan and grid, replays completed seals and times only unfinished cells in their original order. Pass the retry output directory to `secondary_audit --recovered`. The audit binds both execution receipts and records the measurement session of each cell. Budget B09 from time zero through the last deadline including the initial interarrival wait, and reserve startup, drain and finalization separately.
+
 The separate extension plan adds three disjoint MuSiQue train groups and one edit-active stress block. Its local time budgets are 720 and 1,250 seconds. It verifies the original train cohort and retains the exact historical service deadline for stress. For the other five stress blocks, run the current `quick_work certificate-dev-v1` entry point with `--certificate-unit stress --profile development-v2 --historical-schedule configs/research-extensions-live.json` and the desired predeclared `--index`. Isolate each output directory and reserve work, drain and export time before starting.
 
 ```powershell

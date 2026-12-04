@@ -157,14 +157,21 @@ def matched_specs(card, units, design, index, size):
     return [dict(spec, block=f"{index:03d}-{spec['block']}") for spec in specs]
 
 
-def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None):
+def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None):
+    if previous_grid:
+        require((previous_grid / "grid.json").read_bytes() == encode(specs), "secondary retry has different grid inputs")
     seal(out, "grid.json", specs)
     summaries = []
     for spec in specs:
         serving = reference if spec["worker"] == "registered" else start_alternate()
         path = out / spec["key"]
         records = corpus_for(spec)
-        materialize_cell(path, spec, records, serving)
+        previous = previous_grid / spec["key"] if previous_grid else None
+        if previous and (previous / "sealed.json").is_file():
+            require((previous / "inputs.json").read_bytes() == encode(spec), "secondary prior seal input differs")
+            path = previous
+        else:
+            materialize_cell(path, spec, records, serving)
         score = score_cell(path, records, labels_for(spec))
         trace = read(path / "trace.json")
         summaries.append(dict(key=spec["key"], arm=spec["arm_name"], block=spec["block"], seed=spec["seed"],
@@ -203,7 +210,8 @@ def run_matched(args, design, serving):
 
     args.out.mkdir()
     summaries = execute_grid(args.out, specs, lambda spec: cell_corpus(spec, records),
-                             lambda spec: cell_labels(spec, labels), serving, start_alternate=start_alternate)
+                             lambda spec: cell_labels(spec, labels), serving, start_alternate=start_alternate,
+                             previous_grid=args.previous_grid)
     result = dict(purpose=PURPOSE, cells=summaries, alternate=alternate)
     if alternate_serving:
         result["alternate_model"] = alternate_serving.worker.provenance
@@ -260,6 +268,7 @@ def main():
     parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
     parser.add_argument("--musique-exclude", type=Path, help="exclude whole train groups from a verified historical MuSiQue panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
+    parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
     add_worker_arguments(parser)
     args = parser.parse_args()
     if (args.card == PANEL) != bool(args.certificate_unit):
@@ -273,6 +282,8 @@ def main():
     anchored = args.card in {"B09", "B10", "B11"} or args.card == PANEL and args.certificate_unit == "stress"
     if args.historical_schedule and (not anchored or args.pilot):
         parser.error("a historical anchor requires a secondary or stress card without a current pilot")
+    if args.previous_grid and not (args.historical_schedule and args.card in {"B09", "B10", "B11"}):
+        parser.error("grid recovery requires a committed secondary schedule")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:

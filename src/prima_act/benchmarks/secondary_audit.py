@@ -55,11 +55,16 @@ def summarize(card, cells):
     return summary
 
 
-def audit(run, development, plan_path):
+def audit(run, development, plan_path, recovered=None):
     config = read(plan_path)
     require(file_hash(development / "manifest.json") == config["development_sha256"], "secondary development input differs")
     execution = read(run / "execution.json")
     require(file_hash(plan_path) == execution["plan_sha256"], "secondary execution plan differs")
+    retry = read(recovered / "execution.json") if recovered else None
+    if retry:
+        require(retry["prior_execution_sha256"] == file_hash(run / "execution.json")
+                and retry["plan_sha256"] == execution["plan_sha256"]
+                and set(retry["stages"]) <= config["stages"].keys(), "secondary retry does not bind the original execution")
     partition = verify_partition(development, "comparison")
     corpus = read(partition / "corpus.public.json")
     public = read(partition / "development.public.json")
@@ -73,9 +78,20 @@ def audit(run, development, plan_path):
         stage = execution["stages"][card]
         require(stage["remaining_job_processes"] == 0 and stage["cap_seconds"] == spec_plan["seconds"], "invalid secondary stage receipt")
         root = run / card
+        recovery = retry["stages"].get(card) if retry else None
+        retry_root = recovered / card if recovery else None
+        if recovery:
+            require(stage["exit_code"] is None and recovery["remaining_job_processes"] == 0,
+                    "secondary recovery is not a reaped expiration")
         planned = matched_specs(card, units, design, spec_plan["index"], spec_plan["count"])
         planned.sort(key=lambda spec: spec["worker"] == "alternate")
         grid_path = root / "grid.json"
+        retry_grid = retry_root / "grid.json" if retry_root else None
+        if retry_grid and retry_grid.is_file():
+            require(not grid_path.is_file() or grid_path.read_bytes() == retry_grid.read_bytes(),
+                    "secondary recovered grid differs from the original")
+            if not grid_path.is_file():
+                grid_path = retry_grid
         if grid_path.is_file():
             grid = read(grid_path)
             require(len(grid) == len(planned) and all(all(spec.get(key) == value for key, value in want.items())
@@ -87,6 +103,13 @@ def audit(run, development, plan_path):
             key = spec["key"]
             path = root / key
             require(path.resolve().parent == root.resolve() and len(Path(key).parts) == 1, "invalid secondary cell identifier")
+            session = "original"
+            if retry_root:
+                candidate = retry_root / key
+                require(candidate.resolve().parent == retry_root.resolve(), "invalid recovered secondary cell identifier")
+                if (candidate / "sealed.json").is_file():
+                    require(not (path / "sealed.json").is_file(), "secondary recovery repeated a completed timed cell")
+                    path, session = candidate, "recovery"
             identifiers = [digest(encode(demand["id"])) for demand in spec["demands"]]
             cell = dict(key=key, block=spec["block"], seed=spec["seed"], arm=spec["arm_name"], settings=spec["settings"],
                         worker=spec["worker"], planned_ids=identifiers, audited=False, rows=[])
@@ -100,33 +123,45 @@ def audit(run, development, plan_path):
                 accepted_times = [event["time"] for event in trace["history"] if event["kind"] == "accepted"]
                 for row in score["rows"]:
                     attempts = by_demand[row["id"]]["attempts"]
+                    stages = Counter()
+                    for attempt in attempts:
+                        stages.update(attempt.get("stages_ns", {}))
                     paid = dict(id=digest(encode(row["id"])), group=digest(encode(row["group"])),
                                 reader_cuda_ns=sum(attempt.get("compute", {}).get("reader_cuda_stream_ns", 0) for attempt in attempts),
                                 service_ns=sum(attempt["checked_at"] - attempt["started_at"] for attempt in attempts),
+                                stages_ns=dict(stages),
                                 overlaps=sum(any(attempt["started_at"] <= tick < attempt["checked_at"] for tick in accepted_times)
                                              for attempt in attempts),
                                 retries=max(0, row["attempt_count"] - 1))
                     cell["rows"].append(paid | {field: row[field] for field in ("success", "published", "used", "outcome",
                                                              "queue_ns", "terminal_ns", "failures", "offered_at", "deadline")})
                 require([row["id"] for row in cell["rows"]] == identifiers, "secondary scored offer coverage differs")
-                cell.update(audited=True, seal_sha256=file_hash(path / "sealed.json"))
+                cell.update(audited=True, session=session, seal_sha256=file_hash(path / "sealed.json"))
             cells.append(cell)
         require(len({cell["key"] for cell in cells}) == len(cells), "duplicate secondary cells")
-        if stage["exit_code"] == 0:
+        if (recovery or stage)["exit_code"] == 0:
             require(cells and all(cell["audited"] for cell in cells), "completed secondary stage has unsealed cells")
-        cards[card] = dict(execution=stage, grid_sha256=file_hash(grid_path) if grid_path.is_file() else None,
+        cards[card] = dict(execution=stage, recovery=recovery, grid_sha256=file_hash(grid_path) if grid_path.is_file() else None,
                            cells=cells, summary=summarize(card, cells))
-    return dict(schema=1, source_revision=execution["source_revision"], plan_sha256=execution["plan_sha256"], cards=cards)
+        receipt_path = (retry_root or root) / "quick-receipt.json"
+        if card == "B11" and receipt_path.is_file():
+            receipt = read(receipt_path)
+            if alternate := receipt.get("alternate_model"):
+                cards[card]["alternate_model"] = {key: alternate[key] for key in ("device", "manifest_sha256", "worker_sha256")}
+                cards[card]["alternate_role"] = receipt["alternate"]
+    return dict(schema=1, source_revision=execution["source_revision"], retry_revision=retry["source_revision"] if retry else None,
+                plan_sha256=execution["plan_sha256"], cards=cards)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument("--recovered", type=Path)
     parser.add_argument("--development", type=Path, required=True)
     parser.add_argument("--plan", type=Path, default=Path("configs/research-secondary-live.json"))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = audit(args.run, args.development, args.plan)
+    result = audit(args.run, args.development, args.plan, args.recovered)
     atomic_json(args.out, result)
     print({card: row["summary"]["sealed_cells"] for card, row in result["cards"].items()})
 

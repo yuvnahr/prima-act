@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import pytest
 
 from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations, research_review
-from prima_act.benchmarks import secondary_audit, versionrag_export
+from prima_act.benchmarks import quick_work, secondary_audit, versionrag_export
 from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
@@ -48,6 +48,27 @@ def test_secondary_pair_bounds_preserve_the_observed_side():
     pair = secondary_audit.compare(reference, candidate)
     assert pair["audited"] == 1 and pair["planned"] == 2 and pair["ties"] == 1
     assert pair["absolute_delta_bounds"] == [0, 0.5]
+
+
+def test_secondary_recovery_reuses_only_a_prior_seal_bound_to_the_grid(tmp_path, monkeypatch):
+    old, new = tmp_path / "old", tmp_path / "new"
+    cell = old / "cell"
+    cell.mkdir(parents=True)
+    new.mkdir()
+    spec = dict(key="cell", block="block", seed=17, worker="registered", arm_name="B")
+    write_json(old / "grid.json", [spec])
+    write_json(cell / "sealed.json", {"seal": "checked by scorer"})
+    write_json(cell / "inputs.json", spec)
+    write_json(cell / "trace.json", {})
+    visited = []
+    monkeypatch.setattr(quick_work, "score_cell", lambda path, *_: visited.append(path)
+                        or dict(offered=1, successes=0, rows=[]))
+    monkeypatch.setattr(quick_work, "load_metrics", lambda *_: {})
+    monkeypatch.setattr(quick_work, "materialize_cell", lambda *_: pytest.fail("a sealed cell started again"))
+    quick_work.execute_grid(new, [spec], lambda _: [], lambda _: None, None, previous_grid=old)
+    assert visited == [cell]
+    with pytest.raises(ValueError, match="different grid inputs"):
+        quick_work.execute_grid(new, [spec | {"seed": 18}], lambda _: [], lambda _: None, None, previous_grid=old)
 
 
 def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):
