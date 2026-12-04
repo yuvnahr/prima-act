@@ -1,0 +1,74 @@
+from base64 import b64encode
+from struct import pack
+
+import pytest
+
+from prima_act.benchmarks import beir_index, natural_review, research_reservations
+from prima_act.benchmarks.data import citation, file_hash, source, write_json
+from prima_act.wire import digest, encode, read_json
+
+
+def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):
+    class Worker:
+        provenance = {"model": "fixture"}
+
+        def __init__(self):
+            self.indexed = set()
+
+        def prepare(self, rows):
+            self.indexed.update(row["sha256"] for row in rows)
+
+        def call(self, operation, **data):
+            if operation == "dense_index_profile":
+                return {"dimension": 1, "batch_size": 1}
+            if operation == "dump_index_vectors":
+                return b64encode(pack("<f", 1.0) * len(data["ids"])).decode("ascii")
+            if operation == "restore_index_vectors":
+                return len(data["ids"])
+            assert operation == "retain" and data["identities"] == []
+
+    monkeypatch.setattr(beir_index, "hardware", lambda: {"cpu": "fixture"})
+    rows = [source(str(i), "1", f"document {i}", "2000-01-01") for i in range(17)]
+    worker = Worker()
+    cold = beir_index.install_index(tmp_path, rows, worker, "archive-1", build=True)
+    warm = beir_index.install_index(tmp_path, rows, worker, "archive-1")
+    assert cold["encoded_documents"] == 17 and cold["shards"] == warm["restored_shards"] == 3
+    assert warm["manifest_sha256"] == cold["manifest_sha256"] and warm["encoded_documents"] == 0
+    rows[8] = source("8", "1", "changed text", "2000-01-01")
+    changed = beir_index.install_index(tmp_path, rows, worker, "archive-2", build=True)
+    assert changed["restored_shards"] == 2 and changed["encoded_documents"] == 8
+    manifest = tmp_path / "manifests" / f"{changed['identity']}.json"
+    member = read_json(manifest.read_bytes())["shards"][0]["id"]
+    path = tmp_path / "shards" / f"{member}.json"
+    payload = read_json(path.read_bytes())
+    corrupt = bytearray(pack("<f", float("nan")) * 8)
+    payload.update(vectors=b64encode(corrupt).decode("ascii"), vectors_sha256=digest(corrupt))
+    path.write_bytes(encode(payload))
+    with pytest.raises(ValueError, match="invalid length, hash or values"):
+        beir_index.install_index(tmp_path, rows, worker, "archive-2")
+
+
+def test_two_reviewers_must_use_snapshot_matched_support(tmp_path):
+    packet = tmp_path / "packet.json"
+    record = source("page", "1", "A tést.", "2025-01-01T00:00:00Z")
+    write_json(packet, {"schema": 1, "questions": {"q": {"page": "page", "revisions": {"1": {"source_sha256": record["sha256"]}}}}})
+    status = {"status": "accept", "aliases": ["tést"], "support_sets": [[citation(record, 2, 6)]]}
+    reviews = [dict(schema=1, reviewer=name, packet_sha256=file_hash(packet), reviewed_utc="2025-01-02T00:00:00Z",
+                    decisions={"q": {"1": status}}) for name in ("Reviewer A", "Reviewer B")]
+    records = {("page", "1"): record}
+    assert natural_review.validate_reviews(packet, records, reviews[:1])["revision_rows"] == {"needs_second_review": 1}
+    assert natural_review.validate_reviews(packet, records, reviews)["revision_rows"] == {"consensus_accept": 1}
+    status["support_sets"][0][0]["revision"] = "2"
+    with pytest.raises(ValueError, match="wrong-revision"):
+        natural_review.validate_reviews(packet, records, reviews)
+
+
+def test_locked_native_ids_and_families_are_never_reserved_together():
+    rows = [("a", {"project:shared"}, True), ("b", {"project:shared"}, True),
+            ("c", {"project:external"}, True), ("d", {"project:other"}, True),
+            ("e", {"project:unknown"}, False)]
+    proposed, census = research_reservations.propose("VersionQA Software", rows, 3,
+        {"native_ids": ["a"], "family_keys": ["project:external"]})
+    assert list(proposed.values()) == [["d"]]
+    assert census["groups_overlapping_locked"] == 2
+    assert census["unresolved_native_ids"] == 1

@@ -1,0 +1,155 @@
+"""Prepare outcome-blind reservation candidates for independent approval."""
+import argparse
+from collections import Counter, defaultdict
+import csv
+from pathlib import Path
+import re
+
+from ..wire import digest, encode, read_json, require
+from .data import connected_groups, file_hash, normalize
+from .datasets import checksum, parquet_records, sources
+from .quick_plan import SEED
+from .quick_process import atomic_json
+
+
+PANELS = {
+    "HotpotQA": ("hotpotqa/dev-distractor.json", 3),
+    "VersionQA Software": ("versionqa-software/evaluation.csv", 1),
+    "VersionQA Legal": ("versionqa-legal/evaluation.csv", 1),
+    "LongMemEval": ("longmemeval/s.json", 3),
+}
+LEGAL_NAMES = {
+    "data_protection_act_2018": "data protection act 2018",
+    "equality_act_2010": "equality act 2010",
+    "finance_act_2003": "finance act 2003",
+    "income_tax_earnings_pensions_act_2003": "income tax earnings and pensions act 2003",
+    "localism_act_2011": "localism act 2011",
+}
+
+
+def words(value):
+    return " " + " ".join(re.findall(r"\w+", normalize(value).replace("_", " "))) + " "
+
+
+def pinned(data, name):
+    path = data / name
+    _, method, expected, _ = sources()[name]
+    require(checksum(path, method) == expected, f"reservation release checksum differs: {name}")
+    return path
+
+
+def version_rows(data, raw, *, legal):
+    folder = raw.parent.name
+    projects = defaultdict(set)
+    for row in parquet_records(pinned(data, f"{folder}/chunks.parquet"), columns=["category", "document"]):
+        projects[row["category"]].add(row["document"])
+    aliases = defaultdict(set)
+    for project, documents in projects.items():
+        if legal:
+            aliases[words(LEGAL_NAMES[project])].add(project)
+        else:
+            aliases[words(project)].add(project)
+            for name in documents:
+                phrase = words(name)
+                if len(phrase.split()) >= 2:
+                    aliases[phrase].add(project)
+    with raw.open(encoding="utf-8-sig", newline="") as stream:
+        for index, row in enumerate(csv.DictReader(stream), 1):
+            public = {name.casefold(): value for name, value in row.items() if name.casefold() in {"type", "question"}}
+            question = public["question"]
+            require(isinstance(question, str) and question.strip(), "empty VersionQA question")
+            identity = digest(encode([index, public["type"], question]))
+            phrase = words(question)
+            groups = {"project:" + project for alias, matches in aliases.items() if alias in phrase for project in matches}
+            yield identity, groups | {"query:" + normalize(question)}, bool(groups)
+
+
+def identities(data, panel, raw):
+    if panel.startswith("VersionQA"):
+        yield from version_rows(data, raw, legal=panel.endswith("Legal"))
+        return
+    for row in read_json(raw.read_bytes()):
+        question = normalize(row["question"])
+        if panel == "HotpotQA":
+            identity = row["_id"]
+            family = {"page:" + normalize(title) for title, _ in row["context"]}
+        else:
+            identity = row["question_id"]
+            family = {"session:" + id for id in row["haystack_session_ids"]} | {"lineage:" + identity.removesuffix("_abs")}
+        require(isinstance(identity, str) and identity and question and family, f"incomplete {panel} public identities")
+        yield identity, family | {"query:" + question}, True
+
+
+def propose(panel, rows, sample, locked=None):
+    ids = [row[0] for row in rows]
+    links = [(id, keys) for id, keys, _ in rows]
+    roots = connected_groups(ids, links)
+    groups = defaultdict(list)
+    uncertain = {roots[id] for id, _, confidence in rows if not confidence}
+    family_keys = defaultdict(set)
+    frequencies = Counter()
+    for id, keys in links:
+        groups[roots[id]].append(id)
+        family_keys[roots[id]].update(keys)
+        frequencies.update(key for key in keys if key.startswith("query:"))
+    largest = max(map(len, groups.values()), default=0)
+    # Limit how much of the identity frame any one candidate can consume.
+    oversized = {root for root, members in groups.items() if len(members) > max(10, len(ids) // 5)}
+    overlapping = set()
+    exact_intersections = {}
+    if locked is not None:
+        require(set(locked) == {"native_ids", "family_keys"} and all(isinstance(x, str) and x for key in locked for x in locked[key]),
+                "locked identity registry must contain native IDs and family keys")
+        locked_ids, locked_keys = set(locked["native_ids"]), set(locked["family_keys"])
+        for root, members in groups.items():
+            shared_ids, shared_keys = locked_ids.intersection(members), locked_keys.intersection(family_keys[root])
+            if shared_ids or shared_keys:
+                overlapping.add(root)
+                exact_intersections[digest(encode([panel, sorted(members)]))] = {
+                    "native_ids": sorted(shared_ids), "family_keys": sorted(shared_keys)}
+    eligible = {digest(encode([panel, sorted(members)])): sorted(members) for root, members in groups.items()
+                if root not in uncertain | oversized | overlapping}
+    priority = sorted(eligible, key=lambda key: (digest(encode([SEED, panel, key])), key))
+    # Retain a majority of the group frame and the required prospective denominator.
+    selected = priority[:min(sample, len(groups) // 3)]
+    return {id: eligible[id] for id in selected}, dict(native_ids=len(ids), groups=len(groups), largest_group=largest,
+        duplicate_normalized_questions=sum(count - 1 for count in frequencies.values() if count > 1),
+        unresolved_native_ids=sum(not confidence for _, _, confidence in rows), unresolved_groups=len(uncertain),
+        oversized_groups=len(oversized), requested_groups=sample, candidate_groups=len(selected),
+        remaining_groups=len(groups) - len(selected), candidate_native_ids=sum(len(eligible[id]) for id in selected),
+        groups_overlapping_locked=len(overlapping) if locked is not None else None,
+        exact_locked_intersections=exact_intersections if locked is not None else None)
+
+
+def build(data, out, locked=None):
+    manifest = dict(kind="prima-act-development-reservations", seed=SEED, panels={})
+    census = dict(schema=1, purpose="unapproved prospective candidates", panels={})
+    for panel, (name, count) in PANELS.items():
+        raw = pinned(data, name)
+        rows = list(identities(data, panel, raw))
+        groups, evidence = propose(panel, rows, count, (locked or {}).get(panel))
+        manifest["panels"][panel] = dict(source_sha256=file_hash(raw), groups=groups, excluded_from_future_fresh_claims=False)
+        census["panels"][panel] = evidence
+    census["proposal_sha256"] = digest(encode(manifest))
+    out.mkdir(parents=True, exist_ok=True)
+    atomic_json(out / "candidate-reservations.json", manifest)
+    atomic_json(out / "reservation-census.json", census)
+    return census
+
+
+def main():
+    import json
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=Path("datasets"))
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--locked-identities", type=Path)
+    args = parser.parse_args()
+    locked = read_json(args.locked_identities.read_bytes()) if args.locked_identities else None
+    result = build(args.data, args.out, locked)
+    print(json.dumps({name: {k: v for k, v in row.items() if k != "exact_locked_intersections"}
+                      for name, row in result["panels"].items()}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
