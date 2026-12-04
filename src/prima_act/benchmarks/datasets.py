@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 from shutil import copyfileobj
+from time import monotonic
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -104,7 +105,7 @@ def checksum(path, method):
         return hashlib.file_digest(stream, lambda: hasher).hexdigest()
 
 
-def fetch(path, url, method, expected):
+def fetch(path, url, method, expected, *, max_bytes=None, deadline=None):
     if path.exists():
         require(checksum(path, method) == expected, f"cached data hash mismatch: {path}")
         return
@@ -112,11 +113,32 @@ def fetch(path, url, method, expected):
     partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
     print(f"Downloading {path.name}", flush=True)
     try:
-        with urlopen(Request(url, headers={"User-Agent": "prima-act-benchmarks/1"}), timeout=90) as remote:
+        timeout = 90 if deadline is None else min(30, deadline - monotonic())
+        if timeout <= 0:
+            raise TimeoutError("acquisition deadline reached")
+        with urlopen(Request(url, headers={"User-Agent": "prima-act-benchmarks/1"}), timeout=timeout) as remote:
             with partial.open("xb") as local:
-                copyfileobj(remote, local, length=1024 * 1024)
+                if max_bytes is None and deadline is None:
+                    copyfileobj(remote, local, length=1024 * 1024)
+                else:
+                    size = 0
+                    while True:
+                        if deadline is not None and monotonic() >= deadline:
+                            raise TimeoutError("acquisition deadline reached")
+                        chunk = remote.read1(1024 * 1024)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        require(max_bytes is None or size <= max_bytes, "acquisition storage budget exceeded")
+                        local.write(chunk)
         require(checksum(partial, method) == expected, f"download differs from {method} pin for {path}")
-        os.replace(partial, path)
+        try:
+            if os.name == "nt":
+                partial.rename(path)
+            else:
+                os.link(partial, path)
+        except FileExistsError:
+            require(checksum(path, method) == expected, f"concurrent dataset differs from the pin: {path}")
     finally:
         partial.unlink(missing_ok=True)
 
