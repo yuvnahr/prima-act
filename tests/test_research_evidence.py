@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import pytest
 
 from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations, research_review
-from prima_act.benchmarks import versionrag_export
+from prima_act.benchmarks import secondary_audit, versionrag_export
 from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
@@ -40,6 +40,14 @@ def test_correction_import_needs_agreement_on_exact_proposals():
     reviews[1]["reviewer"] = " ONE "
     with pytest.raises(ValueError, match="review identity"):
         research_review.correction_consensus(packet, "packet", reviews, 100, sources)
+
+
+def test_secondary_pair_bounds_preserve_the_observed_side():
+    reference = dict(arm="B", planned_ids=["a", "b"], rows=[dict(id="a", success=True), dict(id="b", success=False)])
+    candidate = dict(arm="C", planned_ids=["a", "b"], rows=[dict(id="a", success=True)])
+    pair = secondary_audit.compare(reference, candidate)
+    assert pair["audited"] == 1 and pair["planned"] == 2 and pair["ties"] == 1
+    assert pair["absolute_delta_bounds"] == [0, 0.5]
 
 
 def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):

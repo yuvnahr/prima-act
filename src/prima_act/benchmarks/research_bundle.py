@@ -140,6 +140,13 @@ def verify_bundle(bundle, plan, historical):
     checks = load(bundle / "checks.json")
     if "beir" in checks:
         verify_beir(checks["beir"]["corpora"])
+    if "secondary" in checks:
+        from .secondary_audit import summarize
+
+        cards = checks["secondary"]["cards"]
+        require(cards.keys() == {"B09", "B10", "B11"}
+                and all(summarize(card, row["cells"]) == row["summary"] for card, row in cards.items()),
+                "portable secondary results do not regenerate")
     require(checks["run2_portable"] == portable(historical), "Run 2 portable census differs from the research checks")
     assets = load(bundle / "inventory.json")["public_release_files"]
     pins = sources()

@@ -93,6 +93,18 @@ From the clean acquisition revision, follow the [precommitted matched run](resea
 & $python -m prima_act.benchmarks.research_bundle verify --bundle benchmark-readiness/20261204-acquisition
 ```
 
+Run representative B09–B11 cells from the clean precommitted secondary checkout and retain the local trace root. Use that checkout's exact plan bytes for the independent replay. The replay includes all planned cells in its denominators, including any work that expires before sealing.
+
+```powershell
+& $python tools/run_secondary_research.py --out runs/research-secondary-live `
+    --development runs/authorized-run2/development --library build/libprima_act_native.dll `
+    --model-check runs/research-beir-live/Model/receipt.json --models datasets/models/models-cuda.json `
+    --worker-python .model-venv/Scripts/python.exe --alternate-models datasets/models/models-cuda-alternate.json
+& $python -m prima_act.benchmarks.secondary_audit --run runs/research-secondary-live `
+    --development runs/authorized-run2/development --plan configs/research-secondary-live.json `
+    --out runs/research-secondary-live/audited.json
+```
+
 The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb25fb1fac3e325eb23aa07b8100bb35a0fc3e082f31b5dd`. Import it from the authorized local store into a separate directory, then verify the raw seals of that copy.
 
 ```powershell
