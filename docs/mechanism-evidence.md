@@ -27,3 +27,23 @@ The three-block CUDA experiment tested shared optimized Fixed32, optimized Full1
 | Strict verified reuse | 0/0/3 | 400 vs 500 | 4 vs 5 | 116.6 vs 145.3 | The eligible unrelated-edit retry reused 100 pairs and a reader result, then earned fresh approval. |
 
 Two controlled overlaps occurred per arm. Reuse saved prior work on one of its two overlaps. The answer-changing edit required full paid processing and delivered with current approval. Strict reuse’s descriptive CUDA ratio was about 0.803. Three independent controlled blocks provide too little information for the historical efficiency gate or estimates of opportunity prevalence, queue spillovers and future delivery harm. Keep the strict replay controls, test independently scheduled overlaps and stronger fixed baselines, and defer confirmatory claims.
+
+## Historical MuSiQue error funnel
+
+The official scorer reproduced zero answer, support and group sufficiency scores on all six original train offers, paired over three groups with two, three and four hops. The three answerable offers all retained every supporting paragraph in dense retrieval. Only one retained every supporting paragraph source after packing. The reader returned 12 proposals without a non-UNKNOWN answer. Verification rejected all six offers, yielding three false abstentions and zero false confident answers. The packed-context counts use source identity and stop short of certifying that each selected span fully contained the supporting evidence. [Machine checks](../benchmark-readiness/20261204-acquisition/checks.json)
+
+## Prepared and timed work
+
+The three full BEIR indexes cover 5,183 SciFact, 3,633 NFCorpus and 57,638 FiQA documents in 21, 15 and 225 shards. Cold preparation took 610.085, 430.976 and 6,672.456 seconds respectively, about 2.14 hours of indexing. All three cold/restored rank comparisons were exact on the predeclared 256-document subsets. The serving clock begins after index preparation. [Machine checks](../benchmark-readiness/20261204-acquisition/checks.json)
+
+The bounded CUDA run independently rescored all 25 train queries in 23 groups across six live reranker policies. Every live result replayed exactly. Fixed32 and PrefixRisk agreed throughout the sample. They bought 800 pairs against Full100's 2,500 and lost recall and nDCG on one SciFact query. Probe68 matched Full100's sample metrics across all three corpora with 1,700 pairs. On SciFact, the PrefixRisk paired lower bounds were −0.33333 for Recall@10 and −0.11111 for nDCG@10. None of these small, train-only comparisons establishes quality on a future population. [Per-query commitments, work and paired bounds](../benchmark-readiness/20261204-acquisition/checks.json)
+
+| Corpus | Queries / groups | Full100 Recall@10 / nDCG@10 | PrefixRisk Recall@10 / nDCG@10 | Full100 / PrefixRisk / Probe68 pairs |
+| --- | ---: | ---: | ---: | ---: |
+| SciFact | 9 / 8 | 0.8889 / 0.6911 | 0.7778 / 0.6541 | 900 / 288 / 612 |
+| NFCorpus | 8 / 7 | 0.1466 / 0.3240 | 0.1544 / 0.3469 | 800 / 256 / 544 |
+| FiQA | 8 / 8 | 0.4688 / 0.4200 | 0.5313 / 0.4455 | 800 / 256 / 544 |
+
+SciFact completed in 411.199 seconds. NFCorpus and FiQA expired after about 480 seconds each in the first attempt. Their separately logged retries kept the same inputs and completed in 644.524 and 782.684 seconds. Total measured job wall time including both expirations was 46.63 minutes. Pair counts measure reranker work. They cannot substitute for end-to-end latency or reader CUDA measurements. [Execution receipts](../benchmark-readiness/20261204-acquisition/checks.json)
+
+The committed edit-active stress design crosses six load/deadline/edit schedules with four arms and three offers per arm. The six fixed windows sum to about 1.64 hours at the Run 2 rate before warm-up, drain and export. Treat it as a separate workload. The original 2/4 sealed stress arms and the zero-edit supplement cannot measure concurrent reuse. [Prospective schedule and power](research-prospective-design.md)

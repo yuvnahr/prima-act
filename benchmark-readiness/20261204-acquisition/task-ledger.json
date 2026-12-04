@@ -107,9 +107,9 @@
     },
     {
       "id": "B04-scifact",
-      "expected": 1,
-      "present": 1,
-      "count_unit": "pinned archive",
+      "expected": 9,
+      "present": 9,
+      "count_unit": "precommitted timed train queries",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
@@ -117,23 +117,23 @@
         "acquired": "PASS",
         "hash_verified": "PASS",
         "readable": "PASS",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "PARTIAL",
-        "independently_replayed": "PARTIAL",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Full index parity and independently scored matched development offers",
-      "next_executable_step": "beir_index scifact",
-      "closure_test": "Full index parity and independently scored matched development offers",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "Independent cohorts large enough for the proposed strict quality bound",
+      "next_executable_step": "prima_act.benchmarks.beir_audit",
+      "closure_test": "Repeat on eligible independent groups and verify both paired quality bounds with measured work.",
+      "evidence": "checks.json"
     },
     {
       "id": "B04-nfcorpus",
-      "expected": 1,
-      "present": 1,
-      "count_unit": "pinned archive",
+      "expected": 8,
+      "present": 8,
+      "count_unit": "precommitted timed train queries",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
@@ -141,23 +141,23 @@
         "acquired": "PASS",
         "hash_verified": "PASS",
         "readable": "PASS",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "PARTIAL",
-        "independently_replayed": "PARTIAL",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Full index parity and independently scored matched development offers",
-      "next_executable_step": "beir_index nfcorpus",
-      "closure_test": "Full index parity and independently scored matched development offers",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "Independent cohorts large enough for the proposed strict quality bound",
+      "next_executable_step": "prima_act.benchmarks.beir_audit",
+      "closure_test": "Repeat on eligible independent groups and verify both paired quality bounds with measured work.",
+      "evidence": "checks.json"
     },
     {
       "id": "B04-fiqa",
-      "expected": 1,
-      "present": 1,
-      "count_unit": "pinned archive",
+      "expected": 8,
+      "present": 8,
+      "count_unit": "precommitted timed train queries",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
@@ -165,17 +165,17 @@
         "acquired": "PASS",
         "hash_verified": "PASS",
         "readable": "PASS",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "PARTIAL",
-        "independently_replayed": "PARTIAL",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Full index parity and independently scored matched development offers",
-      "next_executable_step": "beir_index fiqa",
-      "closure_test": "Full index parity and independently scored matched development offers",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "Independent cohorts large enough for the proposed strict quality bound",
+      "next_executable_step": "prima_act.benchmarks.beir_audit",
+      "closure_test": "Repeat on eligible independent groups and verify both paired quality bounds with measured work.",
+      "evidence": "checks.json"
     },
     {
       "id": "B05-HotpotQA",
@@ -244,8 +244,8 @@
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Reviewed exact proposal bytes and ordinary/recheck/sham evidence",
-      "next_executable_step": "quick_work B06",
+      "blocker": "Two independent reviews of the 12 sealed proposal candidates and matched live timing",
+      "next_executable_step": "prima_act.benchmarks.research_review --correction-packet",
       "closure_test": "Reviewed exact proposal bytes and ordinary/recheck/sham evidence",
       "evidence": "../../docs/research-readiness.md"
     },
@@ -436,9 +436,9 @@
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Acquire at least 100 visible pages per block and two independent reviews per required revision",
-      "next_executable_step": "natural_review",
-      "closure_test": "Acquire at least 100 visible pages per block and two independent reviews per required revision",
+      "blocker": "Two agreeing independent reviewers across all revisions of each scheduled candidate and an approved schedule",
+      "next_executable_step": "prima_act.benchmarks.natural_review --import-out",
+      "closure_test": "Bind approved schedule and complete review consensus to captured source. Run and audit real paired natural and accelerated cases.",
       "evidence": "../../docs/research-readiness.md"
     },
     {
@@ -484,8 +484,8 @@
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Pinned service environment, authorized usage and real matching import",
-      "next_executable_step": "docs/acquisition-runbook.md",
+      "blocker": "Authorized upstream services and approved matching IDs for both domains",
+      "next_executable_step": "prima_act.benchmarks.versionrag_export",
       "closure_test": "Pinned service environment, authorized usage and real matching import",
       "evidence": "../../docs/research-readiness.md"
     }
@@ -502,7 +502,7 @@
       "number": 2,
       "name": "Replicate bundle and raw audit",
       "status": "PARTIAL",
-      "evidence": "Run 2 has 100 seals, 300 members and a byte-checked portable projection.",
+      "evidence": "The separate private Run 2 import matched 9,516 archive files, 100 seals, 21 pilot seals and 300 seal members on the same host.",
       "closure_test": "Replay on an independently authorized machine and locate a permissible Run 1 original."
     },
     {
@@ -523,35 +523,35 @@
       "number": 5,
       "name": "Truth and exposure ledger",
       "status": "BLOCKED",
-      "evidence": "Five exposure keys remain unknown for verified scope.",
+      "evidence": "The verified fresh WikiFactDiff split reproduced 10 payload hashes. Five exposure registry entries and the protected intersections require independent confirmation.",
       "closure_test": "Approve exact identity coverage and separately review protected overlap."
     },
     {
       "number": 6,
       "name": "HotpotQA reservation and B05",
       "status": "BLOCKED",
-      "evidence": "Identity-only draft has three candidate groups, with one 2,439-ID connected group outside the draft.",
+      "evidence": "Four HotpotQA candidate IDs across three whole groups have blind materials. The 2,439-ID component remains outside the draft.",
       "closure_test": "Approve group exclusions and run the native and expanded scorer paths."
     },
     {
       "number": 7,
       "name": "VersionQA Software",
       "status": "PARTIAL",
-      "evidence": "882 original documents and 21,023 exact chunk mappings are verified.",
+      "evidence": "Verified 882 originals and 21,023 exact chunk mappings. Prepared 32 unapproved question packets.",
       "closure_test": "Resolve 309 identities with missing project bindings and obtain independent labels and approvals."
     },
     {
       "number": 8,
       "name": "VersionQA Legal",
       "status": "PARTIAL",
-      "evidence": "355 original documents and 18,773 exact chunk mappings are verified.",
+      "evidence": "Verified 355 originals and 18,773 exact chunk mappings. Prepared 105 unapproved question packets.",
       "closure_test": "Resolve 46 missing Act bindings and obtain independent effective-time reviews."
     },
     {
       "number": 9,
       "name": "External methods",
       "status": "PARTIAL",
-      "evidence": "Pinned upstream VersionRAG source was acquired.",
+      "evidence": "Pinned upstream installed and imported in isolated CPython 3.12.16. Offline bridge available. Zero matched domain exports and unavailable container engine.",
       "closure_test": "Provision the upstream services under authorized budget and obtain matched exports for both domains."
     },
     {
@@ -565,14 +565,14 @@
       "number": 11,
       "name": "B12 natural exposure",
       "status": "PARTIAL",
-      "evidence": "982 edits, eight pages, ten draft questions and a disjoint prospective frame exist.",
+      "evidence": "Prospective capture preserved 220 baseline pages and 5,728 edits across disjoint blocks. Prepared 18 drafts with 1,016 revision rows. Zero independent reviews.",
       "closure_test": "Capture the prospective pages and obtain independent full-revision label coverage."
     },
     {
       "number": 12,
       "name": "BEIR",
       "status": "PARTIAL",
-      "evidence": "Public archives are checksum-verified and a resumable preparation path is implemented.",
+      "evidence": "All full indexes verified. Independently rescored 25/25 CUDA train offers across 23 groups and all six live rerankers. Probe68 reproduced Full100 quality on this sample with 32% fewer pairs.",
       "closure_test": "Verify all full caches, run separate live matched queries and compute both quality bounds."
     },
     {
@@ -607,14 +607,14 @@
       "number": 17,
       "name": "Generation and B06",
       "status": "PARTIAL",
-      "evidence": "Historical controlled evidence retained. New paid run used lazy generation.",
+      "evidence": "Twelve verified correction packets are ready for independent review. Controlled repair and historical comparison evidence is separate.",
       "closure_test": "Isolate reader strategies and run independently reviewed natural repair comparisons."
     },
     {
       "number": 18,
       "name": "MuSiQue",
       "status": "PARTIAL",
-      "evidence": "Pinned train archive and grouped scorer are available. Historical timed sample abstained.",
+      "evidence": "Reran the official scorer for three original train pairs spanning 2?4 hops. All six offers were rejected. Dense retrieval retained full support in 3/3 answerable offers, context packing in 1/3, and none of the 12 reader proposals gave an answer.",
       "closure_test": "Scorer replay over expanded two-to-four-hop pairs and a documented loss funnel."
     },
     {
@@ -649,7 +649,7 @@
       "number": 23,
       "name": "Power and opportunity",
       "status": "PARTIAL",
-      "evidence": "New three-block estimates are descriptive.",
+      "evidence": "Precommitted 500-draw paired-block sensitivity scenarios. At 1,744 pairs, power ranged from 77.6% with independence to 30.6% with dependence and multiplicity. Current estimates are descriptive.",
       "closure_test": "Estimate discordance, clustering and overlap prevalence then simulate attainable gains."
     },
     {

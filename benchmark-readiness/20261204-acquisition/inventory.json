@@ -883,9 +883,12 @@
     "dataset_store": "authorized local files and public upstream",
     "models": "pinned local store",
     "reviewed_private_inputs": "authorized stores; independent approvals presently unverified",
-    "raw_history": "authorized local Run 2 tree"
+    "raw_history": "authorized local Run 2 tree and independently verified private archive import",
+    "raw_history_archive_sha256": "f345c228d249ed91bb25fb1fac3e325eb23aa07b8100bb35a0fc3e082f31b5dd",
+    "b12_public_capture_sha256": "512844cc01215e84a812319d0defde6186aeec7f186506f7529e2d1d6e6f089d"
   },
   "storage_bytes": {
-    "public_release_files": 833631161
+    "public_release_files": 833631161,
+    "run2_private_archive": 225385219
   }
 }
