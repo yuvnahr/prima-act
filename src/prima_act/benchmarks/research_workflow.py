@@ -1,0 +1,142 @@
+"""Run independent acquisition and verification stages with explicit coverage."""
+from datetime import datetime, timezone
+from pathlib import Path
+import subprocess
+import sys
+from time import monotonic
+
+from ..wire import digest, encode, read_json, require
+from .beir_audit import verify as beir_scores
+from .beir_index import verify_index_files
+from .bootstrap_data import development_pins, model_files, verify_kit
+from .data import file_hash, prepare_wiki
+from .datasets import WIKI_RELEASE
+from .natural_review import checked_capture
+from .quick_panels import beir_development
+from .research_archive import import_archive
+from .research_bundle import verify_bundle
+from .research_history import RUN, raw_seals
+from .research_reservations import build as reserve
+from .versionqa_sources import coordinates, verify_saved
+from .quick_process import atomic_json
+
+
+STAGES = tuple(f"B{i:02d}" for i in range(9)) + ("B08a", "B08b") + tuple(f"B{i:02d}" for i in range(9, 13)) + ("Calibration",)
+
+
+def assess(options, rows, project):
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
+    results = {}
+    online = options.mode in ("All", "Resume") and not options.offline
+    data, runs = options.data.resolve(), options.run_root.resolve()
+    budget = monotonic() + options.preparation_seconds
+
+    def stage(name, cards, operation):
+        if options.card and not set(options.card).intersection(cards):
+            return
+        started = monotonic()
+        try:
+            evidence = operation()
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+            results[name] = dict(status="BLOCKED" if isinstance(exc, FileNotFoundError) else "FAIL",
+                                 detail=f"{type(exc).__name__}: {exc}")
+        else:
+            results[name] = dict(status="PASS", evidence=evidence)
+        results[name].update(cards=cards, elapsed_seconds=round(monotonic() - started, 3),
+                             checked_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    historical = project / "benchmark-results" / RUN
+    portable = project / "benchmark-readiness/20261204-acquisition"
+    stage("portable bundle", STAGES, lambda: verify_bundle(portable, project / "configs/research-matched-v2.json", historical))
+
+    def run2():
+        raw = runs / "quick-benchmarks" / RUN
+        if options.archive:
+            raw, _ = import_archive(options.archive, options.archive_sha256,
+                                    options.output.resolve() / "private-import", options.storage_bytes)
+        return raw_seals(raw, historical)
+
+    stage("private Run 2 seals", ("B02", "B07", "B09", "B10", "B11"), run2)
+
+    def prepared():
+        path = data / "prepared/wikifactdiff"
+        if not (path / "census.json").is_file() and online:
+            require(monotonic() < budget, "preparation wall budget exhausted")
+            from .bootstrap_data import exposure
+
+            raw = data / "wikifactdiff/legacy.parquet"
+            registry = exposure(data / "exposure.json")
+            require(rows["wikifactdiff/legacy.parquet"]["hash_verified"] == "PASS", "unverified WikiFactDiff input")
+            prepare_wiki(raw, path, WIKI_RELEASE, registry)
+        census, files = development_pins(path)
+        return dict(release=census["release"], pinned_development_files=files, census_sha256=file_hash(path / "census.json"))
+
+    stage("prepared WikiFactDiff", ("B02", "B06", "B07", "B09", "B10", "B11", "Calibration"), prepared)
+    stage("private development kit", ("B02", "B07"), lambda: {"manifest_sha256": file_hash(
+        verify_kit(runs / "research-development-kit")[0].parent / "manifest.json")})
+    manifest = data / "models" / f"models-{options.device}.json"
+    stage("model bytes", STAGES[2:], lambda: {"manifest_sha256": file_hash(model_files(data / "models", options.device, True))})
+
+    def beir(name, live=False):
+        if live:
+            require(options.device == "cuda", "the committed live BEIR diagnostic measured its CUDA worker profile")
+            return beir_scores(data, runs / "research-beir-live/measured" / name, name)
+        archive, _, records, _, _ = beir_development(data, name, {"panels": None}, 1)
+        return verify_index_files(data / "beir/index" / name, records, file_hash(archive), device=options.device,
+                                  model_sha256=file_hash(manifest))
+
+    for name in ("scifact", "nfcorpus", "fiqa"):
+        stage(f"{name} full index", ("B04",), lambda name=name: beir(name))
+    live_root = runs / "research-beir-live/measured"
+    if online and (not options.card or "B04" in options.card) and not live_root.exists():
+        def measure_beir():
+            require(options.device == "cuda" and options.model_seconds >= 1440
+                    and all(results[f"{name} full index"]["status"] == "PASS" for name in ("scifact", "nfcorpus", "fiqa")),
+                    "full CUDA-profile indexes and a 1440-second model allocation are required")
+            callback = runs / "research-beir-live/Model/receipt.json"
+            require(callback.is_file(), "verified CUDA callback receipt is missing")
+            argv = [sys.executable, "-B", project / "tools/run_beir_research.py", "--data", data, "--out", live_root,
+                    "--model-check", callback, "--models", manifest, "--worker-python", options.worker_python.resolve(),
+                    "--pilot", runs / "quick-benchmarks" / RUN / "B02/pilot.json"]
+            log = options.output.resolve() / "beir-workflow.log"
+            with log.open("ab") as stream:
+                subprocess.run(argv, cwd=project, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=options.model_seconds)
+            return {"execution_sha256": file_hash(live_root / "execution.json")}
+
+        stage("bounded BEIR worker", ("B04",), measure_beir)
+    for name in ("scifact", "nfcorpus", "fiqa"):
+        stage(f"{name} live replay", ("B04",), lambda name=name: beir(name, live=True))
+
+    def versionqa(domain):
+        folder = f"versionqa-{domain}"
+        root = data / folder
+        if not (root / "original-coordinates.json").is_file() and online:
+            require(monotonic() < budget, "preparation wall budget exhausted")
+            value = coordinates(folder, root, runs / "research-upstream" / f"VersionQA-{domain.title()}", offline=False)
+            atomic_json(root / "original-coordinates.json", value)
+        return verify_saved(folder, root)
+
+    for domain in ("software", "legal"):
+        stage(f"VersionQA {domain} original coordinates", ("B08a",), lambda domain=domain: versionqa(domain))
+    if online:
+        stage("unapproved reservation candidates", ("B05", "B08a", "B08b"),
+              lambda: reserve(data, options.output.resolve() / "reservation-candidates"))
+
+    def natural():
+        public, _, receipt = checked_capture(runs / "research-natural/prospective-capture")
+        return {"frame_sha256": receipt["frame_sha256"], "pages": [len(row["records"]) for row in public["trace_blocks"]],
+                "edits": [len(row["events"]) for row in public["trace_blocks"]]}
+
+    stage("B12 prospective capture", ("B12",), natural)
+
+    def strict_gate():
+        required = {"independent semantic reviews", "protected replay and exclusions", "independent host replay",
+                    "powered campaign evidence"}
+        missing = required - {name for name, row in results.items() if row["status"] == "PASS"}
+        if missing:
+            raise FileNotFoundError("independent evidence required for " + ", ".join(sorted(missing)))
+        return {"required_stages": sorted(required)}
+
+    stage("strict research readiness", STAGES, strict_gate)
+    return dict(schema=1, source_revision=source, device=options.device, stages=results,
+                public_input_sha256=digest(encode(rows)))

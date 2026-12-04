@@ -4,7 +4,7 @@ Use a full clone, 64-bit PowerShell, CPython 3.14 for the controller, CPython 3.
 
 ## Public release acquisition
 
-The entry point runs the public file acquisition and byte-verification task on the installed controller. `Verify` reads bytes without fetching. `Resume` checks the previous receipt and rechecks the inputs. `Report` regenerates the file table from the current checked receipt. Specify `-ControllerPython` to use another isolated CPython 3.14 installation. Use `-Card B04` for the three BEIR archives, and `-DatasetRoot`, `-OutputRoot`, `-WallSeconds` and `-StorageBytes` to control the acquisition working set.
+The entry point acquires public files and checks the available local preparation, private archive and live evidence. `Verify` reads bytes without fetching. `Resume` checks the previous receipt and rechecks the inputs. `Report` regenerates the saved tables. Specify `-ControllerPython` and `-WorkerPython` for isolated Python installations. Use `-Card B04` for BEIR, `-PublicOnly` for the pinned release assets, and `-DatasetRoot`, `-RunRoot`, `-OutputRoot`, `-WallSeconds`, `-PreparationSeconds`, `-ModelSeconds` and `-StorageBytes` to control paths and budgets. `-Device` selects the model manifest to verify. If the full indexes and verified CUDA callback are available, `All` can dispatch the committed bounded BEIR plan.
 
 ```powershell
 .\Prepare-Research.ps1 -Mode All
@@ -13,7 +13,7 @@ The entry point runs the public file acquisition and byte-verification task on t
 .\Prepare-Research.ps1 -Mode Report
 ```
 
-Exit 0 records a pass for the selected published-file checks. Exit 2 means one or more selected files failed or were unavailable. Campaign gate results are tracked independently in the [readiness ledger](../benchmark-readiness/20261204-acquisition/task-ledger.json).
+Exit 0 with `-PublicOnly` records a pass for the selected published-file checks. Exit 2 records an unavailable or failed prerequisite or an incomplete readiness gate. The full workflow writes the stage statuses even when the readiness gates remain open. Campaign gate results are in the [readiness ledger](../benchmark-readiness/20261204-acquisition/task-ledger.json).
 
 The controller can acquire the public files before running model setup. With the repository environment installed, the legacy cache manifest commands continue to work.
 
@@ -70,5 +70,15 @@ From the clean acquisition revision, follow the [precommitted matched run](resea
 & $python -m prima_act.benchmarks.research_history --raw runs/quick-benchmarks/20261204-031138-d31a4b79
 & $python -m prima_act.benchmarks.research_bundle verify --bundle benchmark-readiness/20261204-acquisition
 ```
+
+The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb25fb1fac3e325eb23aa07b8100bb35a0fc3e082f31b5dd`. Import it from the authorized local store into a separate directory, then verify the raw seals of that copy.
+
+```powershell
+& $python -m prima_act.benchmarks.research_archive --archive runs/research-private-archive/run2-raw.zip `
+    --sha256 f345c228d249ed91bb25fb1fac3e325eb23aa07b8100bb35a0fc3e082f31b5dd --out runs/private-check
+& $python -m prima_act.benchmarks.research_history --raw runs/private-check/20261204-031138-d31a4b79
+```
+
+To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
 
 The portable verifier recomputes the tracked package checksums, the pinned public input listing, Run 2’s compact census and the matched paired table. Independent trace replay additionally needs local retained cells, approved development inputs and the recorded source revision. Raw corpus bytes, private truth, reviewer identities, model weights and benchmark histories transfer only through the authorized asset store.

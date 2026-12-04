@@ -17,8 +17,7 @@ from .models import Worker
 from .quick_inputs import hardware
 
 
-def inputs(records, worker, archive_sha256):
-    profile = worker.call("dense_index_profile")
+def inputs(records, model, profile, archive_sha256):
     dimension, batch = profile["dimension"], profile["batch_size"]
     require(type(dimension) is int and dimension > 0 and type(batch) is int and batch > 0, "invalid dense encoder profile")
     ordered = []
@@ -29,7 +28,7 @@ def inputs(records, worker, archive_sha256):
         unique.setdefault(row["sha256"], row)
     require(ordered and len({(row[0], row[1]) for row in ordered}) == len(ordered), "empty or duplicate BEIR document identities")
     host = hardware()["cpu"] if os.name == "nt" else platform.processor()
-    binding = dict(schema=1, model=worker.provenance, encoder=profile, host_cpu=host)
+    binding = dict(schema=1, model=model, encoder=profile, host_cpu=host)
     plan = dict(archive_sha256=archive_sha256, corpus_sha256=digest(encode(ordered)), model=binding,
                 documents=len(ordered), distinct_texts=len(unique), shard_rows=batch * 8)
     return plan, list(unique.values())
@@ -63,7 +62,7 @@ def retain(path, value):
 def install_index(cache, records, worker, archive_sha256, *, build=False, storage_bytes=256 * 1024**2):
     """Load every verified shard or resume preparing missing shards on request."""
     started = perf_counter_ns()
-    plan, unique = inputs(records, worker, archive_sha256)
+    plan, unique = inputs(records, worker.provenance, worker.call("dense_index_profile"), archive_sha256)
     identity = digest(encode(plan))
     index = cache / "manifests" / f"{identity}.json"
     if not build:
@@ -109,6 +108,35 @@ def install_index(cache, records, worker, archive_sha256, *, build=False, storag
     return dict(identity=identity, manifest_sha256=file_hash(index), documents=plan["documents"],
                 distinct_texts=plan["distinct_texts"], shards=len(shards), restored_shards=hits,
                 encoded_documents=encoded, written_bytes=written, preparation_ns=perf_counter_ns() - started)
+
+
+def verify_index_files(cache, records, archive_sha256, *, device, model_sha256):
+    """Verify the complete corpus binding and stored vectors with no model worker."""
+    matches = []
+    for path in sorted((cache / "manifests").glob("*.json")):
+        manifest = read_json(path.read_bytes())
+        model = manifest["plan"]["model"]
+        if model["model"]["device"] != device or model["model"]["manifest_sha256"] != model_sha256:
+            continue
+        plan, unique = inputs(records, model["model"], model["encoder"], archive_sha256)
+        if plan != manifest["plan"]:
+            continue
+        identity = digest(encode(plan))
+        require(path.stem == manifest["identity"] == identity and manifest["schema"] == 1 and not path.is_symlink(),
+                "invalid BEIR manifest path or schema")
+        size = plan["shard_rows"]
+        batches = [unique[start:start + size] for start in range(0, len(unique), size)]
+        for batch, shard in zip(batches, manifest["shards"], strict=True):
+            ids = [row["sha256"] for row in batch]
+            binding = {"model": plan["model"], "dimension": model["encoder"]["dimension"], "ids": ids}
+            key = digest(encode(binding))
+            file = cache / "shards" / f"{key}.json"
+            require(shard["id"] == key and shard["rows"] == len(ids) and not file.is_symlink()
+                    and file_hash(file) == shard["sha256"], "BEIR manifest shard differs")
+            shard_bytes(read_json(file.read_bytes()), binding)
+        matches.append(dict(identity=identity, documents=len(records), shards=len(batches), manifest_sha256=file_hash(path)))
+    require(len(matches) == 1, "missing or ambiguous complete prepared BEIR index")
+    return matches[0]
 
 
 def main():

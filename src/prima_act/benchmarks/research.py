@@ -84,19 +84,37 @@ def receipt(path):
 
 
 def main():
+    from .research_workflow import STAGES, assess
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("All", "Verify", "Resume", "Report"))
     parser.add_argument("--data", type=Path, default=Path("datasets"))
     parser.add_argument("--output", type=Path, default=Path("runs/research-acquisition"))
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--card", action="append", choices=sorted({card for cards in CARDS.values() for card in cards}))
+    parser.add_argument("--card", action="append", choices=STAGES)
     parser.add_argument("--seconds", type=int, default=1800)
     parser.add_argument("--storage-bytes", type=int, default=8 * 1024**3)
+    parser.add_argument("--preparation-seconds", type=int, default=600)
+    parser.add_argument("--model-seconds", type=int, default=1500)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
+    parser.add_argument("--worker-python", type=Path, default=Path(".model-venv/Scripts/python.exe"))
+    parser.add_argument("--run-root", type=Path, default=Path("runs"))
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--archive-sha256")
+    parser.add_argument("--public-only", action="store_true")
     options = parser.parse_args()
-    if min(options.seconds, options.storage_bytes) < 0:
+    if min(options.seconds, options.storage_bytes, options.preparation_seconds, options.model_seconds) < 0:
         parser.error("budgets must be nonnegative")
+    if bool(options.archive) != bool(options.archive_sha256):
+        parser.error("private archive import needs --archive and --archive-sha256")
     output = options.output.resolve()
     path = output / "public-inputs.json"
+    workflow = output / "readiness.json"
+    saved = None
+    if not options.public_only and options.mode in {"Report", "Resume"} and workflow.exists():
+        verified = read_json(workflow.read_bytes())
+        require(verified["sha256"] == digest(encode(verified["record"])), "workflow receipt differs")
+        saved = verified["record"]
     if options.mode == "Report":
         rows = receipt(path)
     else:
@@ -116,7 +134,25 @@ def main():
     report = render(rows)
     (output / "public-inputs.md").write_text(report, encoding="utf-8", newline="\n")
     print(report, end="")
-    return 2 if any(row["hash_verified"] != "PASS" for row in rows.values()) else 0
+    failed = not rows or any(row["hash_verified"] != "PASS" for row in rows.values())
+    if options.public_only:
+        return 2 if failed else 0
+    if options.mode == "Report":
+        require(saved is not None and saved["public_input_sha256"] == digest(encode(rows)),
+                "missing workflow receipt or its public input receipt differs")
+        record = saved
+    else:
+        record = assess(options, rows, Path(__file__).resolve().parents[3])
+        value = dict(record=record, sha256=digest(encode(record)))
+        history = output / "receipts"
+        atomic_json(history / f"workflow-{value['sha256']}.json", value)
+        atomic_json(workflow, value)
+    lines = ["# Acquisition workflow", "", "| Stage | Status |", "| --- | --- |"]
+    lines.extend(f"| {name} | {stage['status']} |" for name, stage in record["stages"].items())
+    report = "\n".join(lines) + "\n"
+    (output / "readiness.md").write_text(report, encoding="utf-8", newline="\n")
+    print(report, end="")
+    return 2 if (failed and rows) or any(stage["status"] != "PASS" for stage in record["stages"].values()) else 0
 
 
 if __name__ == "__main__":

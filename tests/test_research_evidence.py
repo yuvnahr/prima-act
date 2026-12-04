@@ -1,9 +1,10 @@
 from base64 import b64encode
 from struct import pack
+from zipfile import ZipFile
 
 import pytest
 
-from prima_act.benchmarks import beir_index, natural_review, research_reservations
+from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations
 from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
@@ -101,3 +102,25 @@ def test_power_replay_and_zero_discordance_are_descriptive():
     assert empty["degenerate"] == 10 and empty["rejections"] == 0
     options = dict(blocks=50, block_size=4, correlation=0.15, draws=20, family=4, seed=23)
     assert simulated_power(0.2, 0.03, **options) == simulated_power(0.2, 0.03, **options)
+
+
+def test_raw_archive_import_rejects_traversal_and_checks_digest(tmp_path):
+    def build(path, name):
+        raw = b"sealed fixture"
+        run = "20261204-031138-d31a4b79"
+        with ZipFile(path, "w") as zipped:
+            zipped.writestr("manifest.json", encode(dict(schema=1, kind="local-raw-inventory", run=run,
+                                                        files={name: {"bytes": len(raw), "sha256": digest(raw)}})))
+            zipped.writestr(f"{run}/{name}", raw)
+
+    bad = tmp_path / "bad.zip"
+    build(bad, "../escaped.json")
+    with pytest.raises(ValueError, match="unsafe raw archive member"):
+        research_archive.import_archive(bad, file_hash(bad), tmp_path / "imports", 1024)
+    good = tmp_path / "good.zip"
+    build(good, "entry.json")
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        research_archive.import_archive(good, "0" * 64, tmp_path / "imports", 1024)
+    target, count = research_archive.import_archive(good, file_hash(good), tmp_path / "imports", 1024)
+    assert count == 1 and (target / "entry.json").read_bytes() == b"sealed fixture"
+    assert research_archive.import_archive(good, file_hash(good), tmp_path / "imports", 1024) == (target, 1)
