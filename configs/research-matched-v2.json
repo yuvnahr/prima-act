@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "purpose": "development_only",
+  "development_sha256": "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973",
+  "models_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+  "device": "cuda",
+  "reference": "full100",
+  "selection_seed": 17,
+  "warmup_seed": 17,
+  "model_wall_seconds": 4500,
+  "finalization_reserve_seconds": 180,
+  "seconds_per_cell_setup_forecast": 90,
+  "warmup_seconds_forecast": 300,
+  "blocks": [
+    {"id": "stable", "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1", "seed": 17, "deadline_seconds": 120, "order": ["Fixed32", "B", "C", "Reuse"]},
+    {"id": "unrelated", "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574", "seed": 18, "deadline_seconds": 240, "order": ["Reuse", "C", "B", "Fixed32"]},
+    {"id": "changing", "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e", "seed": 19, "deadline_seconds": 240, "order": ["B", "Reuse", "Fixed32", "C"]}
+  ]
+}

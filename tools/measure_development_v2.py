@@ -1,6 +1,7 @@
 """Execute the bounded matched blocks in docs/development-v2-design.md."""
 import argparse
 from pathlib import Path
+from subprocess import check_output
 import sys
 from time import perf_counter_ns
 
@@ -10,7 +11,8 @@ from prima_act.benchmarks.certificate import PANEL, PROFILE, configuration, dot,
 from prima_act.benchmarks.certificate_panel import CAPS, demand, regenerate
 from prima_act.benchmarks.data import file_hash, source
 from prima_act.benchmarks.models import Worker
-from prima_act.benchmarks.pilot import wiki_labels
+from prima_act.benchmarks.pilot import select_units, wiki_labels
+from prima_act.benchmarks.quick_plan import V2, V2_POLICY
 from prima_act.benchmarks.quick_process import run_owned
 from prima_act.benchmarks.quick_work import execute_grid, verify_partition
 from prima_act.benchmarks.retrieval import rerank
@@ -18,12 +20,48 @@ from prima_act.benchmarks.serve import ARMS, Serving
 from prima_act.native import Native
 from prima_act.wire import digest, encode, read_json, require
 
-PHASES = {"pilot": 300, "stable": 900, "retry": 960, "adaptive": 240}
+PHASES = {"pilot": 300, "stable": 900, "retry": 960, "adaptive": 240, "matched": 4500}
 MANIFEST = "73beb595d0cb51c2887781d15cdb28233756d0c161f12af7d67b72c8033206b4"
 MODELS = "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67"
 PILOT = ("Q3820791/P1082", "Q4009458/P1082", "Q46784/P1082")
 COMPARISON = ("Q81143/P1082", "Q661198/P1082")
 NS = 1_000_000_000
+MATCHED_PLAN = Path(__file__).resolve().parents[1] / "configs/research-matched-v2.json"
+MATCHED_CONTRASTS = (("B", "Fixed32"), ("B", "C"), ("B", "Reuse"))
+
+
+def matched_specs(plan, units, records, serving, plan_sha256):
+    blocks = plan["blocks"]
+    require([block["id"] for block in blocks] == ["stable", "unrelated", "changing"], "matched edit strata changed")
+    chosen = select_units({"units": list(units.values())}, len(blocks), seed=plan["selection_seed"])
+    require(len(chosen) == len(blocks), "too few eligible matched lineages")
+    settings = dict(V2_POLICY, min_reader_ns=35 * NS)
+    reference = dict(ARMS["B"], retrieval=plan["reference"], scoring_profile=PROFILE, serving_v2=settings)
+    arms = {"Fixed32": dict(reference, retrieval="fixed32"), "B": reference,
+            "C": dict(ARMS["C"], scoring_profile=PROFILE, serving_v2=settings),
+            "Reuse": dict(reference, serving_v2=dict(settings, strict_reuse=True))}
+    result = []
+    for block, unit in zip(blocks, chosen, strict=True):
+        require(block["group_sha256"] == digest(encode(unit["group"])), "matched lineage commitment differs")
+        stratum, deadline, order = block["id"], block["deadline_seconds"], block["order"]
+        require(len(order) == len(arms) and set(order) == arms.keys() and deadline == (120 if stratum == "stable" else 240),
+                "matched arm membership or deadline changed")
+        events = []
+        if stratum != "stable":
+            record = unit["edit"] if stratum == "changing" else source(
+                "acquisition-housekeeping", "1", "Housekeeping: a historical catalog entry was reformatted.",
+                unit["edit"]["effective_at"])
+            events = [dict(id="controlled-edit", arrival=0, record=record)]
+        for name in order:
+            arm = arms[name]
+            result.append(dict(key=f"{stratum}-{name}", block=stratum, seed=block["seed"], arm_name=name,
+                               arm=arm, panel=PANEL, profile=V2, comparison="acquisition-matched",
+                               development=plan["development_sha256"], plan_sha256=plan_sha256, worker="registered",
+                               caps=CAPS, model=serving.worker.provenance, reader_output_cap=serving.output_cap,
+                               certificate=configuration(arm, CAPS), corpus_sha256=digest(encode(records)), settings={},
+                               demands=[demand(unit, 0, deadline * NS, stratum)], events=events,
+                               phase_edits="during_encode" if events else None, drain=False))
+    return result
 
 
 def specs(phase, units, records, serving):
@@ -62,7 +100,7 @@ def measured(args):
     root = verify_partition(args.development, partition)
     records = read_json((root / "corpus.public.json").read_bytes())
     units = {row["id"]: row for row in read_json((root / "development.public.json").read_bytes())["units"]}
-    labels = wiki_labels(root / "development.truth.json")
+    plan = read_json(MATCHED_PLAN.read_bytes()) if args.phase == "matched" else None
     with serving_worker(args) as worker:
         serving = Serving(worker, Native(args.library))
         if args.phase != "pilot":
@@ -70,18 +108,23 @@ def measured(args):
             pilot_root = verify_partition(args.development, "baseline")
             pilot_units = {row["id"]: row for row in read_json(
                 (pilot_root / "development.public.json").read_bytes())["units"]}
-            question = pilot_units[PILOT[0]]["question"]
-            text = pilot_units[PILOT[0]]["initial"]["text"]
+            sample = (select_units({"units": list(pilot_units.values())}, 1, seed=plan["warmup_seed"])[0]
+                      if plan else pilot_units[PILOT[0]])
+            question, text = sample["question"], sample["initial"]["text"]
             worker.canonical_encode(question=question, texts=[text])
             worker.rerank(question, [text])
             worker.generate(question + "\nEvidence: " + text, 48)
             worker.entailment(text, [text, text])
-        cases = specs(args.phase, units, records, serving)
+        cases = (matched_specs(plan, units, records, serving, file_hash(MATCHED_PLAN)) if plan
+                 else specs(args.phase, units, records, serving))
+        labels = wiki_labels(root / "development.truth.json")
         execute_grid(args.out, cases, lambda _: records, lambda _: labels, serving)
-    contrasts = (("eager", "one"), ("eager", "lazy"), ("eager", "targeted"), ("restart", "reuse"))
+    contrasts = MATCHED_CONTRASTS if plan else (("eager", "one"), ("eager", "lazy"), ("eager", "targeted"), ("restart", "reuse"))
     report = regenerate(args.out, records, labels, contrasts=contrasts)
     seal(args.out, "report.json", report)
     require(not report["integrity"]["unverified_cells"], "experimental cells did not all replay")
+    if plan:
+        require(not report["integrity"]["incomplete_cells"], "matched diagnostic did not seal every cell")
 
 
 def adaptive(args):
@@ -157,13 +200,27 @@ def main():
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--report-only", action="store_true")
     for item in ("historical-run", "historical-supplemental", "historical-worker"):
         parser.add_argument("--" + item, type=Path)
     parser.add_argument("--owned-child", action="store_true", help=argparse.SUPPRESS)
     add_worker_arguments(parser)
     args = parser.parse_args()
-    require(args.device == "cuda" and file_hash(args.models) == MODELS
-            and file_hash(args.development / "manifest.json") == MANIFEST, "experiment input pins differ")
+    plan = read_json(MATCHED_PLAN.read_bytes()) if args.phase == "matched" else None
+    require(args.device == (plan["device"] if plan else "cuda")
+            and file_hash(args.models) == (plan["models_sha256"] if plan else MODELS)
+            and file_hash(args.development / "manifest.json") == (plan["development_sha256"] if plan else MANIFEST),
+            "experiment input pins differ")
+    if args.report_only:
+        require(plan and not args.resume and not args.owned_child, "offline report requires the matched phase")
+        root = verify_partition(args.development, "comparison")
+        records = read_json((root / "corpus.public.json").read_bytes())
+        labels = wiki_labels(root / "development.truth.json")
+        grid = read_json((args.out / "grid.json").read_bytes())
+        require(all(cell["plan_sha256"] == file_hash(MATCHED_PLAN) for cell in grid), "matched plan bytes differ from the grid")
+        report = regenerate(args.out, records, labels, contrasts=MATCHED_CONTRASTS)
+        seal(args.out, "report-offline.json", report)
+        return 2 if report["integrity"]["incomplete_cells"] else 0
     if args.owned_child:
         if args.phase == "adaptive":
             require(all((args.historical_run, args.historical_supplemental, args.historical_worker)),
@@ -174,6 +231,17 @@ def main():
         return 0
     seconds = args.seconds if args.seconds is not None else PHASES[args.phase]
     require(0 < seconds <= PHASES[args.phase], "requested duration exceeds the fixed phase ceiling")
+    if plan and not args.resume:
+        planned = sum(block["deadline_seconds"] + plan["seconds_per_cell_setup_forecast"]
+                      for block in plan["blocks"] for _ in block["order"])
+        require(planned + plan["warmup_seconds_forecast"] + plan["finalization_reserve_seconds"]
+                <= seconds <= plan["model_wall_seconds"], "budget cannot admit all matched blocks and finalization")
+    provenance = {}
+    if plan:
+        repository = MATCHED_PLAN.parents[1]
+        require(not check_output(["git", "status", "--porcelain=v1"], cwd=repository), "matched run needs a clean committed source tree")
+        provenance = dict(source_revision=check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip(),
+                          plan_sha256=file_hash(MATCHED_PLAN))
     args.out.mkdir(parents=True, exist_ok=args.resume)
     receipt = args.out / "execution.json"
     transcript = args.out / "execution.log"
@@ -189,7 +257,7 @@ def main():
     code = run_owned([sys.executable, __file__, *sys.argv[1:], "--owned-child"],
                      elapsed + seconds * NS, transcript, usage=resources)
     seal(args.out, receipt.name, dict(phase=args.phase, cap_seconds=seconds, exit_code=code,
-                                     elapsed_ns=perf_counter_ns() - elapsed, **resources))
+                                     elapsed_ns=perf_counter_ns() - elapsed, **resources, **provenance))
     return 124 if code is None else code
 
 
