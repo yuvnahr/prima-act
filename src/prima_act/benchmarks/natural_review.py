@@ -169,7 +169,7 @@ def checked_packet(capture, packet):
     return snapshots(public)
 
 
-def validate_reviews(packet_path, records, reviews):
+def validate_reviews(packet_path, records, reviews, *, retain_consensus=False):
     packet = read_json(packet_path.read_bytes())
     packet_sha = file_hash(packet_path)
     reviewers = set()
@@ -197,12 +197,14 @@ def validate_reviews(packet_path, records, reviews):
                             "invalid or wrong-revision review support")
                 else:
                     require(not aliases and not supports, "rejected review row carries answers")
-                received[id, revision].append(row)
+                received[id, revision].append((reviewer, row))
     counts = Counter()
     pending = []
+    accepted = defaultdict(dict)
     for id, item in packet["questions"].items():
         for revision in item["revisions"]:
-            rows = received[id, revision]
+            decisions = received[id, revision]
+            rows = [row for _, row in decisions]
             if len(rows) < 2:
                 status = "needs_second_review" if rows else "needs_reviews"
             elif all(row == rows[0] for row in rows):
@@ -210,9 +212,49 @@ def validate_reviews(packet_path, records, reviews):
             else:
                 status = "disagreement"
             counts[status] += 1
+            if status == "consensus_accept" and retain_consensus:
+                accepted[id][revision] = (rows[0], sorted(reviewer for reviewer, _ in decisions))
             if status in {"needs_reviews", "needs_second_review", "disagreement"}:
                 pending.append(dict(candidate=id, revision=revision, status=status))
-    return dict(packet_sha256=packet_sha, reviewers=len(reviewers), revision_rows=dict(counts), pending=pending)
+    result = dict(packet_sha256=packet_sha, reviewers=len(reviewers), revision_rows=dict(counts), pending=pending)
+    if retain_consensus:
+        result["accepted"] = dict(accepted)
+    return result
+
+
+def approved_inputs(capture, packet_path, reviews, schedule, registration):
+    """Validate signed-off inputs locally, with two common reviewers on every snapshot."""
+    from .natural import natural_grid
+
+    public, _, receipt = checked_capture(capture)
+    packet = read_json(packet_path.read_bytes())
+    records = checked_packet(capture, packet)
+    adjudication = validate_reviews(packet_path, records, reviews, retain_consensus=True)
+    require(schedule["schema"] == 1 and schedule["packet_sha256"] == adjudication["packet_sha256"]
+            and isinstance(schedule["approved_by"], str) and schedule["approved_by"].strip()
+            and schedule["approved_utc"] and isinstance(schedule["demands"], list) and schedule["demands"],
+            "an operator-approved schedule bound to this packet is required")
+    by_block = {block["id"]: block for block in public["trace_blocks"]}
+    truth = {}
+    for item in schedule["demands"]:
+        case = item["candidate"]
+        question = packet["questions"][case]
+        page = question["page"]
+        approvals = adjudication["accepted"].get(case, {})
+        versions = {revision for source, revision in records if source == page}
+        require(versions and approvals.keys() == versions, "independent consensus must cover the whole reference history")
+        common = set.intersection(*(set(reviewers) for _, reviewers in approvals.values()))
+        require(len(common) >= 2 and case not in truth, "complete common independent reviewers or unique demands are missing")
+        by_block[question["block"]]["demands"].append(dict(id=case, group=page, question=question["question"], arrival=item["arrival_ns"]))
+        truth[case] = dict(reference_source=page, by_revision={revision: {"aliases": row["aliases"], "support_sets": row["support_sets"]}
+                    for revision, (row, _) in approvals.items()}, provenance={"annotators": sorted(common),
+                    "packet_sha256": adjudication["packet_sha256"], "schedule_sha256": digest(encode(schedule))})
+    public_raw, truth_raw = encode(public), encode(truth)
+    grid, _ = natural_grid(public, truth, registration, digest(public_raw))
+    attribution = (capture / "source-manifest.json").read_bytes()
+    require(digest(attribution) == receipt["source-manifest.json"], "B12 source attribution changed")
+    return {"development-public.json": public_raw, "development-truth.json": truth_raw,
+            "development-attribution.json": attribution}, len(grid)
 
 
 def main():
@@ -225,9 +267,30 @@ def main():
     parser.add_argument("--candidates", type=Path, help="optional local curator proposals with exact before/after quotes")
     parser.add_argument("--complete-lineages", action="store_true", help="include every captured revision on the reference page")
     parser.add_argument("--review", type=Path, action="append")
+    parser.add_argument("--schedule", type=Path, help="operator-approved schedule for a separate local import")
+    parser.add_argument("--registration", type=Path, help="prospective replay settings used by the real grid validator")
+    parser.add_argument("--import-out", type=Path, help="new restricted directory for approved inputs")
     parser.add_argument("--view", nargs=2, metavar=("CANDIDATE", "REVISION"))
     args = parser.parse_args()
     path = args.out / "packet.json"
+    if args.import_out or args.schedule or args.registration:
+        if not all((args.import_out, args.schedule, args.registration, args.review)):
+            parser.error("approved import needs --import-out, --schedule, --registration, and independent --review forms")
+        from tempfile import TemporaryDirectory
+
+        inputs, cells = approved_inputs(args.capture, path, [read_json(review.read_bytes()) for review in args.review],
+                                       read_json(args.schedule.read_bytes()), read_json(args.registration.read_bytes()))
+        target = args.import_out.resolve()
+        require(not target.exists(), "approved input import needs a new directory")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".approved-", dir=target.parent) as scratch:
+            stage = Path(scratch) / "inputs"
+            stage.mkdir()
+            for name, raw in inputs.items():
+                (stage / name).write_bytes(raw)
+            stage.rename(target)
+        print(f"Verified approved B12 inputs for {cells} planned cells")
+        return
     if args.review or args.view:
         packet = read_json(path.read_bytes())
         records = checked_packet(args.capture, packet)

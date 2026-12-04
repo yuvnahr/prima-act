@@ -1101,6 +1101,8 @@ def test_wikimedia_capture_keeps_parent_chain_attribution_and_cached_bytes(tmp_p
 
 
 def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path):
+    from prima_act.benchmarks.natural_review import approved_inputs
+
     origin = "2023-01-01T00:00:00Z"
     before = source("page", "101", "Profile is P1.", "2022-12-31T23:59:00Z")
     after = source("page", "103", "Profile is P2.", origin)
@@ -1126,6 +1128,31 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     registration = dict(status="frozen", caps=LIMITS, model={"fixture": True},
                         primary=dict(deadline_ns=250_000_000, fixed="full100", bootstrap_draws=24),
                         natural=dict(public_sha256=file_hash(public), truth_sha256=file_hash(truth)))
+    capture = tmp_path / "approved-capture"
+    capture.mkdir()
+    manifest = capture / "source-manifest.json"
+    write_json(manifest, {"frame_sha256": "f" * 64})
+    template = capture / "public-template.json"
+    write_json(template, dataset | {"provenance": {"source_manifest_sha256": file_hash(manifest)},
+                                  "trace_blocks": [block | {"demands": []}]})
+    write_json(capture / "receipt.json", {"public-template.json": file_hash(template),
+                "source-manifest.json": file_hash(manifest), "frame_sha256": "f" * 64})
+    packet = capture / "packet.json"
+    write_json(packet, dict(schema=1, capture_sha256=file_hash(template), questions={"d": {
+        "page": "page", "block": "one", "question": demand["question"],
+        "revisions": {record["revision"]: {"source_sha256": record["sha256"]} for record in (before, after)}}}))
+    decisions = {revision: row | {"status": "accept"} for revision, row in labels["d"]["by_revision"].items()}
+    reviews = [dict(schema=1, reviewer=name, reviewed_utc=origin, packet_sha256=file_hash(packet),
+                    decisions={"d": decisions}) for name in ("one", "two")]
+    schedule = dict(schema=1, approved_by="operator", approved_utc=origin, packet_sha256=file_hash(packet),
+                    demands=[{"candidate": "d", "arrival_ns": 0}])
+    with pytest.raises(ValueError, match="whole reference history"):
+        approved_inputs(capture, packet, reviews[:1], schedule, registration)
+    inputs, cells = approved_inputs(capture, packet, reviews, schedule, registration)
+    assert cells == 12
+    assert json.loads(inputs["development-public.json"])["trace_blocks"][0]["demands"] == [demand]
+    assert json.loads(inputs["development-truth.json"])["d"]["by_revision"] == labels["d"]["by_revision"]
+
     invalid = dict(dataset, trace_blocks=[dict(block, events=[dict(edit, arrival=1)])])
     with pytest.raises(ValueError, match="provider revision or timestamp"):
         natural_grid(invalid, labels, registration, file_hash(public))
