@@ -258,6 +258,7 @@ def main():
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
+    parser.add_argument("--musique-exclude", type=Path, help="exclude whole train groups from a verified historical MuSiQue panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
     add_worker_arguments(parser)
     args = parser.parse_args()
@@ -267,8 +268,11 @@ def main():
         parser.error("--cpu-readiness requires the CPU Model callback")
     if args.beir_live_all and not args.card.startswith("B04-"):
         parser.error("--beir-live-all requires a B04 corpus")
-    if args.historical_schedule and (args.card not in {"B09", "B10", "B11"} or args.pilot):
-        parser.error("a historical anchor is only for secondary cards without a current pilot")
+    if args.musique_exclude and args.card != "B05-MuSiQue":
+        parser.error("historical MuSiQue exclusions require B05-MuSiQue")
+    anchored = args.card in {"B09", "B10", "B11"} or args.card == PANEL and args.certificate_unit == "stress"
+    if args.historical_schedule and (not anchored or args.pilot):
+        parser.error("a historical anchor requires a secondary or stress card without a current pilot")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:
@@ -316,8 +320,10 @@ def main():
                                            max(2 * NS, anchor.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
                                            anchor.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
                                            file_hash(manifest) if manifest.is_file() else None,
-                                           dict(source="development_pilot" if draft else "callback_fallback",
-                                                receipt_sha256=file_hash(args.pilot) if draft else file_hash(args.model_check),
+                                           dict(source="historical_schedule" if args.historical_schedule else
+                                                "development_pilot" if draft else "callback_fallback",
+                                                receipt_sha256=file_hash(args.historical_schedule or
+                                                                        (args.pilot if draft else args.model_check)),
                                                 reader_estimate_ns=round(seconds * NS))
                                            if args.profile == V2 else None)
                 if args.card == PANEL:

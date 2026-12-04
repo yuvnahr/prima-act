@@ -10,7 +10,7 @@ from .beir_index import install_index
 from .components import beir_corpus, hotpot_panel, retrieval_panel
 from .data import file_hash, normalize, source, write_json
 from .datasets import checksum, sources
-from .musique import musique_panel
+from .musique import musique_panel, paired_musique
 from .natural import attribution_pin, natural_grid, natural_label
 from .quick_plan import SEED
 from .quick_work import PURPOSE, execute_grid, prepare_development
@@ -170,9 +170,22 @@ def run_panel(args, worker, serving, design):
                     combined_wall_ns=perf_counter_ns() - started)
     if card == "B05-MuSiQue":
         path = pinned(data, "musique/release.zip")
+        excluded = set()
+        if history := getattr(args, "musique_exclude", None):
+            historical = read(history / "quick-receipt.json")
+            receipt = read(history / "receipt.json")
+            gold_path = history / "gold-subset.jsonl"
+            require(historical["split"] == "train" and receipt["source_sha256"] == file_hash(path)
+                    and receipt["gold_sha256"] == file_hash(gold_path), "MuSiQue historical train cohort differs")
+            rows = [read_json(line) for line in gold_path.read_bytes().splitlines()]
+            require(paired_musique(rows, receipt["groups"]) == rows, "historical MuSiQue groups are incomplete")
+            excluded = {row["id"] for row in rows}
         with ZipFile(path) as archive, archive.open("data/musique_full_v1.0_train.jsonl") as stream:
+            rows = (read_json(line) for line in stream if line.strip())
             result = musique_panel(data, args.out, serving, count=count,
-                                   development_rows=(read_json(line) for line in stream if line.strip()))
+                                   development_rows=(row for row in rows if row["id"] not in excluded))
+        if excluded:
+            result["excluded_historical_groups"] = len(excluded)
         return dict(result, split="train", source_sha256=file_hash(path))
     settings = design.settings()
     if card.startswith("B08a-"):

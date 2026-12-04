@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "scope": "disjoint MuSiQue train subgroup and representative edit-active stress block",
+  "development_sha256": "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973",
+  "historical_musique_gold_sha256": "bcad0a9de0a7cca92179934b224679da7b39f19ee4f4d3d42fc16e05641a629b",
+  "historical_schedule": {
+    "selected_fixed": "full100",
+    "primary_deadline_ns": 59041512225,
+    "service_rate": 0.016967064240725777
+  },
+  "musique": {
+    "train_groups": 3,
+    "group_ids_sha256": "6c42d6cbc9034b3d410c84530e9c6a465d104a9865f807a3a5c300765b0d0967",
+    "cap_seconds": 720
+  },
+  "stress": {"index": 2, "cap_seconds": 1250}
+}
