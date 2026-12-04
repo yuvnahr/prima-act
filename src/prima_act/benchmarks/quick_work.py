@@ -258,6 +258,7 @@ def main():
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
+    parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
     add_worker_arguments(parser)
     args = parser.parse_args()
     if (args.card == PANEL) != bool(args.certificate_unit):
@@ -266,6 +267,8 @@ def main():
         parser.error("--cpu-readiness requires the CPU Model callback")
     if args.beir_live_all and not args.card.startswith("B04-"):
         parser.error("--beir-live-all requires a B04 corpus")
+    if args.historical_schedule and (args.card not in {"B09", "B10", "B11"} or args.pilot):
+        parser.error("a historical anchor is only for secondary cards without a current pilot")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:
@@ -303,10 +306,15 @@ def main():
                 draft = read(args.pilot) if args.pilot and args.pilot.is_file() else {}
                 require(not draft or draft["status"] == "development_draft" and draft["model"] == worker.provenance,
                         "pilot draft has a different development model")
+                anchor = read(args.historical_schedule)["historical_schedule"] if args.historical_schedule else draft
+                if args.historical_schedule:
+                    require(set(anchor) == {"selected_fixed", "primary_deadline_ns", "service_rate"}
+                            and anchor["primary_deadline_ns"] == 59_041_512_225 and anchor["service_rate"] > 0,
+                            "invalid committed Run 2 reference schedule")
                 manifest = args.development / "manifest.json"
-                design = DevelopmentDesign(draft.get("selected_fixed", "full100"),
-                                           max(2 * NS, draft.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
-                                           draft.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
+                design = DevelopmentDesign(anchor.get("selected_fixed", "full100"),
+                                           max(2 * NS, anchor.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
+                                           anchor.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
                                            file_hash(manifest) if manifest.is_file() else None,
                                            dict(source="development_pilot" if draft else "callback_fallback",
                                                 receipt_sha256=file_hash(args.pilot) if draft else file_hash(args.model_check),

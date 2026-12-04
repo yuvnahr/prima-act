@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "scope": "bounded development, historical schedule, legacy secondary contrasts",
+  "historical_schedule": {
+    "selected_fixed": "full100",
+    "primary_deadline_ns": 59041512225,
+    "service_rate": 0.016967064240725777
+  },
+  "development_sha256": "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973",
+  "stages": {
+    "B09": {"index": 0, "count": 2, "seconds": 1250},
+    "B10": {"index": 0, "count": 1, "seconds": 1120},
+    "B11": {"index": 0, "count": 1, "seconds": 1120}
+  }
+}

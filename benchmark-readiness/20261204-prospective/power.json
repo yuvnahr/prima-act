@@ -1,0 +1,1608 @@
+{
+  "status": "unsigned estimation design",
+  "trials": [
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 105,
+      "degenerate": 0,
+      "power": 0.21
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 46,
+      "degenerate": 0,
+      "power": 0.092
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 74,
+      "degenerate": 0,
+      "power": 0.148
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 33,
+      "degenerate": 0,
+      "power": 0.066
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 198,
+      "degenerate": 0,
+      "power": 0.396
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 120,
+      "degenerate": 0,
+      "power": 0.24
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 131,
+      "degenerate": 0,
+      "power": 0.262
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 63,
+      "degenerate": 0,
+      "power": 0.126
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 320,
+      "degenerate": 0,
+      "power": 0.64
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 227,
+      "degenerate": 0,
+      "power": 0.454
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 194,
+      "degenerate": 0,
+      "power": 0.388
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 114,
+      "degenerate": 0,
+      "power": 0.228
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 437,
+      "degenerate": 0,
+      "power": 0.874
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 345,
+      "degenerate": 0,
+      "power": 0.69
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 297,
+      "degenerate": 0,
+      "power": 0.594
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 211,
+      "degenerate": 0,
+      "power": 0.422
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 231,
+      "degenerate": 0,
+      "power": 0.462
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 137,
+      "degenerate": 0,
+      "power": 0.274
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 143,
+      "degenerate": 0,
+      "power": 0.286
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 74,
+      "degenerate": 0,
+      "power": 0.148
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 383,
+      "degenerate": 0,
+      "power": 0.766
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 285,
+      "degenerate": 0,
+      "power": 0.57
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 262,
+      "degenerate": 0,
+      "power": 0.524
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 166,
+      "degenerate": 0,
+      "power": 0.332
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 456,
+      "degenerate": 0,
+      "power": 0.912
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 423,
+      "degenerate": 0,
+      "power": 0.846
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 354,
+      "degenerate": 0,
+      "power": 0.708
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 267,
+      "degenerate": 0,
+      "power": 0.534
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 497,
+      "degenerate": 0,
+      "power": 0.994
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 492,
+      "degenerate": 0,
+      "power": 0.984
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 453,
+      "degenerate": 0,
+      "power": 0.906
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 399,
+      "degenerate": 0,
+      "power": 0.798
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 450,
+      "degenerate": 0,
+      "power": 0.9
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 377,
+      "degenerate": 0,
+      "power": 0.754
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 342,
+      "degenerate": 0,
+      "power": 0.684
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 246,
+      "degenerate": 0,
+      "power": 0.492
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 497,
+      "degenerate": 0,
+      "power": 0.994
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 493,
+      "degenerate": 0,
+      "power": 0.986
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 442,
+      "degenerate": 0,
+      "power": 0.884
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 382,
+      "degenerate": 0,
+      "power": 0.764
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 492,
+      "degenerate": 0,
+      "power": 0.984
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 476,
+      "degenerate": 0,
+      "power": 0.952
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.125,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 76,
+      "degenerate": 0,
+      "power": 0.152
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 30,
+      "degenerate": 0,
+      "power": 0.06
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 58,
+      "degenerate": 0,
+      "power": 0.116
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 14,
+      "degenerate": 0,
+      "power": 0.028
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 125,
+      "degenerate": 0,
+      "power": 0.25
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 49,
+      "degenerate": 0,
+      "power": 0.098
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 82,
+      "degenerate": 0,
+      "power": 0.164
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 26,
+      "degenerate": 0,
+      "power": 0.052
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 211,
+      "degenerate": 0,
+      "power": 0.422
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 110,
+      "degenerate": 0,
+      "power": 0.22
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 121,
+      "degenerate": 0,
+      "power": 0.242
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 46,
+      "degenerate": 0,
+      "power": 0.092
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 342,
+      "degenerate": 0,
+      "power": 0.684
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 242,
+      "degenerate": 0,
+      "power": 0.484
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 208,
+      "degenerate": 0,
+      "power": 0.416
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.02,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 102,
+      "degenerate": 0,
+      "power": 0.204
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 158,
+      "degenerate": 0,
+      "power": 0.316
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 76,
+      "degenerate": 0,
+      "power": 0.152
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 97,
+      "degenerate": 0,
+      "power": 0.194
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 49,
+      "degenerate": 0,
+      "power": 0.098
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 273,
+      "degenerate": 0,
+      "power": 0.546
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 156,
+      "degenerate": 0,
+      "power": 0.312
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 155,
+      "degenerate": 0,
+      "power": 0.31
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 76,
+      "degenerate": 0,
+      "power": 0.152
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 388,
+      "degenerate": 0,
+      "power": 0.776
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 285,
+      "degenerate": 0,
+      "power": 0.57
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 259,
+      "degenerate": 0,
+      "power": 0.518
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 153,
+      "degenerate": 0,
+      "power": 0.306
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 481,
+      "degenerate": 0,
+      "power": 0.962
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 447,
+      "degenerate": 0,
+      "power": 0.894
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 376,
+      "degenerate": 0,
+      "power": 0.752
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.03,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 279,
+      "degenerate": 0,
+      "power": 0.558
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 365,
+      "degenerate": 0,
+      "power": 0.73
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 245,
+      "degenerate": 0,
+      "power": 0.49
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 216,
+      "degenerate": 0,
+      "power": 0.432
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 64,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 132,
+      "degenerate": 0,
+      "power": 0.264
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 479,
+      "degenerate": 0,
+      "power": 0.958
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 434,
+      "degenerate": 0,
+      "power": 0.868
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 347,
+      "degenerate": 0,
+      "power": 0.694
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 128,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 246,
+      "degenerate": 0,
+      "power": 0.492
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 494,
+      "degenerate": 0,
+      "power": 0.988
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 442,
+      "degenerate": 0,
+      "power": 0.884
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 218,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 394,
+      "degenerate": 0,
+      "power": 0.788
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 500,
+      "degenerate": 0,
+      "power": 1.0
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "draws": 500,
+      "rejections": 498,
+      "degenerate": 0,
+      "power": 0.996
+    },
+    {
+      "discordance": 0.2,
+      "delta": 0.05,
+      "blocks": 384,
+      "block_size": 8,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "draws": 500,
+      "rejections": 486,
+      "degenerate": 0,
+      "power": 0.972
+    }
+  ],
+  "minimum_tested_effects": [
+    {
+      "pairs": 512,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 512,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 1024,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 1744,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": null
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.02
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.125,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.125,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.2,
+      "correlation": 0.0,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.03
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 1,
+      "smallest_tested_detectable_effect": 0.05
+    },
+    {
+      "pairs": 3072,
+      "discordance": 0.2,
+      "correlation": 0.15,
+      "multiplicity": 4,
+      "smallest_tested_detectable_effect": 0.05
+    }
+  ],
+  "historical_discordance": {
+    "run2_pairs": 8,
+    "discordant": 1,
+    "scope": "descriptive"
+  },
+  "calibration": {
+    "historical_harms": 0,
+    "historical_groups": 4,
+    "upper95": 0.5271291954984121,
+    "required_groups": 512,
+    "target_upper": 0.01
+  },
+  "illustration": {
+    "discordance": 0.2,
+    "independent_units": 1737,
+    "design_effect": 1.0,
+    "effect": 0.03,
+    "status": "projected",
+    "approximate_required": 1737,
+    "powered": true,
+    "approximate_detectable": 0.029996513346785242
+  },
+  "opportunity_sensitivity": [
+    {
+      "opportunity": 0.0,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.0,
+      "conditional_rescue_needed": null,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.0,
+      "spillover_loss": 0.01,
+      "upper_gain": -0.01,
+      "conditional_rescue_needed": null,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.0,
+      "spillover_loss": 0.02,
+      "upper_gain": -0.02,
+      "conditional_rescue_needed": null,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.01,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.01,
+      "conditional_rescue_needed": 3.0,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.01,
+      "spillover_loss": 0.01,
+      "upper_gain": 0.0,
+      "conditional_rescue_needed": 4.0,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.01,
+      "spillover_loss": 0.02,
+      "upper_gain": -0.01,
+      "conditional_rescue_needed": 5.0,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.03,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.03,
+      "conditional_rescue_needed": 1.0,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.03,
+      "spillover_loss": 0.01,
+      "upper_gain": 0.02,
+      "conditional_rescue_needed": 1.3333333333333333,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.03,
+      "spillover_loss": 0.02,
+      "upper_gain": 0.01,
+      "conditional_rescue_needed": 1.6666666666666667,
+      "attainable": false
+    },
+    {
+      "opportunity": 0.05,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.05,
+      "conditional_rescue_needed": 0.6,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.05,
+      "spillover_loss": 0.01,
+      "upper_gain": 0.04,
+      "conditional_rescue_needed": 0.8,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.05,
+      "spillover_loss": 0.02,
+      "upper_gain": 0.03,
+      "conditional_rescue_needed": 1.0,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.1,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.1,
+      "conditional_rescue_needed": 0.3,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.1,
+      "spillover_loss": 0.01,
+      "upper_gain": 0.09,
+      "conditional_rescue_needed": 0.4,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.1,
+      "spillover_loss": 0.02,
+      "upper_gain": 0.08,
+      "conditional_rescue_needed": 0.5,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.25,
+      "spillover_loss": 0.0,
+      "upper_gain": 0.25,
+      "conditional_rescue_needed": 0.12,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.25,
+      "spillover_loss": 0.01,
+      "upper_gain": 0.24,
+      "conditional_rescue_needed": 0.16,
+      "attainable": true
+    },
+    {
+      "opportunity": 0.25,
+      "spillover_loss": 0.02,
+      "upper_gain": 0.23,
+      "conditional_rescue_needed": 0.2,
+      "attainable": true
+    }
+  ],
+  "wall_hours": [
+    {
+      "pairs": 512,
+      "arms": 2,
+      "relative_throughput": 0.5,
+      "hours": 31.46
+    },
+    {
+      "pairs": 512,
+      "arms": 2,
+      "relative_throughput": 1.0,
+      "hours": 15.73
+    },
+    {
+      "pairs": 512,
+      "arms": 2,
+      "relative_throughput": 2.0,
+      "hours": 7.87
+    },
+    {
+      "pairs": 1024,
+      "arms": 2,
+      "relative_throughput": 0.5,
+      "hours": 62.91
+    },
+    {
+      "pairs": 1024,
+      "arms": 2,
+      "relative_throughput": 1.0,
+      "hours": 31.46
+    },
+    {
+      "pairs": 1024,
+      "arms": 2,
+      "relative_throughput": 2.0,
+      "hours": 15.73
+    },
+    {
+      "pairs": 1744,
+      "arms": 2,
+      "relative_throughput": 0.5,
+      "hours": 107.14
+    },
+    {
+      "pairs": 1744,
+      "arms": 2,
+      "relative_throughput": 1.0,
+      "hours": 53.57
+    },
+    {
+      "pairs": 1744,
+      "arms": 2,
+      "relative_throughput": 2.0,
+      "hours": 26.79
+    },
+    {
+      "pairs": 3072,
+      "arms": 2,
+      "relative_throughput": 0.5,
+      "hours": 188.72
+    },
+    {
+      "pairs": 3072,
+      "arms": 2,
+      "relative_throughput": 1.0,
+      "hours": 94.36
+    },
+    {
+      "pairs": 3072,
+      "arms": 2,
+      "relative_throughput": 2.0,
+      "hours": 47.18
+    }
+  ],
+  "scope": "Scenario assumptions and measured job wall time per matched arm-offer; throughput ratios are hypothetical"
+}
