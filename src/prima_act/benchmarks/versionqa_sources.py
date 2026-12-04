@@ -7,13 +7,17 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from ..wire import digest, require
+from ..wire import digest, encode, read_json, require
 from .data import file_hash
 from .datasets import VERSIONQA, checksum, parquet_records, sources
 from .quick_process import atomic_json
 
 
 DOCUMENTATION = {"README.md", "SOURCES.md", "LICENSES.md"}
+TREE_SHA256 = {
+    "versionqa-software": "4985def2522fb1cae54f116ea253593e5400039fb5cee0a4777bfa779da2eba1",
+    "versionqa-legal": "c17212fc3dcf2bcced36addb3c00f53df5989309ec2fe853e9e9eb2a193dc326",
+}
 
 
 def git(cache, *args, input=None):
@@ -79,6 +83,7 @@ def materialize(folder, cache, root, *, offline):
             raise
         git(cache, "fetch", "--depth=1", f"https://huggingface.co/datasets/{repo}", revision)
         pins = tree(cache, revision)
+    require(digest(encode(pins)) == TREE_SHA256[folder], "VersionQA original-document tree differs from its release checksum")
     if not target.exists():
         require(not offline, "VersionQA original document snapshot is missing")
         root.mkdir(parents=True, exist_ok=True)
@@ -133,6 +138,10 @@ def matching_version(folder, path, catalog_version, chunk_version):
 
 def coordinates(folder, root, cache, *, offline):
     originals, revision, pins = materialize(folder, cache, root, offline=offline)
+    return map_originals(folder, root, originals, revision, pins)
+
+
+def map_originals(folder, root, originals, revision, pins):
     documents = license_rows(originals, pins)
     chunks = root / "chunks.parquet"
     chunks_sha256 = file_hash(chunks)
@@ -165,19 +174,37 @@ def coordinates(folder, root, cache, *, offline):
     counts = Counter(row["status"] for row in results.values())
     return dict(schema=1, kind="versionqa-exact-original-coordinates", revision=revision, chunks_sha256=chunks_sha256,
                 source_inventory_sha256=file_hash(originals / "SOURCES.md"),
-                license_inventory_sha256=file_hash(originals / "LICENSES.md"),
+                license_inventory_sha256=file_hash(originals / "LICENSES.md"), tree=pins,
                 documents=documents, chunk_counts=dict(counts), chunks=results)
+
+
+def verify_saved(folder, root):
+    saved = read_json((root / "original-coordinates.json").read_bytes())
+    pins, revision = saved["tree"], VERSIONQA[folder][1]
+    require(digest(encode(pins)) == TREE_SHA256[folder], "saved VersionQA source tree differs from the release")
+    originals = root / "originals"
+    validate_originals(originals, pins)
+    actual = map_originals(folder, root, originals, revision, pins)
+    require(actual == saved, "saved VersionQA coordinates differ from independently recomputed offsets")
+    return dict(kind=actual["kind"], release=revision, source_documents=len(actual["documents"]),
+                coverage=actual["chunk_counts"], sha256=file_hash(root / "original-coordinates.json"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--domain", choices=("software", "legal"), required=True)
     parser.add_argument("--data", type=Path, default=Path("datasets"))
-    parser.add_argument("--git-cache", type=Path, required=True)
+    parser.add_argument("--git-cache", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     folder = "versionqa-" + args.domain
     root = args.data.resolve() / folder
+    if args.verify_only:
+        print(verify_saved(folder, root))
+        return
+    if args.git_cache is None:
+        parser.error("source preparation needs --git-cache")
     result = coordinates(folder, root, args.git_cache.resolve(), offline=args.offline)
     atomic_json(root / "original-coordinates.json", result)
     print(f"{folder}: {len(result['documents'])} originals, chunk mapping coverage {result['chunk_counts']}")

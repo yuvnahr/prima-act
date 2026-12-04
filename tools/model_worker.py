@@ -1,6 +1,6 @@
 """Local inference subprocess. Install the pinned worker environment separately."""
 import json
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from pathlib import Path
 from struct import pack
 import sys
@@ -90,6 +90,31 @@ class Models:
     def index(self, texts):
         self.vectors.update(zip(texts, self.encode(list(texts.values())), strict=True))
         return len(texts)
+
+    def dense_index_profile(self):
+        spec = self.spec["models"]["encoder"]
+        config = json.loads((self.root / spec["directory"] / "config.json").read_bytes())
+        if sys.byteorder != "little" or spec["device"] != "cpu" or spec["dtype"] != "float32":
+            raise ValueError("BEIR index requires the pinned little-endian CPU float32 encoder")
+        return dict(dimension=config["hidden_size"], batch_size=spec["batch_size"],
+                    cpu=torch.backends.cpu.get_cpu_capability(), threads=torch.get_num_threads(),
+                    torch_configuration=torch.__config__.show())
+
+    def dump_index_vectors(self, ids, dimension):
+        matrix = torch.stack([self.vectors[key] for key in ids])
+        if tuple(matrix.shape) != (len(ids), dimension) or not torch.isfinite(matrix).all().item():
+            raise ValueError("invalid dense index vector shape or values")
+        return b64encode(pack(f"<{matrix.numel()}f", *matrix.flatten().tolist())).decode("ascii")
+
+    def restore_index_vectors(self, ids, dimension, vectors):
+        raw = b64decode(vectors, validate=True)
+        if dimension <= 0 or len(raw) != 4 * len(ids) * dimension or len(set(ids)) != len(ids):
+            raise ValueError("invalid dense index vector receipt")
+        matrix = torch.frombuffer(bytearray(raw), dtype=torch.float32).reshape(len(ids), dimension)
+        if not torch.isfinite(matrix).all().item():
+            raise ValueError("nonfinite dense index vectors")
+        self.vectors.update(zip(ids, matrix, strict=True))
+        return len(ids)
 
     def canonical_encode(self, question=None, texts=()):
         spec = self.spec["models"]["encoder"]
@@ -208,7 +233,7 @@ def main():
     models = Models(Path(sys.argv[1]), sys.argv[2])
     operations = {name: getattr(models, name) for name in
                   ("profile", "reset", "index", "retain", "rank", "rerank", "entailment", "count", "generate",
-                   "canonical_encode")}
+                   "canonical_encode", "dense_index_profile", "dump_index_vectors", "restore_index_vectors")}
     for line in sys.stdin.buffer:
         name, cpu = None, process_time_ns()
         try:

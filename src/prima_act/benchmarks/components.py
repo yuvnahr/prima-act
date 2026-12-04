@@ -21,13 +21,19 @@ from .serve import ARMS, INSTRUCTION, LIMITS
 from .trace_audit import audit_trace
 
 
+def beir_corpus(archive, name):
+    with archive.open(f"{name}/corpus.jsonl") as stream:
+        return [source(row["_id"], "1", " ".join(part for part in (row.get("title"), row["text"]) if part),
+                       "2000-01-01") for row in map(read_json, stream)]
+
+
 def beir_inputs(path, name, *, split="test"):
     require(split in {"test", "train"}, "unsupported BEIR split")
     with ZipFile(path) as archive:
         def records(filename):
             with archive.open(f"{name}/{filename}") as stream:
                 return [read_json(line) for line in stream]
-        documents = records("corpus.jsonl")
+        corpus = beir_corpus(archive, name)
         queries = records("queries.jsonl")
         qrels = defaultdict(dict)
         with archive.open(f"{name}/qrels/{split}.tsv") as stream:
@@ -41,8 +47,6 @@ def beir_inputs(path, name, *, split="test"):
                 next(stream)
                 for line in stream:
                     qrels.pop(line.decode("utf-8").split("\t", 1)[0], None)
-    corpus = [source(row["_id"], "1", " ".join(part for part in (row.get("title"), row["text"]) if part),
-                     "2000-01-01") for row in documents]
     questions = {row["_id"]: row["text"] for row in queries if row["_id"] in qrels}
     require(qrels.keys() == questions.keys(), "qrels refer to missing queries")
     ids = {row["source_id"] for row in corpus}

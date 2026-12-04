@@ -6,7 +6,8 @@ from time import perf_counter_ns
 from zipfile import ZipFile
 
 from ..wire import digest, encode, read_json, require
-from .components import hotpot_panel, retrieval_panel
+from .beir_index import install_index
+from .components import beir_corpus, hotpot_panel, retrieval_panel
 from .data import file_hash, normalize, source, write_json
 from .datasets import checksum, sources
 from .musique import musique_panel
@@ -16,6 +17,7 @@ from .quick_work import PURPOSE, execute_grid, prepare_development
 from .replay import NS
 from .report import read
 from .transfer import history_panel, versionqa_panel
+from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
 
 def pinned(data, relative):
@@ -55,8 +57,7 @@ def beir_development(data, name, state, count):
             with archive.open(f"{name}/{filename}") as stream:
                 yield from (read_json(line) for line in stream if line.strip())
 
-        corpus = [source(item["_id"], "1", " ".join(part for part in (item.get("title"), item["text"]) if part),
-                         "2000-01-01") for item in entries("corpus.jsonl")]
+        corpus = beir_corpus(archive, name)
         questions = {item["_id"]: item["text"] for item in entries("queries.jsonl")}
         qrels = defaultdict(dict)
         split = next((split for split in ("train", "dev") if f"{name}/qrels/{split}.tsv" in archive.namelist()),
@@ -144,10 +145,16 @@ def run_panel(args, worker, serving, design):
         name = card.split("-", 1)[1]
         path, split, corpus, queries, qrels = beir_development(data, name, state, count)
         pilot = read(args.pilot) if args.pilot.is_file() else {}
+        source_sha = file_hash(path)
+        index = data / "beir/index" / name
+        dense = install_index(index, corpus, worker, source_sha) if (index / "manifests").is_dir() else None
         receipt = retrieval_panel(corpus, queries, qrels, worker, args.out,
                                   matched=pilot.get("selected_fixed", "full100"), live_stride=max(1, len(queries)))
-        return dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
-                    source_sha256=file_hash(path), query_ids=list(queries))
+        result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
+                      source_sha256=source_sha, query_ids=list(queries))
+        if dense:
+            result["prepared_dense_index"] = dense
+        return result
     if card == "B05":
         path = pinned(data, "hotpotqa/dev-distractor.json")
         ids = panel_ids(state, "HotpotQA", path, count)
@@ -174,8 +181,13 @@ def run_panel(args, worker, serving, design):
         result = versionqa_panel(raw.parent, args.out, serving, settings, legal=domain == "legal",
                                  count=len(ids), panel_ids=ids, annotations=annotations if annotations.is_file() else None,
                                  versionrag_results=versionrag if versionrag.is_file() else None)
+        mapping = "unavailable"
+        if (raw.parent / "original-coordinates.json").is_file():
+            coverage = verify_versionqa_coordinates(folder, raw.parent)
+            write_json(args.out / "original-coordinate-coverage.json", coverage)
+            mapping = "independently verified exact-match coverage; see original-coordinate-coverage.json"
         return dict(queries=result["queries"], raw_sha256=file_hash(raw), ids=ids, strict_labeled=result["strict_labeled"],
-                    source_coordinates="released chunk-relative offsets", original_document_mapping="unavailable",
+                    source_coordinates="released chunk-relative offsets", original_document_mapping=mapping,
                     local_graph="separate arm", upstream_versionrag=result["published_versionrag"])
     if card == "B08b":
         raw = pinned(data, "longmemeval/s.json")
