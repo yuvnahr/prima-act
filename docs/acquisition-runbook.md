@@ -51,9 +51,20 @@ BEIR cache shards keep full document vectors outside timed service. Start with t
     --worker-python .model-venv/Scripts/python.exe --device cuda --log runs/research-beir/scifact.worker.log
 ```
 
+With verified full indexes and a matching local CUDA Model receipt, run the committed B04 plan from a clean checkout. Use sibling output directories for the initial execution and a retry. Omit the retry flag for the initial execution. Only expired stages in the supplied execution ledger qualify for the retry.
+
+```powershell
+& $python tools/run_beir_research.py --data datasets --out runs/research-beir-live/recovery `
+    --model-check runs/research-beir-live/Model/receipt.json --models datasets/models/models-cuda.json `
+    --worker-python .model-venv/Scripts/python.exe --pilot runs/authorized-run2/B02/pilot.json `
+    --retry-expired runs/research-beir-live/measured/execution.json
+& $python -m prima_act.benchmarks.beir_audit --data datasets --run runs/research-beir-live/measured `
+    --recovered runs/research-beir-live/recovery --out runs/research-beir-live/audited.json
+```
+
 ## Human review and replay
 
-The pilot frame is in [research-natural-pilot.json](../configs/research-natural-pilot.json). Its four pages per block support annotation practice. The [prospective frame](../configs/research-natural-prospective.json) holds disjoint 110-page lists for a future full capture. Verify baseline coverage, label completeness and the prospective schedule before admitting a natural or accelerated comparison.
+The pilot frame is in [research-natural-pilot.json](../configs/research-natural-pilot.json). Its four pages per block support annotation practice. The [prospective frame](../configs/research-natural-prospective.json) contains disjoint 110-page lists. Verify baseline coverage, label completeness and the prospective schedule before admitting a natural or accelerated comparison.
 
 ```powershell
 & $python -m prima_act.benchmarks natural-collect --frame configs/research-natural-pilot.json `
@@ -62,6 +73,17 @@ The pilot frame is in [research-natural-pilot.json](../configs/research-natural-
 ```
 
 Give each reviewer a separate copy of `packet.json` and `review-form.json`. Keep `proposals.local.json` with the coordinator. Use `--view <candidate> <revision>` for the pinned excerpt and absolute Unicode code-point offset. Have reviewers enter an independent acceptance or rejection, aliases and exact cited text in each accepted revision, plus their attributable ID and timestamp. Use repeated `--review <completed-form.json>` arguments to validate receipts and produce the disagreement queue. Retain signed reviews locally. The verifier checks the evidence bytes and reported reviewer identities. Repository publication carries aggregate coverage and commitments.
+
+Generate a packet with `--complete-lineages` for replay admission. An approved schedule file contains schema 1, `packet_sha256`, `approved_by`, `approved_utc` and a `demands` array. Each demand contains its `candidate` ID and `arrival_ns` relative to its block's provider window. These are operator-scheduled arrivals. The importer requires two common reviewers to agree across every captured revision of each scheduled candidate. It validates the natural and accelerated grids before writing the three files to a new restricted directory.
+
+```powershell
+& $python -m prima_act.benchmarks.natural_review --capture runs/research-natural/prospective-capture `
+    --out runs/research-natural/prospective-review --complete-lineages
+& $python -m prima_act.benchmarks.natural_review --capture runs/research-natural/prospective-capture `
+    --out runs/research-natural/prospective-review --review private/review-a.json --review private/review-b.json `
+    --schedule private/b12-approved-schedule.json --registration private/b12-replay-settings.json `
+    --import-out private/approved/natural
+```
 
 From the clean acquisition revision, follow the [precommitted matched run](research-diagnostic-plan.md). Use `--report-only` with the same arguments to independently replay retained cells. The Run 2 raw seal command needs the authorized local output tree. The portable command needs only a clone.
 
@@ -80,5 +102,21 @@ The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb
 ```
 
 To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
+
+For B06, give independent reviewers `correction.json` and separate copies of `correction-form.json`. Each person records an attributable ID, UTC date and one Boolean judgment per proposal. A null judgment remains pending. Import with the approved deadline and both forms. The importer checks the exact proposals and spans against the original sealed traces, rebuilds the cited snapshots and writes the agreed rows plus a private pending census.
+
+```powershell
+& $python -m prima_act.benchmarks.research_review --raw runs/quick-benchmarks/20261204-031138-d31a4b79 `
+    --correction-packet runs/research-review-panels/correction.json --review private/b06-a.json `
+    --review private/b06-b.json --deadline-ns 59041512225 --out private/approved-correction
+```
+
+For an authorized upstream VersionRAG run, retain the pinned service revision, dataset hashes, configured generation and embedding model IDs, and measured indexing nanoseconds. Execute each approved query alone on the service. Retain the raw query response, measured wall time in nanoseconds and the upstream usage log entries for that request. The private receipt has `revision`, `data`, `models`, `index_ns` and `queries`. Each query entry has its reserved `id`, `response`, `wall_ns` and the array of `usage` entries with integer prompt and completion token counts. The offline bridge validates the exact reservation against its bound prospective exclusion record and emits the real scorer's import format.
+
+```powershell
+& $python -m prima_act.benchmarks.versionrag_export software --data datasets `
+    --reservations datasets/quick-development-reservations.json --receipt private/versionrag-software-run.json `
+    --out datasets/labels/versionrag-software.json
+```
 
 The portable verifier recomputes the tracked package checksums, the pinned public input listing, Run 2’s compact census and the matched paired table. Independent trace replay additionally needs local retained cells, approved development inputs and the recorded source revision. Raw corpus bytes, private truth, reviewer identities, model weights and benchmark histories transfer only through the authorized asset store.

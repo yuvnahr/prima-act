@@ -4,10 +4,42 @@ from zipfile import ZipFile
 
 import pytest
 
-from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations
+from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations, research_review
+from prima_act.benchmarks import versionrag_export
 from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
+
+
+def test_versionrag_export_binds_measured_usage_to_reserved_queries():
+    pins = {"evaluation.csv": "evaluation pin", "chunks.parquet": "chunk pin"}
+    queries = {"q": "Which version changed?"}
+    query = dict(id="q", response={"question": queries["q"], "answer": "2.0"}, wall_ns=30,
+                 usage=[dict(prompt_tokens=10, completion_tokens=2), dict(prompt_tokens=5, completion_tokens=0)])
+    receipt = dict(revision=versionrag_export.VERSIONRAG_REVISION, data=pins, index_ns=100,
+                   models={"generation": "reader", "embeddings": "embedder"}, queries=[query])
+    assert versionrag_export.convert(receipt, pins, queries)["rows"] == [
+        dict(id="q", answer="2.0", wall_ns=30, input_tokens=15, output_tokens=2)]
+    with pytest.raises(ValueError, match="every reserved query once"):
+        versionrag_export.convert(receipt | {"queries": [query, query]}, pins, queries)
+    query["usage"] = []
+    with pytest.raises(ValueError, match="measured usage"):
+        versionrag_export.convert(receipt, pins, queries)
+
+
+def test_correction_import_needs_agreement_on_exact_proposals():
+    packet = {"cases": [dict(proposal_sha256="p", group="family", question="What changed?", proposal=[{}, {}])]}
+    sources = {"p": []}
+    reviews = [dict(reviewer=name, packet_sha256="packet", reviewed_utc="2026-01-01T00:00:00Z",
+                    decisions={"p": [True, False]}) for name in ("one", "two")]
+    rows, pending = research_review.correction_consensus(packet, "packet", reviews, 100, sources)
+    assert pending == {} and rows[0]["correct"] == [True, False]
+    assert rows[0]["group"] == "family" and rows[0]["provenance"]["annotators"] == ["one", "two"]
+    reviews[1]["decisions"]["p"] = [True, True]
+    assert research_review.correction_consensus(packet, "packet", reviews, 100, sources) == ([], {"p": "disagreement"})
+    reviews[1]["reviewer"] = " ONE "
+    with pytest.raises(ValueError, match="review identity"):
+        research_review.correction_consensus(packet, "packet", reviews, 100, sources)
 
 
 def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):
