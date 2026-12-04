@@ -137,6 +137,49 @@ def build(data, out, locked=None):
     return census
 
 
+def freeze_exclusions(data, manifest, locks):
+    """Bind complete candidate families against the operator's frozen transfer identities."""
+    require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED
+            and manifest["panels"] and manifest["panels"].keys() <= PANELS.keys()
+            and manifest["panels"].keys() <= locks.keys(), "reservation manifests or frozen identity scope differ")
+    result = {}
+    for panel, item in manifest["panels"].items():
+        raw = pinned(data, PANELS[panel][0])
+        require(item["source_sha256"] == file_hash(raw) and item["groups"], "reservation release pin or group coverage differs")
+        rows = list(identities(data, panel, raw))
+        groups = defaultdict(list)
+        by_root = connected_groups([row[0] for row in rows], [(row[0], row[1]) for row in rows])
+        for id, terms, resolved in rows:
+            groups[by_root[id]].append((id, terms, resolved))
+        eligible = {digest(encode([panel, sorted(row[0] for row in family)])): family for family in groups.values()}
+        foreign = locks[panel]
+        require(foreign.keys() == {"native_ids", "family_keys"} and all(isinstance(foreign[key], list) and
+                all(isinstance(value, str) and value for value in foreign[key]) for key in foreign), "invalid locked transfer identities")
+        locked_ids, locked_terms = set(foreign["native_ids"]), set(foreign["family_keys"])
+        allowed = []
+        for key, selection in item["groups"].items():
+            family = eligible.get(key)
+            require(family and all(row[2] for row in family) and all(isinstance(id, str) for id in selection)
+                    and sorted(selection) == sorted(row[0] for row in family), "partial or unresolved reservation family")
+            require(not locked_ids.intersection(selection) and not locked_terms.intersection(
+                        term for _, terms, _ in family for term in terms), "reservation intersects the frozen transfer campaign")
+            allowed.extend(selection)
+        result[panel] = dict(source_sha256=item["source_sha256"], excluded_ids=sorted(allowed), locked_ids=sorted(locked_ids))
+    return dict(schema=1, reservations_sha256=digest(encode(manifest)), locks_sha256=digest(encode(locks)), panels=result)
+
+
+def campaign_exclusions(registration, panel, raw):
+    scope = registration.get("transfer_development")
+    if scope is None or panel not in scope["panels"]:
+        return set()
+    require(scope["schema"] == 1, "unsupported transfer reservation scope")
+    binding = scope["panels"][panel]
+    excluded, locked = set(binding["excluded_ids"]), set(binding["locked_ids"])
+    require(binding["source_sha256"] == file_hash(raw) and excluded and not (excluded & locked),
+            "invalid or overlapping campaign transfer exclusions")
+    return excluded
+
+
 def main():
     import json
 

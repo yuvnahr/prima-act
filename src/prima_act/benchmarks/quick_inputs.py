@@ -83,9 +83,10 @@ def inventory(args):
         if len(candidates) == 1:
             prepared = candidates[0]
     reservations, reserved_panels, reservation_error = None, {}, "development reservation file unavailable"
-    if args.panels and args.panels.is_file():
+    panels_file = args.panels or args.data / "quick-development-reservations.json"
+    if panels_file.is_file():
         try:
-            raw = args.panels.read_bytes()
+            raw = panels_file.read_bytes()
             manifest = json.loads(raw)
             if (manifest["kind"] != "prima-act-development-reservations" or manifest["seed"] != SEED
                     or not isinstance(manifest["panels"], dict)):

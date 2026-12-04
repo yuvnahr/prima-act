@@ -154,6 +154,9 @@ def resolve_paths(args, device):
         require(prepared is None, "pick either an input kit or a prepared development path")
         prepared, supplied = verify_kit(args.kit)
         panels = panels or supplied
+    default_panels = root / "quick-development-reservations.json"
+    if panels is None and default_panels.is_file():
+        panels = default_panels
     if prepared is None:
         candidate = root / "prepared/wikifactdiff"
         possible = sorted(candidate.glob("*/census.json"))

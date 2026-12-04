@@ -16,6 +16,7 @@ from .quick_plan import SEED
 from .quick_work import PURPOSE, execute_grid, prepare_development
 from .replay import NS
 from .report import read
+from .research_reservations import campaign_exclusions
 from .transfer import history_panel, versionqa_panel
 from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
@@ -39,14 +40,17 @@ def panel_ids(state, name, raw, count):
     panel = manifest["panels"][name]
     require(panel["source_sha256"] == file_hash(raw) and panel["excluded_from_future_fresh_claims"] is True,
             f"{name} release or fresh-claim exclusion is unverified")
-    if state["locked_public_campaign"]:
-        require(panel.get("disjoint_from_locked_campaign") is True,
-                f"{name} has no eligible groups attested outside the locked campaign")
     groups = panel["groups"]
     require(len(groups) > 0 and all(ids and len(set(ids)) == len(ids) for ids in groups.values()),
             f"{name} has empty or duplicate reservation groups")
     ids = [id for group in ordered(groups, name)[:count] for id in groups[group]]
     require(len(set(ids)) == len(ids), f"{name} reservations share group members")
+    if state["locked_public_campaign"]:
+        registration = read(Path(state["data"]) / "registration.json")
+        binding = registration.get("transfer_development", {})
+        require(binding.get("reservations_sha256") == digest(encode(manifest))
+                and set(ids) <= campaign_exclusions(registration, name, raw),
+                f"{name} has no exact exclusion receipt outside the locked campaign")
     return ids
 
 
@@ -148,8 +152,10 @@ def run_panel(args, worker, serving, design):
         source_sha = file_hash(path)
         index = data / "beir/index" / name
         dense = install_index(index, corpus, worker, source_sha) if (index / "manifests").is_dir() else None
+        live_all = getattr(args, "beir_live_all", False)
+        require(not live_all or dense is not None, "all-query BEIR timing requires a verified prepared index")
         receipt = retrieval_panel(corpus, queries, qrels, worker, args.out,
-                                  matched=pilot.get("selected_fixed", "full100"), live_stride=max(1, len(queries)))
+                                  matched=pilot.get("selected_fixed", "full100"), live_stride=1 if live_all else len(queries))
         result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
                       source_sha256=source_sha, query_ids=list(queries))
         if dense:

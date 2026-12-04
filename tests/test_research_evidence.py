@@ -4,6 +4,7 @@ from struct import pack
 import pytest
 
 from prima_act.benchmarks import beir_index, natural_review, research_reservations
+from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
 
@@ -72,3 +73,31 @@ def test_locked_native_ids_and_families_are_never_reserved_together():
     assert list(proposed.values()) == [["d"]]
     assert census["groups_overlapping_locked"] == 2
     assert census["unresolved_native_ids"] == 1
+
+
+def test_freeze_rejects_overlap_even_after_editing_the_exclusion_boolean(tmp_path, monkeypatch):
+    raw = tmp_path / "evaluation.csv"
+    raw.write_bytes(b"fixture")
+    monkeypatch.setattr(research_reservations, "pinned", lambda *args: raw)
+    monkeypatch.setattr(research_reservations, "identities", lambda *args: iter([
+        ("a", {"project:shared"}, True), ("b", {"project:shared"}, True), ("c", {"project:other"}, True)]))
+    panel = "VersionQA Software"
+    group = digest(encode([panel, ["a", "b"]]))
+    item = {"source_sha256": file_hash(raw), "groups": {group: ["a", "b"]}, "excluded_from_future_fresh_claims": True}
+    manifest = {"kind": "prima-act-development-reservations", "seed": 17, "panels": {panel: item}}
+    lock = {panel: {"native_ids": ["a"], "family_keys": []}}
+    with pytest.raises(ValueError, match="intersects"):
+        research_reservations.freeze_exclusions(tmp_path, manifest, lock)
+    lock[panel]["native_ids"] = ["c"]
+    scope = research_reservations.freeze_exclusions(tmp_path, manifest, lock)
+    assert research_reservations.campaign_exclusions({"transfer_development": scope}, panel, raw) == {"a", "b"}
+    item["groups"][group] = ["a"]
+    with pytest.raises(ValueError, match="partial"):
+        research_reservations.freeze_exclusions(tmp_path, manifest, lock)
+
+
+def test_power_replay_and_zero_discordance_are_descriptive():
+    empty = simulated_power(0, 0, blocks=5, block_size=2, correlation=0.15, draws=10)
+    assert empty["degenerate"] == 10 and empty["rejections"] == 0
+    options = dict(blocks=50, block_size=4, correlation=0.15, draws=20, family=4, seed=23)
+    assert simulated_power(0.2, 0.03, **options) == simulated_power(0.2, 0.03, **options)

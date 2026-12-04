@@ -10,6 +10,7 @@ from ..wire import digest, encode, read_json, require
 from .data import connected_groups, file_hash, normalize, source, valid_citation, write_json
 from .datasets import parquet_records
 from .replay import run_trace
+from .research_reservations import campaign_exclusions
 from .retrieval import words
 from .scoring import score_trace
 from .serve import ARMS
@@ -374,6 +375,15 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
     provided, annotation_sha256 = transfer_labels(annotations)
     require(isinstance(provided, dict) and provided.keys() <= answers.keys(),
             "strict VersionQA annotation references an unknown question")
+    removed = set()
+    if panel_ids is None:
+        removed = campaign_exclusions(registration, "VersionQA Legal" if legal else "VersionQA Software",
+                                      Path(root) / "evaluation.csv")
+        if removed:
+            require(removed <= answers.keys(), "frozen VersionQA reservation IDs differ from the release")
+            queries = [query for query in queries if query["id"] not in removed]
+            provided = {key: label for key, label in provided.items() if key not in removed}
+            excluded["reserved_development"] = len(removed)
     if panel_ids is not None:
         require(set(panel_ids) <= answers.keys(), "development VersionQA panel contains an ineligible question")
         queries = [query for query in queries if query["id"] in panel_ids]
@@ -411,7 +421,7 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         published = published_versionrag(external, raw_files, answers, queries, audited)
         (out / "published-versionrag.json").write_bytes(external)
         gold = out / "published-versionrag-gold.json"
-        selected = {row["id"] for row in queries} if panel_ids is not None else answers.keys()
+        selected = {row["id"] for row in queries} if panel_ids is not None or removed else answers.keys()
         write_json(gold, dict(answers={id: answers[id] for id in sorted(selected)},
                               audited={id: value for id, value in audited.items() if id in selected or panel_ids is None}))
         published_gold_pin = file_hash(gold)
@@ -475,6 +485,13 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
     ids = [item["question_id"] for item in input_rows]
     labels, annotation_sha256 = transfer_labels(annotations)
     require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")
+    removed = set()
+    if panel_ids is None:
+        removed = campaign_exclusions(registration, "LongMemEval", Path(raw))
+        if removed:
+            require(removed <= set(ids), "frozen history reservation IDs differ from the release")
+            input_rows = [item for item in input_rows if item["question_id"] not in removed]
+            labels = {key: label for key, label in labels.items() if key not in removed}
     if panel_ids is not None:
         require(set(panel_ids) <= set(ids), "development history panel contains an ineligible question")
         input_rows = [item for item in input_rows if item["question_id"] in panel_ids]
@@ -486,6 +503,8 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                                  *("s:" + s for s in item["answer_session_ids"])]) for item in input_rows))
     require(len({grouped[key] for key in labels}) == len(labels), "annotated histories must use independent groups")
     selected, excluded = {}, Counter()
+    if removed:
+        excluded["reserved_development"] = len(removed)
     for item in sorted(input_rows, key=lambda row: (row["question_id"] not in labels, row["question_id"] not in upstream,
                                                     digest(encode([17, row["question_id"]])))):
         key = item["question_id"]

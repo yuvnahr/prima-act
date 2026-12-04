@@ -257,12 +257,15 @@ def main():
     parser.add_argument("--source-block")
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
     add_worker_arguments(parser)
     args = parser.parse_args()
     if (args.card == PANEL) != bool(args.certificate_unit):
         parser.error(f"--certificate-unit is required for {PANEL} only")
     if args.cpu_readiness and (args.card != "Model" or args.device != "cpu"):
         parser.error("--cpu-readiness requires the CPU Model callback")
+    if args.beir_live_all and not args.card.startswith("B04-"):
+        parser.error("--beir-live-all requires a B04 corpus")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:

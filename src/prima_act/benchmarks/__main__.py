@@ -21,6 +21,7 @@ from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilo
 from .provision import acquire_alternate, acquire_models
 from .races import run_races
 from .registration import calibration, calibration_report, freeze
+from .research_reservations import campaign_exclusions
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
@@ -120,6 +121,7 @@ def main():
     hotpot.add_argument("--dataset", type=Path, required=True)
     hotpot.add_argument("--count", type=int, default=200)
     hotpot.add_argument("--exposure", type=Path)
+    hotpot.add_argument("--registration", type=Path, help="enforce the frozen development separation for fresh claims")
     musique = with_model(commands, "musique", "run the B05 MuSiQue-Full paired sufficiency benchmark")
     musique.add_argument("--dataset-root", type=Path, required=True)
     musique.add_argument("--count", type=int, default=100)
@@ -148,6 +150,9 @@ def main():
     lock.add_argument("--alternate-models", type=Path, help="pin a B11 reader or reranker manifest")
     lock.add_argument("--natural-public", type=Path, help="pin the B12 revision traces")
     lock.add_argument("--natural-truth", type=Path, help="pin the independent B12 labels")
+    lock.add_argument("--reservation-data", type=Path)
+    lock.add_argument("--development-reservations", type=Path)
+    lock.add_argument("--reservation-lock-identities", type=Path)
     versionqa = with_model(commands, "versionqa", "run B08a versioned document transfer")
     versionqa.add_argument("--dataset", type=Path, required=True)
     versionqa.add_argument("--legal", action="store_true")
@@ -219,7 +224,9 @@ def main():
                             code_revision=code, count=args.count, design_effect=args.design_effect,
                             estimation_only=args.estimation_only, race_gate=args.race_gate,
                             alternate_models=args.alternate_models, natural_public=args.natural_public,
-                            natural_truth=args.natural_truth)
+                            natural_truth=args.natural_truth, reservation_data=args.reservation_data,
+                            development_reservations=args.development_reservations,
+                            reservation_lock_identities=args.reservation_lock_identities)
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)
@@ -243,6 +250,11 @@ def main():
                         result = model_check(args.prepared, args.out, serving)
                     elif args.command == "hotpot":
                         exposure = read_json(args.exposure.read_bytes()) if args.exposure else []
+                        if args.registration:
+                            registration = read_json(args.registration.read_bytes())
+                            require(registration["status"] == "frozen" and registration["model"] == worker.provenance,
+                                    "HotpotQA model or registration differs from the frozen campaign")
+                            exposure = set(exposure) | campaign_exclusions(registration, "HotpotQA", args.dataset)
                         receipt = hotpot_panel(args.dataset, args.out, serving, count=args.count, external=exposure)
                         result = {key: receipt[key] for key in ("offered", "metrics")}
                     elif args.command == "musique":
