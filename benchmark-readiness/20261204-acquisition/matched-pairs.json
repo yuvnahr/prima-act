@@ -1,0 +1,194 @@
+[
+  {
+    "reference": "B",
+    "candidate": "Fixed32",
+    "planned": 3,
+    "audited": 3,
+    "wins": 0,
+    "losses": 0,
+    "ties": 3,
+    "cells": [
+      {
+        "block": "stable",
+        "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+        "seed": 17,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -68,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          29386728516,
+          29491283203
+        ]
+      },
+      {
+        "block": "unrelated",
+        "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+        "seed": 18,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -136,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          58637488281,
+          59117529297
+        ]
+      },
+      {
+        "block": "changing",
+        "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+        "seed": 19,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -136,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          57249218750,
+          57350037109
+        ]
+      }
+    ],
+    "leave_one_out_range": [
+      0.0,
+      0.0
+    ],
+    "inference": "descriptive"
+  },
+  {
+    "reference": "B",
+    "candidate": "C",
+    "planned": 3,
+    "audited": 3,
+    "wins": 0,
+    "losses": 0,
+    "ties": 3,
+    "cells": [
+      {
+        "block": "stable",
+        "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+        "seed": 17,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -68,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          29386728516,
+          29393445312
+        ]
+      },
+      {
+        "block": "unrelated",
+        "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+        "seed": 18,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -136,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          58637488281,
+          58713640625
+        ]
+      },
+      {
+        "block": "changing",
+        "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+        "seed": 19,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -136,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          57249218750,
+          57509535156
+        ]
+      }
+    ],
+    "leave_one_out_range": [
+      0.0,
+      0.0
+    ],
+    "inference": "descriptive"
+  },
+  {
+    "reference": "B",
+    "candidate": "Reuse",
+    "planned": 3,
+    "audited": 3,
+    "wins": 0,
+    "losses": 0,
+    "ties": 3,
+    "cells": [
+      {
+        "block": "stable",
+        "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+        "seed": 17,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": 0,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          29386728516,
+          29448884766
+        ]
+      },
+      {
+        "block": "unrelated",
+        "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+        "seed": 18,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": -100,
+        "reader_calls_delta": -1,
+        "reader_cuda_ns": [
+          58637488281,
+          29501978516
+        ]
+      },
+      {
+        "block": "changing",
+        "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+        "seed": 19,
+        "delta": {
+          "global_strict": 0,
+          "validated": 0,
+          "application": 0
+        },
+        "pairs_delta": 0,
+        "reader_calls_delta": 0,
+        "reader_cuda_ns": [
+          57249218750,
+          57632662109
+        ]
+      }
+    ],
+    "leave_one_out_range": [
+      0.0,
+      0.0
+    ],
+    "inference": "descriptive"
+  }
+]

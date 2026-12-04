@@ -1,0 +1,892 @@
+{
+  "schema": 1,
+  "scope": "three controlled CUDA development blocks",
+  "source_revision": "5c65704fe3696baae0e75d47c0218e7e1205ac45",
+  "plan_sha256": "d935f70341345ab67b1bbc11914fea139374ec8d7ff13360171c5555ee077250",
+  "execution": {
+    "cap_seconds": 4500,
+    "elapsed_ns": 663458391400,
+    "exit_code": 0,
+    "peak_job_commit_bytes": 11841527808,
+    "phase": "matched",
+    "plan_sha256": "b6b8d36e70508429bf43bcfc5e17e5cfe89a786247234ec02f6e7142b77e4bf4",
+    "remaining_job_processes": 0,
+    "source_revision": "5c65704fe3696baae0e75d47c0218e7e1205ac45"
+  },
+  "report_sha256": "c98c8410ab38a7e7e0654c54c521e60a30b61cdbe7834acabf41d966eb6338e5",
+  "offers": [
+    {
+      "block": "stable",
+      "arm": "Fixed32",
+      "seed": 17,
+      "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+      "seal_sha256": "7fdaa60bf8038c5aff0c692a50026b0e94b02d2c9807e25f58685839e1780316",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 120000000000,
+      "queue_ns": 241900,
+      "terminal_ns": 29874885500,
+      "window_ns": 29876282600,
+      "index_prepare_ns": 3014377000,
+      "probe_ns": null,
+      "goodput": 0.03347136634729784,
+      "reader_cuda_ns": 29491283203,
+      "resources": {
+        "applications": 0,
+        "bytes": 1272,
+        "output_tokens": 47,
+        "pairs": 32,
+        "primitives": 4,
+        "reader_calls": 1,
+        "verifications": 2,
+        "work": 6
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 0,
+          "started_at_ns": 2011300,
+          "checked_at_ns": 29874383500,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1272,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29491283203,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "stable",
+      "arm": "B",
+      "seed": 17,
+      "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+      "seal_sha256": "febc4eb8b434502cbabd61f7e37d67835aff839d2aadfed6eb2eaaa2edd6cf17",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 120000000000,
+      "queue_ns": 484300,
+      "terminal_ns": 29838749000,
+      "window_ns": 29840434800,
+      "index_prepare_ns": 2233937400,
+      "probe_ns": null,
+      "goodput": 0.03351157604446166,
+      "reader_cuda_ns": 29386728516,
+      "resources": {
+        "applications": 0,
+        "bytes": 1272,
+        "output_tokens": 47,
+        "pairs": 100,
+        "primitives": 4,
+        "reader_calls": 1,
+        "verifications": 2,
+        "work": 6
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 0,
+          "started_at_ns": 3505600,
+          "checked_at_ns": 29829568900,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1272,
+            "output_tokens": 47,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29386728516,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "stable",
+      "arm": "C",
+      "seed": 17,
+      "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+      "seal_sha256": "4c6948fca49802d949cfe9937abf02a153418083089f075e9aefda46c7ff3680",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 120000000000,
+      "queue_ns": 463100,
+      "terminal_ns": 29699623800,
+      "window_ns": 29701342100,
+      "index_prepare_ns": 2305533700,
+      "probe_ns": null,
+      "goodput": 0.03366851223871126,
+      "reader_cuda_ns": 29393445312,
+      "resources": {
+        "applications": 0,
+        "bytes": 1272,
+        "output_tokens": 47,
+        "pairs": 32,
+        "primitives": 4,
+        "reader_calls": 1,
+        "verifications": 2,
+        "work": 6
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 0,
+          "started_at_ns": 7498300,
+          "checked_at_ns": 29690600400,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1272,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29393445312,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "stable",
+      "arm": "Reuse",
+      "seed": 17,
+      "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+      "seal_sha256": "4e5cf94d17b776f74a5bc60c75d365c3c9a05e6784bf0a65396aa9396f6a8160",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 120000000000,
+      "queue_ns": 517100,
+      "terminal_ns": 29903852300,
+      "window_ns": 29905381900,
+      "index_prepare_ns": 2196712700,
+      "probe_ns": null,
+      "goodput": 0.03343879718185441,
+      "reader_cuda_ns": 29448884766,
+      "resources": {
+        "applications": 0,
+        "bytes": 1272,
+        "output_tokens": 47,
+        "pairs": 100,
+        "primitives": 4,
+        "reader_calls": 1,
+        "verifications": 2,
+        "work": 6
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 0,
+          "started_at_ns": 4626900,
+          "checked_at_ns": 29894676800,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1272,
+            "output_tokens": 47,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29448884766,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "unrelated",
+      "arm": "Reuse",
+      "seed": 18,
+      "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+      "seal_sha256": "73e95c09c48a271b028ceeeb3aae457bd9cc096ea3f39c5402d18e52ed19dd8e",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 511200,
+      "terminal_ns": 30050674000,
+      "window_ns": 30052939100,
+      "index_prepare_ns": 2291228400,
+      "probe_ns": null,
+      "goodput": 0.03327461572635337,
+      "reader_cuda_ns": 29501978516,
+      "resources": {
+        "applications": 0,
+        "bytes": 2496,
+        "output_tokens": 47,
+        "pairs": 100,
+        "primitives": 8,
+        "reader_calls": 1,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 15075300,
+          "checked_at_ns": 29923619800,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1248,
+            "output_tokens": 47,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29501978516,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29923694200,
+          "checked_at_ns": 30050608300,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1248,
+            "primitives": 4,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 0,
+          "retrieval_target": 100,
+          "reused_pairs": 100
+        }
+      ],
+      "reused_reader_calls": 1
+    },
+    {
+      "block": "unrelated",
+      "arm": "C",
+      "seed": 18,
+      "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+      "seal_sha256": "56dd7b297960673a7863b52566a867c45ead7fb1fbbc654d3c54e6481ccc7e24",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 374600,
+      "terminal_ns": 59195796600,
+      "window_ns": 59207171800,
+      "index_prepare_ns": 2211884000,
+      "probe_ns": null,
+      "goodput": 0.01688984576696163,
+      "reader_cuda_ns": 58713640625,
+      "resources": {
+        "applications": 0,
+        "bytes": 2490,
+        "output_tokens": 94,
+        "pairs": 64,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 13785800,
+          "checked_at_ns": 29779134800,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1245,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29498894531,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29779212700,
+          "checked_at_ns": 59195732300,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1245,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29214746094,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "unrelated",
+      "arm": "B",
+      "seed": 18,
+      "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+      "seal_sha256": "79f0e3e5203eff048fd3f4539413499fc8b2902a0dac80e1377792f34e76c947",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 486900,
+      "terminal_ns": 59495689000,
+      "window_ns": 59497617300,
+      "index_prepare_ns": 2245115400,
+      "probe_ns": null,
+      "goodput": 0.01680739574759408,
+      "reader_cuda_ns": 58637488281,
+      "resources": {
+        "applications": 0,
+        "bytes": 2496,
+        "output_tokens": 94,
+        "pairs": 200,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 13350200,
+          "checked_at_ns": 29931620200,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1248,
+            "output_tokens": 47,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29468691406,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29931724500,
+          "checked_at_ns": 59495632700,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1248,
+            "output_tokens": 47,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29168796875,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "unrelated",
+      "arm": "Fixed32",
+      "seed": 18,
+      "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+      "seal_sha256": "63de5ed39f5624ee332fde65d34ea684269a3b068f2c67bc18cf6397ade4ee5b",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 379200,
+      "terminal_ns": 59633067500,
+      "window_ns": 59635046500,
+      "index_prepare_ns": 2239237400,
+      "probe_ns": null,
+      "goodput": 0.016768663037765887,
+      "reader_cuda_ns": 59117529297,
+      "resources": {
+        "applications": 0,
+        "bytes": 2490,
+        "output_tokens": 94,
+        "pairs": 64,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 3284800,
+          "checked_at_ns": 29831161900,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1245,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29530916016,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29831267500,
+          "checked_at_ns": 59633012500,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1245,
+            "output_tokens": 47,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 29586613281,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "changing",
+      "arm": "B",
+      "seed": 19,
+      "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+      "seal_sha256": "6572a8717f39ad250744b945724b0c349a14f2d3a42f54b10e3bc039d03bdd20",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 400800,
+      "terminal_ns": 58121846500,
+      "window_ns": 58123772800,
+      "index_prepare_ns": 2251540300,
+      "probe_ns": null,
+      "goodput": 0.017204664319381554,
+      "reader_cuda_ns": 57249218750,
+      "resources": {
+        "applications": 0,
+        "bytes": 2466,
+        "output_tokens": 84,
+        "pairs": 200,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 9819800,
+          "checked_at_ns": 29222136300,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28738623047,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29222207200,
+          "checked_at_ns": 58121789400,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28510595703,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "changing",
+      "arm": "Reuse",
+      "seed": 19,
+      "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+      "seal_sha256": "05b55b2eb1f9412f50cde045a6f8c85428b22f4c222a5295fb2fe28f1a8cdb57",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 446500,
+      "terminal_ns": 58548866000,
+      "window_ns": 58550953900,
+      "index_prepare_ns": 2276999500,
+      "probe_ns": null,
+      "goodput": 0.01707914104538611,
+      "reader_cuda_ns": 57632662109,
+      "resources": {
+        "applications": 0,
+        "bytes": 2466,
+        "output_tokens": 84,
+        "pairs": 200,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 14600100,
+          "checked_at_ns": 29313839300,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28853271484,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29313915700,
+          "checked_at_ns": 58548807300,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 100,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28779390625,
+          "retrieval_target": 100,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "changing",
+      "arm": "Fixed32",
+      "seed": 19,
+      "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+      "seal_sha256": "1eb62f9995979257d26b0093096d80a8b69a3732a11575279437e6841a8eb35d",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 222800,
+      "terminal_ns": 57852114400,
+      "window_ns": 57854366500,
+      "index_prepare_ns": 2463689000,
+      "probe_ns": null,
+      "goodput": 0.017284780051994866,
+      "reader_cuda_ns": 57350037109,
+      "resources": {
+        "applications": 0,
+        "bytes": 2466,
+        "output_tokens": 84,
+        "pairs": 64,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 7626500,
+          "checked_at_ns": 29047837900,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28813859375,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29047936500,
+          "checked_at_ns": 57852051600,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28536177734,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    },
+    {
+      "block": "changing",
+      "arm": "C",
+      "seed": 19,
+      "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e",
+      "seal_sha256": "a90f6c20e8431ed799b5db7d84fdbcec40c34a49154c5a5b715c3cf7930ca1a9",
+      "offered": 1,
+      "completed": 1,
+      "endpoints": {
+        "application": 1,
+        "global_strict": 1,
+        "validated": 1
+      },
+      "publications": 1,
+      "harm": 0,
+      "arrival_ns": 0,
+      "deadline_ns": 240000000000,
+      "queue_ns": 518800,
+      "terminal_ns": 58117832900,
+      "window_ns": 58119737100,
+      "index_prepare_ns": 2222363400,
+      "probe_ns": null,
+      "goodput": 0.01720585897144397,
+      "reader_cuda_ns": 57509535156,
+      "resources": {
+        "applications": 0,
+        "bytes": 2466,
+        "output_tokens": 84,
+        "pairs": 64,
+        "primitives": 8,
+        "reader_calls": 2,
+        "verifications": 4,
+        "work": 12
+      },
+      "attempts": [
+        {
+          "frontier": 0,
+          "accepted": 1,
+          "started_at_ns": 5305700,
+          "checked_at_ns": 29189102400,
+          "outcome": "stale_frontier",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28903099609,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        },
+        {
+          "frontier": 1,
+          "accepted": 1,
+          "started_at_ns": 29189205900,
+          "checked_at_ns": 58117781100,
+          "outcome": "published",
+          "approved": true,
+          "charges": {
+            "applications": 0,
+            "bytes": 1233,
+            "output_tokens": 42,
+            "pairs": 32,
+            "primitives": 4,
+            "reader_calls": 1,
+            "verifications": 2,
+            "work": 6
+          },
+          "reader_cuda_ns": 28606435547,
+          "retrieval_target": 32,
+          "reused_pairs": 0
+        }
+      ],
+      "reused_reader_calls": 0
+    }
+  ]
+}

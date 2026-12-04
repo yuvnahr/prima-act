@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "kind": "prima-act-research-readiness",
+  "files": {
+    "checks.json": {
+      "bytes": 3348,
+      "sha256": "0a4bb526dc39f23d71c17df5a4004ae2263f9f9e7df2789d15047f9622756406"
+    },
+    "inventory.json": {
+      "bytes": 32880,
+      "sha256": "4180bf045e4c3a87007c3bab2026c0c92105313c4b1b1f72ff52b0acacd8e9d8"
+    },
+    "matched-offers.json": {
+      "bytes": 25413,
+      "sha256": "c20413c4fe63e0f41e4697850b4bc05f1817b02cd2f705e79e03114b82019523"
+    },
+    "matched-pairs.json": {
+      "bytes": 4676,
+      "sha256": "403a8f054e8f2a5190c27c5c6a69b7d560b6be1a32655fb75934ff9e9ad3639b"
+    },
+    "task-ledger.json": {
+      "bytes": 27207,
+      "sha256": "80ebc0822aa85aed955922c10aa6a874b84358cd1de82f5a2adcdea380bfd35a"
+    }
+  }
+}

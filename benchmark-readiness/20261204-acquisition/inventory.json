@@ -1,0 +1,891 @@
+{
+  "schema": 1,
+  "snapshot": "2026-12-04",
+  "access_scope": "authorized Windows workstation",
+  "public_release_files": {
+    "beir/fiqa.zip": {
+      "cards": [
+        "B04"
+      ],
+      "url": "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/fiqa.zip",
+      "source": "BEIR/fiqa",
+      "license": "source-corpus terms",
+      "pin": {
+        "method": "md5",
+        "value": "17918ed23cd04fb15047f73e6c3bd9d9"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 17948027,
+      "sha256": "32c7df99ed21252fdfb2cf3f5673502a8d245ee0c44c4a133570d92ce2b3ad02",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "beir/nfcorpus.zip": {
+      "cards": [
+        "B04"
+      ],
+      "url": "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nfcorpus.zip",
+      "source": "BEIR/nfcorpus",
+      "license": "source-corpus terms",
+      "pin": {
+        "method": "md5",
+        "value": "a89dba18a62ef92f7d323ec890a0d38d"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2448432,
+      "sha256": "efe5be03f8c5b86a5870102d0599d227c8c6e2484328e68c6522560385671b0b",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "beir/scifact.zip": {
+      "cards": [
+        "B04"
+      ],
+      "url": "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip",
+      "source": "BEIR/scifact",
+      "license": "source-corpus terms",
+      "pin": {
+        "method": "md5",
+        "value": "5f7d1de60b170fc8027bb7898e2efca1"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2816079,
+      "sha256": "536e14446a0ba56ed1398ab1055f39fe852686ecad24a6306c80c490fa8e0165",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "hotpotqa/dev-distractor.json": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://huggingface.co/datasets/namlh2004/hotpotqa/resolve/7e54db4656209750ff487f6fdf8e39a66dba136b/hotpot_dev_distractor_v1.json",
+      "source": "namlh2004/hotpotqa",
+      "revision": "7e54db4656209750ff487f6fdf8e39a66dba136b",
+      "license": "cc-by-sa-4.0",
+      "pin": {
+        "method": "sha256",
+        "value": "e3da074df24e8369009918aa5cdbdd254dadcde4c63f7569d36afd6f2268caa8"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 61065698,
+      "sha256": "e3da074df24e8369009918aa5cdbdd254dadcde4c63f7569d36afd6f2268caa8",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "longmemeval/README.md": {
+      "cards": [
+        "B08b"
+      ],
+      "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/README.md",
+      "source": "xiaowu0162/longmemeval-cleaned",
+      "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+      "license": "mit",
+      "pin": {
+        "method": "git_blob",
+        "value": "4f9ea7d14335631a4100ff2ef9c1783697031c68"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 626,
+      "sha256": "fe31783d4e5d132681a25e4192e85def8edd214094939879f5283818c0a4a3e0",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "longmemeval/oracle.json": {
+      "cards": [
+        "B08b"
+      ],
+      "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_oracle.json",
+      "source": "xiaowu0162/longmemeval-cleaned",
+      "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+      "license": "mit",
+      "pin": {
+        "method": "sha256",
+        "value": "821a2034d219ab45846873dd14c14f12cfe7776e73527a483f9dac095d38620c"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 15388478,
+      "sha256": "821a2034d219ab45846873dd14c14f12cfe7776e73527a483f9dac095d38620c",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "longmemeval/s.json": {
+      "cards": [
+        "B08b"
+      ],
+      "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json",
+      "source": "xiaowu0162/longmemeval-cleaned",
+      "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+      "license": "mit",
+      "pin": {
+        "method": "sha256",
+        "value": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 277383467,
+      "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/release.zip": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://drive.usercontent.google.com/download?id=1tGdADlNjWFaHLeZZGShh2IRcpO6Lv24h&export=download&confirm=t",
+      "source": "StonyBrookNLP/musique",
+      "revision": "v1.0",
+      "license": "cc-by-4.0",
+      "checksum_origin": "retained upstream archive",
+      "pin": {
+        "method": "sha256",
+        "value": "98f839bf2fd5319f5c688aed77901a6d5c30b3b9f9f691ab9a8ecafb045ee0cd"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 272049578,
+      "sha256": "98f839bf2fd5319f5c688aed77901a6d5c30b3b9f9f691ab9a8ecafb045ee0cd",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/evaluate_v1.0.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/evaluate_v1.0.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "f1f3eda5365216d033df00c274b21a140c9f6691"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 4606,
+      "sha256": "f5fe66ae61dbea5172cba9d428d9924a5811f3457edc945fc1d81369c30e74b7",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/__init__.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/__init__.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/answer.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/answer.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "7f8249369b79954733bd53cd93a0edb737c9b1c0"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2837,
+      "sha256": "10368f619b4d5ef5d83748c05a96c0afd332a14ab5c010740c98d58dfaefe974",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/group.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/group.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "9750df95beb56cd50e68bd8b125bc2b3c28209e4"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 1152,
+      "sha256": "b7bff5d19b426a353e50ad07db125fdb6fdd2660a229e1b11752b63e4ebd9087",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/group_answer_sufficiency.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/group_answer_sufficiency.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "990d708e9b2fd969c9f355accb0cf94972900864"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2320,
+      "sha256": "6fd72646055b736cfae474eba58f7d4823ee8f539c0746bb87dd5c8208d7abcc",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/group_support_sufficiency.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/group_support_sufficiency.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "579bf78e01775fd0149670a92b81eddcfd969c45"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2546,
+      "sha256": "ab6f9aa92243190b891d28a1787781029bd808616e347cbf325526bffcc10820",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/metric.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/metric.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "615883d427aff113ae8bf578ca4b79d46556f483"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 628,
+      "sha256": "c858d1bfda2f0b005065e87a402cd2f82154eb7eed5916845ae130759cc3a299",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "musique/scorer/metrics/support.py": {
+      "cards": [
+        "B05"
+      ],
+      "url": "https://raw.githubusercontent.com/StonyBrookNLP/musique/922ac98f19a201998dbdae6d7f2887a5258dbdeb/metrics/support.py",
+      "source": "StonyBrookNLP/musique",
+      "revision": "922ac98f19a201998dbdae6d7f2887a5258dbdeb",
+      "license": "cc-by-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "8ca57f63cd2f7fdcb589a098be356b252da6f054"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 2315,
+      "sha256": "ac16c0daf458a6a4d6db97682c2340fe5b5936a947bf32c04dc3bf16406077c6",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/CODEBOOK.md": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/gold_audit/CODEBOOK.md",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "76613ac1d40611a673cda83a725e59568a6d13c1"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 3329,
+      "sha256": "439bfc68af2c4cfede28a4719ef93a17ece67da37c09db530015afed6f34cb3a",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/README.md": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/README.md",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "a1347301d6b0424822c29e764f5f548c44bc6c37"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 4760,
+      "sha256": "e394e3ab2320feedf119c349daaf66fead3e91f0ea7d65e23575448062dce95f",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/audit_sample.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/gold_audit/audit_sample.csv",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "073f686af7c3e8a19facbe7cb9d191f316392ed4"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 61044,
+      "sha256": "b1922b1da026062ab6a6dd8d67e9672c577ae0ac93c0b70bf87a81790b041e71",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/chunks.parquet": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/chunks/chunks.parquet",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "sha256",
+        "value": "b058fa60dfac991c7c7ee9056f841f6f85ee6d1e4e8717856cef7e4544fc2a92"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 1748556,
+      "sha256": "b058fa60dfac991c7c7ee9056f841f6f85ee6d1e4e8717856cef7e4544fc2a92",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/evaluation.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/evaluation/evaluation_set.csv",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "099dd875b9a3b7d439f6070be87440b9a5e75ea9"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 296406,
+      "sha256": "b485657f396b5082eaf892018daa3b55011a120ca18a70c591c420453d7fea15",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/final_labels.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/gold_audit/final_labels.csv",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "3b188d00c9fbc5a3dd6a507c7815b460168ef6ab"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 18453,
+      "sha256": "cbf6bb30e872fa4f34b634ef411f31777e461cf530cce46de0ef036917b67303",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/labels_annotator_A.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/gold_audit/labels_annotator_A.csv",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "cbabdeef4661392eeb47cf042d9b8f094799837b"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 9762,
+      "sha256": "b120fb4f9b83724436b05454a5a924451b64781d1dfb4045b48f8c63655a0e97",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-legal/labels_annotator_B.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Legal/resolve/6490cd770a69ddb451fed57a7cddf8ada9824f16/gold_audit/labels_annotator_B.csv",
+      "source": "VersionRAG/VersionQA-Legal",
+      "revision": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "license": "ogl-v3.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "fa3467020c2d7ff1feb757a6f57bf12a356c0b65"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 10538,
+      "sha256": "3d3f324f2a326183beaa198d2408519f31662bf47046eb666eefe2cf7ec3ba46",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/CODEBOOK.md": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/gold_audit/CODEBOOK.md",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "76613ac1d40611a673cda83a725e59568a6d13c1"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 3329,
+      "sha256": "439bfc68af2c4cfede28a4719ef93a17ece67da37c09db530015afed6f34cb3a",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/README.md": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/README.md",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "354cc45e9aaea186cfc8b5eeae18434cd255d734"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 4870,
+      "sha256": "8f64e1f9a708d784ea936fd1b3a5992e5d8a39669c8f6f13a49614c8dce0e66e",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/audit_sample.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/gold_audit/audit_sample.csv",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "073f686af7c3e8a19facbe7cb9d191f316392ed4"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 61044,
+      "sha256": "b1922b1da026062ab6a6dd8d67e9672c577ae0ac93c0b70bf87a81790b041e71",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/chunks.parquet": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/chunks/chunks.parquet",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "sha256",
+        "value": "55bbd0bf6b7718188535b1b95c3cd59f50db9d5c38141e779442b9dc4daba0b8"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 4230913,
+      "sha256": "55bbd0bf6b7718188535b1b95c3cd59f50db9d5c38141e779442b9dc4daba0b8",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/evaluation.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/evaluation/evaluation_set.csv",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "759567246991d02b12017fb5eb30a1e03add2927"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 317990,
+      "sha256": "cf7b4907681d22abbfb7e6807e7d72e6d118ee1a55ccc21974284617218c0841",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/final_labels.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/gold_audit/final_labels.csv",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "3b188d00c9fbc5a3dd6a507c7815b460168ef6ab"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 18453,
+      "sha256": "cbf6bb30e872fa4f34b634ef411f31777e461cf530cce46de0ef036917b67303",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/labels_annotator_A.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/gold_audit/labels_annotator_A.csv",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "cbabdeef4661392eeb47cf042d9b8f094799837b"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 9762,
+      "sha256": "b120fb4f9b83724436b05454a5a924451b64781d1dfb4045b48f8c63655a0e97",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "versionqa-software/labels_annotator_B.csv": {
+      "cards": [
+        "B08a"
+      ],
+      "url": "https://huggingface.co/datasets/VersionRAG/VersionQA-Software/resolve/6b76a11a2337597adf555c2d953a0432b0d17634/gold_audit/labels_annotator_B.csv",
+      "source": "VersionRAG/VersionQA-Software",
+      "revision": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "license": "mixed-open-source",
+      "pin": {
+        "method": "git_blob",
+        "value": "fa3467020c2d7ff1feb757a6f57bf12a356c0b65"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 10538,
+      "sha256": "3d3f324f2a326183beaa198d2408519f31662bf47046eb666eefe2cf7ec3ba46",
+      "verified_utc": "2026-12-04T13:34:16+00:00",
+      "problem": null
+    },
+    "wikifactdiff/README.md": {
+      "cards": [
+        "B02",
+        "B07",
+        "B09",
+        "B10",
+        "B11",
+        "Calibration"
+      ],
+      "url": "https://huggingface.co/datasets/Orange/WikiFactDiff/resolve/bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea/README.md",
+      "source": "Orange/WikiFactDiff",
+      "revision": "bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea",
+      "license": "cc-by-sa-4.0",
+      "pin": {
+        "method": "git_blob",
+        "value": "b824108701b18b791a0288f77d787fa881743d3e"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 8403,
+      "sha256": "09b3424a34b2d56ca1091a8e9f6c9f079982a2933335d0fcc61f90ac4618d5ec",
+      "verified_utc": "2026-12-04T13:34:17+00:00",
+      "problem": null
+    },
+    "wikifactdiff/legacy.parquet": {
+      "cards": [
+        "B02",
+        "B07",
+        "B09",
+        "B10",
+        "B11",
+        "Calibration"
+      ],
+      "url": "https://huggingface.co/datasets/Orange/WikiFactDiff/resolve/bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea/20210104-20230227_legacy/train.parquet",
+      "source": "Orange/WikiFactDiff",
+      "revision": "bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea",
+      "license": "cc-by-sa-4.0",
+      "pin": {
+        "method": "sha256",
+        "value": "f570626179f1955b4e3fcbbd2bdf2eb3ecb9ef13c855d92fdeb02fbc9e0dec58"
+      },
+      "redistribution": "upstream only in the readiness report",
+      "expected": 1,
+      "present": 1,
+      "located": "PASS",
+      "acquired": "PASS",
+      "hash_verified": "PASS",
+      "bytes": 177696222,
+      "sha256": "f570626179f1955b4e3fcbbd2bdf2eb3ecb9ef13c855d92fdeb02fbc9e0dec58",
+      "verified_utc": "2026-12-04T13:34:17+00:00",
+      "problem": null
+    }
+  },
+  "original_documents": {
+    "software": {
+      "kind": "versionqa-exact-original-coordinates",
+      "release": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "source_documents": 882,
+      "coverage": {
+        "exact": 21023,
+        "ambiguous": 29
+      },
+      "sha256": "d4517add5e8acb12dcecd4584f419e961e15ece6d6df69610e3ca57265ed9d58"
+    },
+    "legal": {
+      "kind": "versionqa-exact-original-coordinates",
+      "release": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "source_documents": 355,
+      "coverage": {
+        "exact": 18773,
+        "ambiguous": 162
+      },
+      "sha256": "6820d46a7c7af89d6473dc4bb6ce9254c6fabd46a24609c38a825d3bd283cf99"
+    }
+  },
+  "reservation_candidates": {
+    "HotpotQA": {
+      "native_ids": 7405,
+      "groups": 3183,
+      "largest_group": 2439,
+      "duplicate_normalized_questions": 0,
+      "unresolved_native_ids": 0,
+      "unresolved_groups": 0,
+      "oversized_groups": 1,
+      "requested_groups": 3,
+      "candidate_groups": 3,
+      "remaining_groups": 3180,
+      "candidate_native_ids": 4,
+      "groups_overlapping_locked": null
+    },
+    "VersionQA Software": {
+      "native_ids": 869,
+      "groups": 278,
+      "largest_group": 165,
+      "duplicate_normalized_questions": 243,
+      "unresolved_native_ids": 309,
+      "unresolved_groups": 264,
+      "oversized_groups": 0,
+      "requested_groups": 1,
+      "candidate_groups": 1,
+      "remaining_groups": 277,
+      "candidate_native_ids": 32,
+      "groups_overlapping_locked": null
+    },
+    "VersionQA Legal": {
+      "native_ids": 547,
+      "groups": 51,
+      "largest_group": 198,
+      "duplicate_normalized_questions": 17,
+      "unresolved_native_ids": 46,
+      "unresolved_groups": 46,
+      "oversized_groups": 1,
+      "requested_groups": 1,
+      "candidate_groups": 1,
+      "remaining_groups": 50,
+      "candidate_native_ids": 105,
+      "groups_overlapping_locked": null
+    },
+    "LongMemEval": {
+      "native_ids": 500,
+      "groups": 1,
+      "largest_group": 500,
+      "duplicate_normalized_questions": 0,
+      "unresolved_native_ids": 0,
+      "unresolved_groups": 0,
+      "oversized_groups": 1,
+      "requested_groups": 3,
+      "candidate_groups": 0,
+      "remaining_groups": 1,
+      "candidate_native_ids": 0,
+      "groups_overlapping_locked": null
+    }
+  },
+  "source_repositories": {
+    "HotpotQA scorer": "3635853403a8735609ee997664e1528f4480762a",
+    "LongMemEval evaluator": "9e0b455f4ef0e2ab8f2e582289761153549043fc",
+    "VersionRAG": "d19f2cc37d96dd936a2c18fad63618a55c8f43b2"
+  },
+  "site_assets": {
+    "dataset_store": "authorized local files and public upstream",
+    "models": "pinned local store",
+    "reviewed_private_inputs": "authorized stores; independent approvals presently unverified",
+    "raw_history": "authorized local Run 2 tree"
+  },
+  "storage_bytes": {
+    "public_release_files": 833631161
+  }
+}
