@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+from math import isclose
 from pathlib import Path
 import re
 
@@ -10,6 +11,7 @@ from .data import file_hash
 from .datasets import sources
 from .quick_process import atomic_json
 from .research_history import portable
+from .statistics import bootstrap_cluster
 
 
 FILES = {"inventory.json", "checks.json", "task-ledger.json", "matched-offers.json", "matched-pairs.json"}
@@ -92,6 +94,40 @@ def checksum_manifest(bundle):
     atomic_json(bundle / "manifest.json", {"schema": 1, "kind": "prima-act-research-readiness", "files": files})
 
 
+def verify_beir(corpora):
+    expected = {"scifact": (5183, 21, 9), "nfcorpus": (3633, 15, 8), "fiqa": (57638, 225, 8)}
+    require(corpora.keys() == expected.keys(), "incomplete B04 corpus coverage")
+    for name, (documents, shards, n) in expected.items():
+        row = corpora[name]
+        index = row["index"]
+        offers = row["offers"]
+        require(row["split"] == "train" and len(offers) == row["queries"] == n and row["documents"] == documents
+                and index["restored_shards"] == index["shards"] == shards and index["encoded_documents"] == 0,
+                "invalid B04 sample or index coverage")
+        groups = {(offer["group_sha256"], offer["group_order"]) for offer in offers}
+        require(len({offer["query_sha256"] for offer in offers}) == n and len(groups) == row["independent_groups"]
+                and len({key for key, _ in groups}) == len(groups) and {order for _, order in groups} == set(range(len(groups))),
+                "invalid B04 query or group coverage")
+        for arm, totals in row["metrics"].items():
+            for field, reported in (("recall", "recall"), ("ndcg", "ndcg"), ("pairs", "pairs_per_query")):
+                require(isclose(sum(offer["metrics"][arm][field] for offer in offers) / n,
+                                totals[reported], abs_tol=1e-12), "portable B04 aggregate differs")
+            if "live_queries" in totals:
+                live = [offer["live"][arm] for offer in offers]
+                require(totals["live_queries"] == n and totals["completed"] == sum(x["completed"] for x in live)
+                        and totals["live_pairs"] == sum(x["pairs"] for x in live)
+                        and totals["replay_mismatches"] == sum(not x["replay_equal"] for x in live), "portable B04 live ledger differs")
+        for arm, endpoints in row["paired_quality_vs_full100"].items():
+            for field, endpoint in endpoints.items():
+                values = [dict(block=offer["group_order"], weight=1,
+                               delta=offer["metrics"][arm][field] - offer["metrics"]["full100"][field]) for offer in offers]
+                directions = Counter(int(obs["delta"] > 1e-12) - int(obs["delta"] < -1e-12) for obs in values)
+                interval = bootstrap_cluster(values)
+                require((directions[1], directions[-1], directions[0]) == (endpoint["wins"], endpoint["losses"], endpoint["ties"])
+                        and all(isclose(interval[key], endpoint[key], abs_tol=1e-12)
+                                for key in ("point", "lower95", "upper95")), "portable B04 paired scores differ")
+
+
 def verify_bundle(bundle, plan, historical):
     manifest = load(bundle / "manifest.json")
     require(manifest["schema"] == 1 and manifest["kind"] == "prima-act-research-readiness"
@@ -102,6 +138,8 @@ def verify_bundle(bundle, plan, historical):
         require(path.is_file() and not path.is_symlink() and path.stat().st_size == pin["bytes"]
                 and file_hash(path) == pin["sha256"], f"readiness payload differs: {name}")
     checks = load(bundle / "checks.json")
+    if "beir" in checks:
+        verify_beir(checks["beir"]["corpora"])
     require(checks["run2_portable"] == portable(historical), "Run 2 portable census differs from the research checks")
     assets = load(bundle / "inventory.json")["public_release_files"]
     pins = sources()

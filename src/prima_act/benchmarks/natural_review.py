@@ -110,7 +110,7 @@ def curated_pool(public, rows):
                    values=spans, timestamps=[before["effective_at"], after["effective_at"]])
 
 
-def build(capture, out, limit, curated=()):
+def build(capture, out, limit, curated=(), *, complete_lineages=False):
     require(type(limit) is int and limit > 0, "packet limit must be positive")
     public, attribution, receipt = checked_capture(capture)
     counts = Counter()
@@ -131,6 +131,14 @@ def build(capture, out, limit, curated=()):
                                  for span, at in zip(row["values"], row["timestamps"], strict=True)})
         drafts[id] = dict(stratum=row["kind"], answers=row["values"])
     require(questions, "no reviewable candidate questions found")
+    if complete_lineages:
+        by_page = defaultdict(list)
+        for (page, _), record in snapshots(public).items():
+            by_page[page].append(record)
+        for question in questions.values():
+            for record in by_page[question["page"]]:
+                question["revisions"].setdefault(record["revision"], dict(timestamp=record["effective_at"],
+                    source_sha256=record["sha256"], context_start=0, context_end=min(len(record["text"]), 1200)))
     out.mkdir(parents=True, exist_ok=True)
     packet = dict(schema=1, capture_sha256=receipt["public-template.json"], questions=questions)
     packet_path = out / "packet.json"
@@ -140,7 +148,8 @@ def build(capture, out, limit, curated=()):
         id: {revision: {"status": None, "aliases": [], "support_sets": []} for revision in item["revisions"]}
         for id, item in questions.items()})
     atomic_json(out / "review-form.json", form)
-    census = dict(packet_sha256=form["packet_sha256"], proposed=len(questions), bot_labeled=0, independent_reviews=0,
+    census = dict(packet_sha256=form["packet_sha256"], proposed=len(questions),
+                  revision_rows=sum(len(item["revisions"]) for item in questions.values()), bot_labeled=0, independent_reviews=0,
                   observed_edits=receipt["observed_edits"], retained_edits=receipt["retained_edits"],
                   blocks={block["id"]: {"pages": len(block["records"]), "retained_edits": len(block["events"]),
                                         "changed": counts[block["id"], "changed"], "unchanged": counts[block["id"], "unchanged"]}
@@ -214,6 +223,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=6)
     parser.add_argument("--candidates", type=Path, help="optional local curator proposals with exact before/after quotes")
+    parser.add_argument("--complete-lineages", action="store_true", help="include every captured revision on the reference page")
     parser.add_argument("--review", type=Path, action="append")
     parser.add_argument("--view", nargs=2, metavar=("CANDIDATE", "REVISION"))
     args = parser.parse_args()
@@ -234,7 +244,7 @@ def main():
         atomic_json(args.out / "review-census.json", receipt)
     else:
         curated = read_json(args.candidates.read_bytes()) if args.candidates else []
-        receipt = build(args.capture, args.out, args.limit, curated)
+        receipt = build(args.capture, args.out, args.limit, curated, complete_lineages=args.complete_lineages)
     print(json.dumps({k: v for k, v in receipt.items() if k != "pending"}, indent=2))
 
 

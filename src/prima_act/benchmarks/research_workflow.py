@@ -6,7 +6,7 @@ import sys
 from time import monotonic
 
 from ..wire import digest, encode, read_json, require
-from .beir_audit import verify as beir_scores
+from .beir_audit import completed_corpus, verify as beir_scores
 from .beir_index import verify_index_files
 from .bootstrap_data import development_pins, model_files, verify_kit
 from .data import file_hash, prepare_wiki
@@ -80,7 +80,8 @@ def assess(options, rows, project):
     def beir(name, live=False):
         if live:
             require(options.device == "cuda", "the committed live BEIR diagnostic measured its CUDA worker profile")
-            return beir_scores(data, runs / "research-beir-live/measured" / name, name)
+            directory = completed_corpus(runs / "research-beir-live/measured", runs / "research-beir-live/recovery", name)
+            return beir_scores(data, directory, name)
         archive, _, records, _, _ = beir_development(data, name, {"panels": None}, 1)
         return verify_index_files(data / "beir/index" / name, records, file_hash(archive), device=options.device,
                                   model_sha256=file_hash(manifest))

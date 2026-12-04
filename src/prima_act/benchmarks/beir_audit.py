@@ -84,6 +84,15 @@ def verify(data, directory, corpus, count=8):
                           min_live_ns=min(durations), max_live_ns=max(durations))
     groups = connected_groups(list(queries), ((key, ["q:" + normalize(queries[key]), *(
         "d:" + doc for doc, grade in truth.items() if grade > 0)]) for key, truth in qrels.items()))
+    group_order = {group: i for i, group in enumerate(sorted(set(groups.values())))}
+    offers = []
+    for query in sorted(queries):
+        metrics = {arm: {"recall": value[query][0], "ndcg": value[query][1], "pairs": cases[query][arm]["pairs"]}
+                   for arm, value in measured.items()}
+        timing = {arm: {key: rows[query][key] for key in ("pairs", "completed", "dense_ns", "rerank_and_tail_ns", "replay_equal")}
+                  for arm, rows in live.items()}
+        offers.append(dict(query_sha256=digest(encode(query)), group_sha256=digest(encode(groups[query])), group_order=group_order[groups[query]],
+                           metrics=metrics, live=timing))
     paired = {}
     for arm in ("fixed32", "fixed64", "fixed68", "prefix", "probe68"):
         if arm not in measured:
@@ -99,7 +108,7 @@ def verify(data, directory, corpus, count=8):
             endpoints[metric] = dict(wins=directions[1], losses=directions[-1], ties=directions[0], **interval)
         paired[arm] = endpoints
     return dict(corpus=corpus, queries=len(queries), normalized_query_groups=len({normalize(query) for query in queries.values()}),
-                independent_groups=len(set(groups.values())), paired_quality_vs_full100=paired,
+                independent_groups=len(group_order), paired_quality_vs_full100=paired, offers=offers,
                 query_ids_sha256=digest(encode(sorted(queries))), documents=len(documents), index=index, split=split,
                 lexical_prepare_ns=receipt["lexical_index_build_ns"], worker_prepare_ns=receipt["dense_index_build_ns"],
                 metrics=results, receipt_sha256=file_hash(directory / "receipt.json"))
@@ -109,10 +118,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument("--recovered", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = {name: verify(args.data, args.run / name, name) for name in ("scifact", "nfcorpus", "fiqa")}
+    result = {name: verify(args.data, completed_corpus(args.run, args.recovered, name), name)
+              for name in ("scifact", "nfcorpus", "fiqa")}
     atomic_json(args.out, {"schema": 1, "scope": "bounded train-only diagnostics", "corpora": result})
+
+
+def completed_corpus(primary, recovered, name):
+    receipt = primary / "execution.json"
+    prior = read_json(receipt.read_bytes())["stages"].get(name)
+    if prior is None:
+        raise FileNotFoundError(f"{name} has no terminal execution receipt")
+    if prior["exit_code"] == 0 and prior["remaining_job_processes"] == 0:
+        return primary / name
+    if recovered is None:
+        raise FileNotFoundError(f"{name} has no completed measurement")
+    recovered_receipt = read_json((recovered / "execution.json").read_bytes())
+    retry = recovered_receipt["stages"].get(name)
+    require(prior["exit_code"] is None and prior["remaining_job_processes"] == 0
+            and recovered_receipt["prior_execution_sha256"] == file_hash(receipt)
+            and retry and retry["exit_code"] == 0 and retry["remaining_job_processes"] == 0,
+            f"{name} recovery is not bound to a reaped expiration")
+    return recovered / name
 
 
 if __name__ == "__main__":
