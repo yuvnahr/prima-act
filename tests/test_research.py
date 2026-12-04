@@ -1,9 +1,10 @@
 import io
+from http.client import IncompleteRead
 
 import pytest
 
 from prima_act.wire import digest, encode
-from prima_act.benchmarks import datasets, research
+from prima_act.benchmarks import datasets, research, versionqa_sources, wikimedia
 
 
 def test_public_verification_continues_after_missing_and_corrupt_files(monkeypatch, tmp_path):
@@ -43,3 +44,39 @@ def test_report_rejects_altered_receipt(tmp_path):
     path.write_bytes(encode(record))
     with pytest.raises(ValueError, match="receipt differs"):
         research.receipt(path)
+
+
+def test_versionqa_coordinates_round_trip_unicode_and_reject_ambiguity():
+    original = "é🔗 before\nunique — quoted\nafter before"
+    chunk = "unique — quoted"
+    mapping = versionqa_sources.locate(original, chunk)
+    assert mapping["status"] == "exact"
+    start, end = mapping["codepoints"]
+    assert original[start:end] == chunk
+    start, end = mapping["bytes"]
+    assert original.encode("utf-8")[start:end] == chunk.encode("utf-8")
+    assert versionqa_sources.locate(original, "before") == {"status": "ambiguous"}
+    assert versionqa_sources.locate(original, "Unique") == {"status": "no_exact_match"}
+    assert versionqa_sources.matching_version("versionqa-software", "corpus/cmdline_39.md", "3.9", "39")
+    assert not versionqa_sources.matching_version("versionqa-software", "corpus/cmdline_38.md", "3.9", "39")
+
+
+def test_wikimedia_retries_incomplete_page_as_a_whole(monkeypatch):
+    class Page(io.BytesIO):
+        headers = {}
+
+    attempts = []
+    sleeps = []
+
+    def open_page(request, timeout):
+        attempts.append(request.full_url)
+        if len(attempts) == 1:
+            raise IncompleteRead(b'{"query":')
+        return Page(b'{"query":{"pages":[]}}')
+
+    monkeypatch.setattr(wikimedia, "urlopen", open_page)
+    monkeypatch.setattr(wikimedia, "sleep", sleeps.append)
+    url = "https://en.wikipedia.org/w/api.php"
+    assert wikimedia.revision_page(url, "Example/1.0") == {"query": {"pages": []}}
+    assert attempts == [url, url]
+    assert sleeps == [1]

@@ -1,10 +1,13 @@
 """Collect the immutable Wikimedia revisions used to construct a B12 trace."""
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from gzip import decompress
+from gzip import BadGzipFile, decompress
+from http.client import IncompleteRead
 from inspect import getsource
 from pathlib import Path
 import re
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -12,6 +15,22 @@ from uuid import uuid4
 from ..wire import digest, read_json, require
 from .data import file_hash, source, write_json
 from .natural import timestamp
+
+
+def revision_page(url, user_agent):
+    request = Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "gzip"})
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=60) as response:
+                payload = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    payload = decompress(payload)
+            return read_json(payload)
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, BadGzipFile, EOFError) as exc:
+            if attempt == 2 or isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504):
+                raise
+            retry_after = exc.headers.get("Retry-After", "") if isinstance(exc, HTTPError) else ""
+            sleep(max(2**attempt, int(retry_after) if retry_after.isdecimal() else 0))
 
 
 def revisions(project, page, user_agent, **bounds):
@@ -22,9 +41,7 @@ def revisions(project, page, user_agent, **bounds):
     seen = set()
     while True:
         url = f"{api}?{urlencode(params | continuation)}"
-        with urlopen(Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "gzip"}), timeout=60) as response:
-            payload = response.read()
-            data = read_json(decompress(payload) if response.headers.get("Content-Encoding") == "gzip" else payload)
+        data = revision_page(url, user_agent)
         captured = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         require("error" not in data, f"MediaWiki revision request failed for page {page}: {data.get('error')}")
         result, = data["query"]["pages"]
@@ -55,6 +72,8 @@ def collect(frame, out, user_agent):
             "B12 collection requires a Wikimedia project hostname")
     require(user_agent.strip(), "MediaWiki requests require an identifying User-Agent with contact information")
     require(type(design["acceleration"]) is int and design["acceleration"] > 1, "invalid B12 replay acceleration")
+    batch_size = design.get("revisions_per_request", 50)
+    require(type(batch_size) is int and 1 <= batch_size <= 50, "invalid B12 API page size")
     require(design["blocks"], "B12 collection needs at least one sampling block")
     frames, page_ids = set(), set()
     for block in design["blocks"]:
@@ -99,7 +118,7 @@ def collect(frame, out, user_agent):
                 continue
             initial = baseline[0]
             require(initial["timestamp"] < origin, "invalid baseline revision")
-            updates = list(revisions(project, page, user_agent, rvstart=origin, rvend=until, rvlimit=50, rvdir="newer"))
+            updates = list(revisions(project, page, user_agent, rvstart=origin, rvend=until, rvlimit=batch_size, rvdir="newer"))
             observed_edits += len(updates)
             rows = [baseline, *updates]
             require(all(origin <= row["timestamp"] < end for row, _, _ in updates), "revision outside its frozen observation window")

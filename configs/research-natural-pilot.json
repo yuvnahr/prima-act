@@ -1,0 +1,21 @@
+{
+  "project": "en.wikipedia.org",
+  "acceleration": 120,
+  "revisions_per_request": 10,
+  "purpose": "Development capture and reviewer-packet pilot",
+  "selection": "Two familiar topic families with four articles each, selected by title without inspecting revision contents. Use the first half of 2025 and take all visible revisions in the frozen window.",
+  "blocks": [
+    {
+      "id": "planetary",
+      "page_ids": [9228, 19331, 14640471, 32745],
+      "origin_timestamp": "2025-01-01T00:00:00Z",
+      "end_timestamp": "2025-07-01T00:00:00Z"
+    },
+    {
+      "id": "sport",
+      "page_ids": [8351239, 17742072, 10568, 29773],
+      "origin_timestamp": "2025-01-01T00:00:00Z",
+      "end_timestamp": "2025-07-01T00:00:00Z"
+    }
+  ]
+}
