@@ -3,6 +3,7 @@ import argparse
 from collections import defaultdict
 import csv
 from pathlib import Path
+import re
 
 from ..wire import digest, encode, read_json, require
 from .components import hotpot_context
@@ -41,10 +42,11 @@ def versionqa(raw, ids):
     return cases
 
 
-def correction_cases(raw):
+def correction_cases(raw, *, version=1):
     """Keep captured proposal bytes with visible evidence and omit outcomes and arm labels."""
-    reference = file_data(verify_partition(raw / "development", "comparison") / "corpus.public.json")
+    reference = file_data(verify_partition(raw / "development", "comparison", public_only=True) / "corpus.public.json")
     cases = {}
+    occurrences = defaultdict(list)
     for name in ("B07", "B07-001"):
         for sealed in sorted((raw / name).rglob("sealed.json")):
             directory = sealed.parent
@@ -57,7 +59,7 @@ def correction_cases(raw):
             events = {row["id"]: row["record"] for row in spec["events"]}
             applied = [events[row["event"]] for row in trace["history"] if row["kind"] == "applied"]
             for row in trace["rows"]:
-                for attempt in row["attempts"]:
+                for ordinal, attempt in enumerate(row["attempts"], 1):
                     candidates = attempt.get("candidates", [])
                     packed = attempt.get("packed_records", [])
                     if candidates and packed:
@@ -71,7 +73,18 @@ def correction_cases(raw):
                                     proposal=candidates, visible_evidence=packed)
                         sources = dict.fromkeys(span["source_id"] for span in packed)
                         cases[key] = case, [visible[identity] for identity in sources]
-    return [cases[key] for key in sorted(cases)[:12]]
+                        if version == 2:
+                            context = dict(dataset_sha256=spec["corpus_sha256"], cell_seal_sha256=file_hash(sealed),
+                                           demand=row["id"], attempt=ordinal, snapshot=attempt["frontier"],
+                                           governing_sample_ns=attempt["checked_at"], effective_as_of=demand.get("as_of"))
+                            identity = digest(encode(["correction-review-v2", context, key]))
+                            occurrences[key].append((dict(case, case_id=identity, context=context), cases[key][1]))
+    selected = sorted(cases)[:12]
+    if version == 2:
+        result = [value for key in selected for value in sorted(occurrences[key], key=lambda row: row[0]["case_id"])]
+        require(len({case["case_id"] for case, _ in result}) == len(result), "captured proposal occurrence is duplicated")
+        return result
+    return [cases[key] for key in selected]
 
 
 def correction_consensus(packet, packet_sha, reviews, deadline_ns, sources):
@@ -101,7 +114,93 @@ def correction_consensus(packet, packet_sha, reviews, deadline_ns, sources):
     return approved, pending
 
 
-def build(data, candidates, raw, out):
+def correction_adjudication(packet, packet_sha, review_paths, approval_path, expected_sha256, deadline_ns, sources):
+    require(type(deadline_ns) is int and deadline_ns > 0, "an approved positive correction deadline is required")
+    pin = re.compile(r"[0-9a-f]{64}")
+    require(expected_sha256 and pin.fullmatch(expected_sha256) and file_hash(approval_path) == expected_sha256,
+            "independent review approval differs from the trusted digest")
+    approvals = file_data(approval_path)
+    require(type(approvals["schema"]) is int and approvals["schema"] == 1 and approvals["task"] == "correction-v2"
+            and approvals["packet_sha256"] == packet_sha and approvals["deadline_ns"] == deadline_ns,
+            "approved packet, task or deadline differs")
+    author = approvals["task_owner_sha256"]
+    reviewers = approvals["reviewers"]
+    require(pin.fullmatch(author) and len(reviewers) >= 2, "missing independent author and reviewer commitments")
+    people = [row["person_sha256"] for row in reviewers.values()]
+    require(all(pin.fullmatch(value) for value in people) and len(set(people)) == len(people) and author not in people,
+            "reviewers must identify distinct people independent of the task owner")
+    by_id = {row["case_id"]: row for row in packet["cases"]}
+    require(len(by_id) == len(packet["cases"]), "duplicate review occurrence")
+    declared = approvals["assignments"]
+    require(declared.keys() == by_id.keys() and all(type(names) is list and len(names) == 2 and len(set(names)) == 2
+            and all(name in reviewers and reviewers[name]["role"] == "review" for name in names) for names in declared.values()),
+            "each case needs two independent blind assignments")
+    adjudicators = approvals.get("adjudicators", {})
+    require(adjudicators.keys() <= by_id.keys() and all(name in reviewers and reviewers[name]["role"] == "adjudicate"
+            for name in adjudicators.values()), "adjudication requires a separate assigned reviewer")
+    receipts = {}
+    for path in review_paths:
+        review = correction_response(path)
+        name = review["reviewer"]
+        expected = reviewers.get(name, {})
+        require(name not in receipts and review["packet_sha256"] == packet_sha and review["reviewed_utc"]
+                and expected.get("response_sha256") == file_hash(path), "duplicate or unauthenticated reviewer response")
+        for case_id, decisions in review["decisions"].items():
+            require(case_id in by_id and (name in declared[case_id] or name == adjudicators.get(case_id))
+                    and type(decisions) is list and len(decisions) == len(by_id[case_id]["proposal"])
+                    and all(decision is None or type(decision) is bool for decision in decisions),
+                    "response includes an unassigned case or invalid proposal judgments")
+        receipts[name] = review["decisions"]
+    resolved, pending, comparisons, agreement = [], {}, 0, 0
+    for case_id, case in by_id.items():
+        names = declared[case_id]
+        pairs = [receipts.get(name, {}).get(case_id) for name in names]
+        if any(row is None or None in row for row in pairs):
+            pending[case_id] = "needs_independent_review"
+            continue
+        comparisons += len(pairs[0])
+        agreement += sum(a == b for a, b in zip(*pairs, strict=True))
+        selected = pairs[0]
+        adjudicator = None
+        if pairs[0] != pairs[1]:
+            adjudicator = adjudicators.get(case_id)
+            selected = receipts.get(adjudicator, {}).get(case_id)
+            if selected is None or None in selected:
+                pending[case_id] = "needs_adjudication"
+                continue
+        require(len({digest(encode(proposal)) for proposal in case["proposal"]}) ==
+                len({(digest(encode(proposal)), decision) for proposal, decision in zip(case["proposal"], selected, strict=True)}),
+                "identical blinded proposal bytes received contradictory judgments")
+        resolved.append(dict(id=case_id, group=case["group"], question=case["question"], deadline_ns=deadline_ns,
+                             candidates=case["proposal"], records=sources[case_id], correct=selected,
+                             provenance=dict(packet_sha256=packet_sha, approval_sha256=expected_sha256,
+                                             annotators=names, adjudicator=adjudicator, context=case["context"])))
+    return resolved, pending, dict(agreed=agreement, comparisons=comparisons,
+                                   agreement=agreement / comparisons if comparisons else None)
+
+
+def correction_response(path):
+    if path.suffix.lower() != ".csv":
+        return file_data(path)
+    header = ("reviewer", "packet_sha256", "reviewed_utc", "case_id", "proposal", "decision")
+    choices = {"correct": True, "incorrect": False, "": None}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        table = csv.DictReader(stream)
+        require(tuple(table.fieldnames or ()) == header, "review CSV columns differ")
+        identity, by_case = None, defaultdict(dict)
+        for row in table:
+            values = tuple(row[field] for field in header[:3])
+            identity = values if identity is None else identity
+            position, case_id = int(row["proposal"]), row["case_id"]
+            decision = row["decision"].casefold().strip()
+            require(None not in row and identity == values and case_id and position > 0
+                    and position not in by_case[case_id] and decision in choices, "invalid or duplicate review CSV row")
+            by_case[case_id][position] = choices[decision]
+    require(identity and all(set(rows) == set(range(1, len(rows) + 1)) for rows in by_case.values()), "incomplete CSV proposal order")
+    return dict(zip(header, identity)) | dict(decisions={key: [rows[i] for i in sorted(rows)] for key, rows in by_case.items()})
+
+
+def build(data, candidates, raw, out, *, correction_version=1):
     approved = file_data(candidates)
     require(approved["kind"] == "prima-act-development-reservations" and approved["seed"] == 17,
             "invalid candidate envelope")
@@ -123,12 +222,19 @@ def build(data, candidates, raw, out):
             packet["missing"] = "There is no disjoint candidate. Review whole session provenance before requesting a new split."
         atomic_json(out / f"{key}.json", packet)
         index[key] = dict(cases=len(review), sha256=file_hash(out / f"{key}.json"), reviewers=0)
-    correction = [case for case, _ in correction_cases(raw)]
-    atomic_json(out / "correction.json", {"schema": 1, "scope": "blinded sealed proposals", "cases": correction})
+    correction = [case for case, _ in correction_cases(raw, version=correction_version)]
+    atomic_json(out / "correction.json", {"schema": correction_version, "scope": "blinded sealed proposals", "cases": correction})
     index["correction"] = dict(cases=len(correction), sha256=file_hash(out / "correction.json"), reviewers=0)
     atomic_json(out / "correction-form.json", dict(reviewer=None, reviewed_utc=None,
                 packet_sha256=index["correction"]["sha256"], decisions={
-                    row["proposal_sha256"]: [None] * len(row["proposal"]) for row in correction}))
+                    row["case_id" if correction_version == 2 else "proposal_sha256"]: [None] * len(row["proposal"]) for row in correction}))
+    if correction_version == 2:
+        with (out / "correction-form.csv").open("x", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("reviewer", "packet_sha256", "reviewed_utc", "case_id", "proposal", "decision"))
+            for row in correction:
+                for position in range(1, len(row["proposal"]) + 1):
+                    writer.writerow(("", index["correction"]["sha256"], "", row["case_id"], position, ""))
     atomic_json(out / "index.json", index)
     return index
 
@@ -141,24 +247,36 @@ def main():
         parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--review", type=Path, action="append")
     parser.add_argument("--deadline-ns", type=int)
+    parser.add_argument("--correction-v2", action="store_true", help="prepare case-bound review and spreadsheet forms")
+    parser.add_argument("--review-approval", type=Path)
+    parser.add_argument("--review-approval-sha256")
     args = parser.parse_args()
     if args.correction_packet:
         if not args.review or not args.deadline_ns:
             parser.error("correction import needs --review forms and an approved --deadline-ns")
         packet = file_data(args.correction_packet)
-        retained = correction_cases(args.raw)
+        version = packet["schema"]
+        require(type(version) is int and version in (1, 2), "unsupported correction review packet")
+        retained = correction_cases(args.raw, version=version)
         require(packet["cases"] == [case for case, _ in retained], "correction packet differs from sealed evidence")
-        rows, pending = correction_consensus(packet, file_hash(args.correction_packet), list(map(file_data, args.review)),
-                                             args.deadline_ns, {case["proposal_sha256"]: records for case, records in retained})
+        metrics = {}
+        if version == 2:
+            require(args.review_approval and args.review_approval_sha256, "v2 review import requires custodian approval and trusted digest")
+            rows, pending, metrics = correction_adjudication(packet, file_hash(args.correction_packet), args.review,
+                args.review_approval, args.review_approval_sha256, args.deadline_ns, {case["case_id"]: records for case, records in retained})
+        else:
+            rows, pending = correction_consensus(packet, file_hash(args.correction_packet), list(map(file_data, args.review)),
+                                                 args.deadline_ns, {case["proposal_sha256"]: records for case, records in retained})
         args.out.mkdir(parents=True, exist_ok=False)
-        atomic_json(args.out / "correction-review-census.json", {"approved": len(rows), "pending": pending})
+        atomic_json(args.out / "correction-review-census.json", {"approved": len(rows), "pending": pending} | metrics)
         if rows:
             atomic_json(args.out / "development-correction-natural.json", rows)
         print(f"Verified {len(rows)} correction cases, with {len(pending)} pending")
         return
     if not args.data or not args.candidates or args.review or args.deadline_ns:
         parser.error("packet preparation needs --data and --candidates")
-    print({name: item["cases"] for name, item in build(args.data, args.candidates, args.raw, args.out).items()})
+    print({name: item["cases"] for name, item in build(args.data, args.candidates, args.raw, args.out,
+                                                       correction_version=2 if args.correction_v2 else 1).items()})
 
 
 if __name__ == "__main__":

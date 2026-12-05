@@ -44,6 +44,37 @@ def test_correction_import_needs_agreement_on_exact_proposals():
         research_review.correction_consensus(packet, "packet", reviews, 100, sources)
 
 
+def test_correction_v2_preserves_occurrences_and_authenticates_adjudication(tmp_path):
+    packet = dict(schema=2, cases=[dict(case_id=id, proposal_sha256="same-proposal", context={"demand": id},
+        group=id, question="What changed?", proposal=[{"answer": "A"}, {"answer": "B"}]) for id in ("one", "two")])
+    approval_path = tmp_path / "approval.json"
+    packet_sha = digest(encode(packet))
+    a, b, c = [tmp_path / f"{name}.json" for name in ("a", "b", "c")]
+    reviews = ((a, {"one": [True, False], "two": [False, True]}),
+               (b, {"one": [False, True], "two": [False, True]}), (c, {"one": [True, False]}))
+    manifest = dict(schema=1, task="correction-v2", task_owner_sha256="0" * 64, packet_sha256=packet_sha, deadline_ns=100,
+                    assignments={"one": ["a", "b"], "two": ["a", "b"]}, adjudicators={"one": "c"}, reviewers={})
+    for n, (path, decisions) in enumerate(reviews, 1):
+        path.write_bytes(encode(dict(reviewer=path.stem, packet_sha256=packet_sha, reviewed_utc="2026-01-01T00:00:00Z",
+                                     decisions=decisions)))
+        manifest["reviewers"][path.stem] = dict(person_sha256=str(n) * 64, response_sha256=file_hash(path),
+                                                role="adjudicate" if path == c else "review")
+    approval_path.write_bytes(encode(manifest))
+    pin = file_hash(approval_path)
+    sources = {"one": [], "two": []}
+    resolver = research_review.correction_adjudication
+    rows, pending, agreement = resolver(packet, packet_sha, [a, b], approval_path, pin, 100, sources)
+    assert [row["id"] for row in rows] == ["two"] and pending == {"one": "needs_adjudication"}
+    rows, pending, agreement = resolver(packet, packet_sha, [a, b, c], approval_path, pin, 100, sources)
+    assert [row["id"] for row in rows] == ["one", "two"] and pending == {} and agreement["agreement"] == 0.5
+    manifest["reviewers"]["b"]["person_sha256"] = manifest["reviewers"]["a"]["person_sha256"]
+    approval_path.write_bytes(encode(manifest))
+    with pytest.raises(ValueError, match="trusted digest"):
+        resolver(packet, packet_sha, [a, b, c], approval_path, pin, 100, sources)
+    with pytest.raises(ValueError, match="distinct people"):
+        resolver(packet, packet_sha, [a, b, c], approval_path, file_hash(approval_path), 100, sources)
+
+
 def test_secondary_pair_bounds_preserve_the_observed_side():
     reference = dict(arm="B", planned_ids=["a", "b"], rows=[dict(id="a", success=True), dict(id="b", success=False)])
     candidate = dict(arm="C", planned_ids=["a", "b"], rows=[dict(id="a", success=True)])
