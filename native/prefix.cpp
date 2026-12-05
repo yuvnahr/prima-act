@@ -1,5 +1,5 @@
 #include "boundary.hpp"
-#include "vendor/prefix/frozen_models.hpp"
+#include "prefix_model.hpp"
 
 int prima_prefix(const double* dense, const int* ids, double threshold,
                  int max_pairs, PrimaScorer scorer, PrimaPrefix* out) {

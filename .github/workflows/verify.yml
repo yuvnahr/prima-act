@@ -1,0 +1,79 @@
+name: Offline controller and native verification
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        build: [Debug, Release]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Identify the Windows compiler
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: echo "PRIMA_TEST_COMPILER=$(cygpath -m /ucrt64/bin/g++.exe)" >> "$GITHUB_ENV"
+      - name: Install controller test environment
+        run: python -m pip install -r tools/requirements-windows-controller.txt
+      - name: Verify Linux Debug or Release
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build }}
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+          python tools/check_sources.py
+          PYTHONPATH=src python -m pytest -q
+      - name: Verify Windows Debug or Release, including PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build }} "-DCMAKE_CXX_COMPILER=$env:PRIMA_TEST_COMPILER"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/check_sources.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PYTHONPATH = "$PWD/src"
+          python -m pytest -q
+          exit $LASTEXITCODE
+  native-diagnostics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Address and undefined behavior sanitizers
+        shell: bash
+        run: |
+          cmake -S native -B build/sanitized -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all'
+          cmake --build build/sanitized --parallel 2
+          ctest --test-dir build/sanitized --output-on-failure
+      - name: GCC link-time ODR diagnostics
+        shell: bash
+        run: |
+          cmake -S native -B build/lto -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON '-DCMAKE_CXX_FLAGS=-Werror=odr -Werror=lto-type-mismatch'
+          cmake --build build/lto --parallel 2
+          ctest --test-dir build/lto --output-on-failure

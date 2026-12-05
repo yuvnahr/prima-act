@@ -1,10 +1,12 @@
 #include "bridge.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -12,7 +14,7 @@ void check(bool condition, const char* reason) {
     if (!condition) throw std::runtime_error(reason);
 }
 
-int scored = 0;
+thread_local int scored = 0;
 int score(int begin, int count, double* out) {
     if (begin != scored) return -1;
     std::fill_n(out, count, 1.);
@@ -81,6 +83,40 @@ void schedule(bool update, int64_t deadline, bool served, size_t frontier, int64
               result.bytes[2] == '1' + frontier, "owned bytes lost");
     else check(result.size == 0, "miss retained wire bytes");
 }
+
+bool mixed_calls(bool reverse) {
+    std::array<double, 100> dense{};
+    std::array<int, 100> ids{};
+    for (size_t i = 0; i < ids.size(); ++i) ids[i] = 1 + static_cast<int>(i);
+    const std::string candidate = "a completed proposal longer than a small string";
+    const auto bytes = view(candidate);
+    const PrimaBytes diagnostic{"\"diag\"", 6}, final{"\"final\"", 7}, setup{"{}", 2};
+    const auto pass = +[](PrimaBytes, size_t, int) { return 0; };
+    const auto rejected = +[](PrimaBytes, size_t, int) { return -1; };
+    const auto prefix = [&] {
+        PrimaPrefix result{};
+        scored = 0;
+        return prima_prefix(nullptr, ids.data(), 1, 100, score, &result) == -1
+            && prima_prefix(dense.data(), ids.data(), 1, 100, score, &result) == 0
+            && result.paid == 32 && result.ids[0] == 1;
+    };
+    const auto confirm = [&] {
+        PrimaConfirmation result{};
+        const PrimaUsage caps{100, 10, 30, 30, 10000};
+        return prima_confirm(bytes, setup, nullptr, 0, &diagnostic, 1, &final, 1,
+                             caps, 1, rejected, &result) == -1
+            && prima_confirm(bytes, setup, nullptr, 0, &diagnostic, 1, &final, 1,
+                             caps, 1, pass, &result) == 0
+            && result.approved && result.selected == 0;
+    };
+    for (int i = 0; i < 64; ++i) {
+        auto* local = prima_create();
+        if (!local) return false;
+        prima_destroy(local);
+        if (!(reverse ? confirm() && prefix() : prefix() && confirm())) return false;
+    }
+    return true;
+}
 }
 
 int main() {
@@ -115,6 +151,13 @@ int main() {
               observations == std::vector<std::string>{"initialD", "initialD", "childD",
                   "childF", "siblingD", "siblingF"} &&
               confirmation.used.applications == 2 && confirmation.used.work == 16, "recheck/DFS/finals");
+
+        check(mixed_calls(false) && mixed_calls(true), "mixed native calls after boundary errors");
+        std::atomic<bool> concurrent_ok{false};
+        std::thread other([&] { concurrent_ok = mixed_calls(true); });
+        const bool local_ok = mixed_calls(false);
+        other.join();
+        check(local_ok && concurrent_ok, "concurrent mixed native calls");
 
         schedule(false, 40, true, 0, 4);
         schedule(true, 40, true, 1, 9);

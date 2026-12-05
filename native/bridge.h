@@ -8,6 +8,8 @@
 #  else
 #    define PRIMA_API __declspec(dllimport)
 #  endif
+#elif defined(__GNUC__)
+#  define PRIMA_API __attribute__((visibility("default")))
 #else
 #  define PRIMA_API
 #endif
