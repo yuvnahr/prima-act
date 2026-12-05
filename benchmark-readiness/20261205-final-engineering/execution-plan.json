@@ -1,0 +1,138 @@
+{
+  "arms": {
+    "coupled": {
+      "recheck": false,
+      "retrieval": "fixed32",
+      "retry": true,
+      "scoring_profile": "cpu-singleton-f32-fsum-v1",
+      "serving_v2": {
+        "early_exit": true,
+        "efficient": true,
+        "generation": "lazy",
+        "journal_reader": true,
+        "min_reader_ns": 35000000000,
+        "strict_reuse": true
+      },
+      "strict": true
+    },
+    "independent": {
+      "recheck": false,
+      "retrieval": "fixed32",
+      "retry": true,
+      "scoring_profile": "cpu-singleton-f32-fsum-v1",
+      "serving_v2": {
+        "early_exit": true,
+        "efficient": true,
+        "generation": "lazy",
+        "journal_reader": true,
+        "min_reader_ns": 35000000000,
+        "reuse_policy": "independent-v2",
+        "strict_reuse": true
+      },
+      "strict": true
+    },
+    "reader": {
+      "recheck": false,
+      "retrieval": "fixed32",
+      "retry": true,
+      "scoring_profile": "cpu-singleton-f32-fsum-v1",
+      "serving_v2": {
+        "early_exit": true,
+        "efficient": true,
+        "generation": "lazy",
+        "journal_reader": true,
+        "min_reader_ns": 35000000000,
+        "reuse_policy": "reader-only-v2",
+        "strict_reuse": true
+      },
+      "strict": true
+    },
+    "restart": {
+      "recheck": false,
+      "retrieval": "fixed32",
+      "retry": true,
+      "scoring_profile": "cpu-singleton-f32-fsum-v1",
+      "serving_v2": {
+        "early_exit": true,
+        "efficient": true,
+        "generation": "lazy",
+        "journal_reader": true,
+        "min_reader_ns": 35000000000,
+        "strict_reuse": false
+      },
+      "strict": true
+    },
+    "retrieval": {
+      "recheck": false,
+      "retrieval": "fixed32",
+      "retry": true,
+      "scoring_profile": "cpu-singleton-f32-fsum-v1",
+      "serving_v2": {
+        "early_exit": true,
+        "efficient": true,
+        "generation": "lazy",
+        "journal_reader": true,
+        "min_reader_ns": 35000000000,
+        "reuse_policy": "retrieval-only-v2",
+        "strict_reuse": true
+      },
+      "strict": true
+    }
+  },
+  "caps": {
+    "applications": 12,
+    "bytes": 120000,
+    "certificate_pairs": 1024,
+    "output_tokens": 192,
+    "pairs": 200,
+    "primitives": 50,
+    "prompt_tokens": 1024,
+    "reader_calls": 4,
+    "verifications": 30,
+    "work": 100
+  },
+  "contrasts": [
+    [
+      "restart",
+      "coupled"
+    ],
+    [
+      "restart",
+      "independent"
+    ],
+    [
+      "restart",
+      "reader"
+    ],
+    [
+      "restart",
+      "retrieval"
+    ],
+    [
+      "reader",
+      "independent"
+    ],
+    [
+      "coupled",
+      "independent"
+    ]
+  ],
+  "controlled_histories": 3,
+  "controller_sha256": "16a377d348c3a0c8d3a58d222d96807065dd0dcd9438c6025900c842ec836603",
+  "development_sha256": "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973",
+  "device": "cuda",
+  "estimated_seconds": 3070,
+  "finalization_reserve_seconds": 150,
+  "models_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+  "native_sha256": "b51d6c6a5ddb47c68428c78c7d08122b1728cd560cc87ce01f177b1469a8afdc",
+  "plan_sha256": "4cdbd0bfc3f5a3b7d083ca75a8937a0b72b852e45da9db368e5328bfdee97b7e",
+  "planned_offers": 15,
+  "profile": "final-development-v1",
+  "purpose": "development_only",
+  "schema": 1,
+  "seconds": 3450,
+  "source_revision": "c50eeafd58292f097ea6eda157b565b1d9145d85",
+  "source_tree": "214c7da77a1d382252eea2803b305141c05cebf3",
+  "worker_python_sha256": "b2c836c52cdf063180b9ee76f67ac42946101b79ac457f3494035a67c090d961",
+  "worker_sha256": "2f895f7e7041552ea5e2806675df9227c27c6b2ca608460a33e5f6783d03c24c"
+}
