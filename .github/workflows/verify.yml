@@ -43,6 +43,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
+          $env:PATH = "$(Split-Path -LiteralPath $env:PRIMA_TEST_COMPILER);$env:PATH"
+          & $env:PRIMA_TEST_COMPILER --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build }} "-DCMAKE_CXX_COMPILER=$env:PRIMA_TEST_COMPILER"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --parallel 2
