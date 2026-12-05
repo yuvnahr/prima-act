@@ -11,6 +11,8 @@ import subprocess
 
 from .quick_process import atomic_json
 from .quick_plan import SEED
+from .research_reservations import require_development_approval
+from ..wire import read_json
 
 
 FILES = {
@@ -84,16 +86,19 @@ def inventory(args):
             prepared = candidates[0]
     reservations, reserved_panels, reservation_error = None, {}, "development reservation file unavailable"
     panels_file = args.panels or args.data / "quick-development-reservations.json"
+    approval_path = getattr(args, "development_approval", None)
+    approval_sha = getattr(args, "development_approval_sha256", None)
     if panels_file.is_file():
         try:
             raw = panels_file.read_bytes()
-            manifest = json.loads(raw)
+            manifest = read_json(raw)
             if (manifest["kind"] != "prima-act-development-reservations" or manifest["seed"] != SEED
                     or not isinstance(manifest["panels"], dict)):
                 raise ValueError("unexpected reservation manifest")
+            approval = require_development_approval(approval_path, approval_sha, manifest)
             reservations = args.run / "development-reservations.json"
             reservations.write_bytes(raw)
-            reserved_panels = manifest["panels"]
+            reserved_panels = manifest["panels"].keys() & approval["frames"].keys()
         except (OSError, ValueError, TypeError, KeyError) as exc:
             reservation_error = str(exc)
     available = {}
@@ -149,7 +154,7 @@ def inventory(args):
     natural_labels = args.data / "labels/development-correction-natural.json"
     cache_pins = {name: sha(path) if path.is_file() else None for name, path in
                   {"datasets": known_data, "census": prepared / "census.json", "model": model,
-                   "library": library, "panels": reservations, "alternate": alternate,
+                   "library": library, "panels": reservations, "panel_approval": approval_path, "alternate": alternate,
                    "development_correction": natural_labels}.items() if path}
     host_identity = dict(host)
     del host_identity["ram_available_bytes"]
@@ -160,6 +165,8 @@ def inventory(args):
                 worker_python=str(worker_python), prepared=str(prepared), available=available,
                 alternate=str(alternate) if alternate.is_file() else None, locked_public_campaign=locked,
                 data=str(args.data), panels=str(reservations) if reservations else None, natural_windows=natural,
+                development_approval=str(approval_path) if approval_path else None,
+                development_approval_sha256=approval_sha, development_use_journal=str(args.run / "development-use"),
                 natural_correction=str(natural_labels) if natural_labels.is_file() else None,
                 model_available=model.is_file() and worker_python.is_file()
                 and host["ram_available_bytes"] >= 4 * 1024**3

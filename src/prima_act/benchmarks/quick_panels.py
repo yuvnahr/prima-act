@@ -16,7 +16,7 @@ from .quick_plan import SEED
 from .quick_work import PURPOSE, execute_grid, prepare_development
 from .replay import NS
 from .report import read
-from .research_reservations import campaign_exclusions
+from .research_reservations import (campaign_exclusions, record_development_use, require_development_approval, verify_panel)
 from .transfer import history_panel, versionqa_panel
 from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
@@ -38,19 +38,23 @@ def panel_ids(state, name, raw, count):
     require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED,
             "wrong development reservation manifest or seed")
     panel = manifest["panels"][name]
-    require(panel["source_sha256"] == file_hash(raw) and panel["excluded_from_future_fresh_claims"] is True,
-            f"{name} release or fresh-claim exclusion is unverified")
+    require(panel["source_sha256"] == file_hash(raw), f"{name} source differs from the reservation")
+    approval_sha256 = state.get("development_approval_sha256")
+    approval = require_development_approval(state.get("development_approval"), approval_sha256, manifest)
+    _, frame = verify_panel(Path(state["data"]), name, panel, allow_oversized=approval["allow_oversized"])
+    require(approval["frames"].get(name) == frame, f"{name} approved identity universe differs")
     groups = panel["groups"]
-    require(len(groups) > 0 and all(ids and len(set(ids)) == len(ids) for ids in groups.values()),
-            f"{name} has empty or duplicate reservation groups")
+    require(type(count) is int and count > 0, "development sample requires positive group count")
     ids = [id for group in ordered(groups, name)[:count] for id in groups[group]]
-    require(len(set(ids)) == len(ids), f"{name} reservations share group members")
     if state["locked_public_campaign"]:
         registration = read(Path(state["data"]) / "registration.json")
         binding = registration.get("transfer_development", {})
-        require(binding.get("reservations_sha256") == digest(encode(manifest))
+        require(binding.get("schema") == 2 and binding.get("reservations_sha256") == digest(encode(manifest))
+                and approval.get("protected_locks_sha256") == binding.get("locks_sha256")
+                and binding.get("panels", {}).get(name, {}).get("frame_sha256") == frame
                 and set(ids) <= campaign_exclusions(registration, name, raw),
                 f"{name} has no exact exclusion receipt outside the locked campaign")
+    record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, ids)
     return ids
 
 
@@ -64,31 +68,27 @@ def beir_development(data, name, state, count):
         corpus = beir_corpus(archive, name)
         questions = {item["_id"]: item["text"] for item in entries("queries.jsonl")}
         qrels = defaultdict(dict)
-        split = next((split for split in ("train", "dev") if f"{name}/qrels/{split}.tsv" in archive.namelist()),
-                     "test")
-        selected = None if split != "test" else set(panel_ids(state, f"B04-{name}", path, count))
+        split = next((split for split in ("train", "dev") if f"{name}/qrels/{split}.tsv" in archive.namelist()), None)
+        require(split is not None, "development BEIR requires a pinned train or dev split")
         frozen_groups = set()
-        if split != "test":
-            with archive.open(f"{name}/qrels/test.tsv") as stream:
-                next(stream)
-                for line in stream:
-                    id = line.split(b"\t", 1)[0].decode("utf-8")
-                    if id in questions:
-                        frozen_groups.add(normalize(questions[id]))
+        with archive.open(f"{name}/qrels/test.tsv") as stream:
+            next(stream)
+            for line in stream:
+                id = line.split(b"\t", 1)[0].decode("utf-8")
+                if id in questions:
+                    frozen_groups.add(normalize(questions[id]))
         with archive.open(f"{name}/qrels/{split}.tsv") as stream:
             require(next(stream).decode("utf-8").strip().split("\t") == ["query-id", "corpus-id", "score"],
                     "unexpected BEIR qrels header")
             for line in stream:
                 query, record, relevance = line.decode("utf-8").strip().split("\t")
-                if (selected is None and query in questions and normalize(questions[query]) not in frozen_groups
-                        or selected is not None and query in selected):
+                if query in questions and normalize(questions[query]) not in frozen_groups:
                     require(record not in qrels[query], "duplicate BEIR judgment")
                     qrels[query][record] = int(relevance)
-    if selected is None:
-        groups = defaultdict(list)
-        for id in qrels:
-            groups[normalize(questions[id])].append(id)
-        selected = {id for group in ordered(groups, name)[:count] for id in groups[group]}
+    groups = defaultdict(list)
+    for id in qrels:
+        groups[normalize(questions[id])].append(id)
+    selected = {id for group in ordered(groups, name)[:count] for id in groups[group]}
     require(selected and selected <= questions.keys() and selected <= qrels.keys(),
             "ineligible BEIR development queries")
     return path, split, corpus, {id: questions[id] for id in sorted(selected)}, {id: qrels[id] for id in sorted(selected)}

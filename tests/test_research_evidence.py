@@ -1,11 +1,13 @@
 from base64 import b64encode
+from pathlib import Path
+from shutil import copytree
 from struct import pack
 from zipfile import ZipFile
 
 import pytest
 
 from prima_act.benchmarks import beir_index, natural_review, research_archive, research_reservations, research_review
-from prima_act.benchmarks import quick_work, secondary_audit, versionrag_export
+from prima_act.benchmarks import quick_panels, quick_work, research_bundle, secondary_audit, versionrag_export
 from prima_act.benchmarks.research_design import simulated_power
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
@@ -156,6 +158,78 @@ def test_freeze_rejects_overlap_even_after_editing_the_exclusion_boolean(tmp_pat
     item["groups"][group] = ["a"]
     with pytest.raises(ValueError, match="partial"):
         research_reservations.freeze_exclusions(tmp_path, manifest, lock)
+
+
+def test_prelock_development_reservation_checks_authentic_family_before_use(tmp_path, monkeypatch):
+    raw = tmp_path / "dev-distractor.json"
+    raw.write_bytes(encode([dict(_id=id, question=id, context=[[page, ["Public text."]]])
+                           for id, page in (("a", "shared"), ("b", "shared"), ("c", "other"))]))
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: raw)
+    panel = "HotpotQA"
+    group = digest(encode([panel, ["a", "b"]]))
+    source_sha = file_hash(raw)
+    item = dict(source_sha256=source_sha, groups={group: ["a", "b"]}, excluded_from_future_fresh_claims=True)
+    frame = research_reservations.frame_commitment(panel, source_sha,
+                research_reservations.identities(tmp_path, panel, raw))
+    manifest = dict(kind="prima-act-development-reservations", seed=17, panels={panel: item})
+    manifest_path = tmp_path / "reservations.json"
+    approval_path = tmp_path / "approval.json"
+    journal = tmp_path / "use"
+
+    def prepare_approval():
+        manifest_path.write_bytes(encode(manifest))
+        approval_path.write_bytes(encode(dict(schema=1, status="authorized_exposed_replication", purpose="development_only",
+                 study="synthetic fixture", custodian="test custodian", approved_utc="2026-01-01T00:00:00Z",
+                 allow_oversized=False, frames={panel: frame}, reservations_sha256=digest(encode(manifest)))))
+        return dict(data=tmp_path, panels=manifest_path, locked_public_campaign=False, development_use_journal=journal,
+                    development_approval=approval_path, development_approval_sha256=file_hash(approval_path))
+
+    state = prepare_approval()
+    with pytest.raises(ValueError, match="independently supplied approval"):
+        quick_panels.panel_ids(state | {"development_approval_sha256": None}, panel, raw, 1)
+    assert quick_panels.panel_ids(state, panel, raw, 1) == ["a", "b"]
+    receipt, = journal.glob("*.json")
+    assert read_json(receipt.read_bytes())["selected_ids"] == ["a", "b"]
+    item["groups"][group] = ["a"]
+    with pytest.raises(ValueError, match="partial or unresolved reservation family"):
+        quick_panels.panel_ids(prepare_approval(), panel, raw, 1)
+    assert list(journal.glob("*.json")) == [receipt]
+
+
+@pytest.mark.parametrize("mutation,reason", [
+    ("unsupported_pass", "cannot attest to confirmatory eligibility"),
+    ("false_strict", "endpoints contradict publication"),
+    ("boolean_publication", "score schema differs"),
+    ("resource", "totals differ"),
+])
+def test_compact_readiness_rejects_inconsistent_resealed_records(tmp_path, mutation, reason):
+    project = Path(__file__).resolve().parents[1]
+    bundle = tmp_path / "copied-readiness"
+    copytree(project / "benchmark-readiness/20261204-acquisition", bundle)
+    plan = project / "configs/research-matched-v2.json"
+    historical = project / "benchmark-results/20261204-031138-d31a4b79"
+    manifest_sha = file_hash(bundle / "manifest.json")
+    result = research_bundle.verify_bundle(bundle, plan, historical, expected_sha256=manifest_sha)
+    assert result["matched_offers"] == 12 and result["outer_digest"] == "PASS" and result["raw_replay"] == "UNVERIFIABLE"
+    if mutation == "unsupported_pass":
+        path = bundle / "task-ledger.json"
+        payload = read_json(path.read_bytes())
+        payload["verdicts"]["confirmatory_eligibility"] = "PASS"
+    else:
+        path = bundle / "matched-offers.json"
+        payload = read_json(path.read_bytes())
+        offer = payload["offers"][0]
+        if mutation == "resource":
+            offer["resources"]["pairs"] += 1
+        else:
+            offer["publications"] = 0 if mutation == "false_strict" else True
+        (bundle / "matched-pairs.json").write_bytes(encode(research_bundle.paired(payload["offers"])))
+    path.write_bytes(encode(payload))
+    research_bundle.checksum_manifest(bundle)
+    with pytest.raises(ValueError, match=reason):
+        research_bundle.verify_bundle(bundle, plan, historical)
+    with pytest.raises(ValueError, match="trusted outer digest"):
+        research_bundle.verify_bundle(bundle, plan, historical, expected_sha256=manifest_sha)
 
 
 def test_power_replay_and_zero_discordance_are_descriptive():

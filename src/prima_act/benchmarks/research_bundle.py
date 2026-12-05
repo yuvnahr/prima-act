@@ -128,14 +128,61 @@ def verify_beir(corpora):
                                 for key in ("point", "lower95", "upper95")), "portable B04 paired scores differ")
 
 
-def verify_bundle(bundle, plan, historical):
+def verify_matched_offer(row):
+    attempts, endpoints, resources = row["attempts"], row["endpoints"], row["resources"]
+    fields = ("offered", "completed", "publications", "harm", "arrival_ns", "deadline_ns", "queue_ns", "terminal_ns",
+              "window_ns", "index_prepare_ns", "reader_cuda_ns", "reused_reader_calls", "seed")
+    require(all(type(row[field]) is int and row[field] >= 0 for field in fields)
+            and row["offered"] == row["completed"] == 1 and SHA256.fullmatch(row["seal_sha256"])
+            and set(endpoints) == set(ENDPOINTS) and all(type(n) is int and n in (0, 1) for n in endpoints.values()),
+            "portable matched score schema differs")
+    published = row["publications"]
+    require(0 <= endpoints["global_strict"] <= endpoints["validated"] <= published <= 1
+            and endpoints["application"] <= published and endpoints["global_strict"] + row["harm"] <= published,
+            "portable matched endpoints contradict publication")
+    require(row["arrival_ns"] <= row["deadline_ns"] and row["arrival_ns"] <= row["terminal_ns"] <= row["window_ns"]
+            and row["queue_ns"] <= row["terminal_ns"] - row["arrival_ns"]
+            and (row["probe_ns"] is None or (type(row["probe_ns"]) is int and row["probe_ns"] >= 0))
+            and type(row["goodput"]) in (int, float) and row["window_ns"] > 0
+            and isclose(row["goodput"], endpoints["validated"] * 10**9 / row["window_ns"], abs_tol=1e-12),
+            "portable matched observation time or goodput differs")
+    charges, gpu = Counter(), 0
+    previous_time, previous_frontier = row["arrival_ns"], -1
+    for i, attempt in enumerate(attempts):
+        fields = ("frontier", "accepted", "started_at_ns", "checked_at_ns", "reader_cuda_ns", "retrieval_target", "reused_pairs")
+        require(all(type(attempt[field]) is int and attempt[field] >= 0 for field in fields)
+                and type(attempt["approved"]) is bool
+                and previous_time <= attempt["started_at_ns"] <= attempt["checked_at_ns"] <= row["terminal_ns"]
+                and previous_frontier < attempt["frontier"] <= attempt["accepted"],
+                "portable matched attempt chronology or approval differs")
+        previous_time, previous_frontier = attempt["checked_at_ns"], attempt["frontier"]
+        if i + 1 < len(attempts):
+            require(attempt["outcome"] == "stale_frontier" and attempt["frontier"] < attempt["accepted"]
+                    and previous_time < row["deadline_ns"], "portable matched retry has no eligible disposition")
+        require(all(type(value) is int and value >= 0 for value in attempt["charges"].values()),
+                "portable matched attempt has an invalid charge")
+        charges.update(attempt["charges"])
+        gpu += attempt["reader_cuda_ns"]
+    require(encode(dict(charges)) == encode(resources) and gpu == row["reader_cuda_ns"], "portable matched totals differ")
+    require(published == int(bool(attempts and attempts[-1]["outcome"] == "published")),
+            "portable matched terminal disposition contradicts publication")
+    if published:
+        last = attempts[-1]
+        require(last["approved"] and last["frontier"] == last["accepted"] and last["checked_at_ns"] < row["deadline_ns"],
+                "portable matched publication lacks timely current approval")
+
+
+def verify_bundle(bundle, plan, historical, *, expected_sha256=None):
+    if expected_sha256 is not None:
+        require(SHA256.fullmatch(expected_sha256) and file_hash(bundle / "manifest.json") == expected_sha256,
+                "readiness bundle differs from the trusted outer digest")
     manifest = load(bundle / "manifest.json")
-    require(manifest["schema"] == 1 and manifest["kind"] == "prima-act-research-readiness"
+    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and manifest["kind"] == "prima-act-research-readiness"
             and manifest["files"].keys() == FILES and {p.name for p in bundle.iterdir()} == FILES | {"manifest.json"},
             "readiness bundle member list differs")
     for name, pin in manifest["files"].items():
         path = bundle / name
-        require(path.is_file() and not path.is_symlink() and path.stat().st_size == pin["bytes"]
+        require(path.is_file() and not path.is_symlink() and type(pin["bytes"]) is int and path.stat().st_size == pin["bytes"]
                 and file_hash(path) == pin["sha256"], f"readiness payload differs: {name}")
     checks = load(bundle / "checks.json")
     if "beir" in checks:
@@ -177,19 +224,22 @@ def verify_bundle(bundle, plan, historical):
     expected = [(block["id"], arm, block["seed"], block["group_sha256"], block["deadline_seconds"] * 10**9)
                 for block in frozen["blocks"] for arm in block["order"]]
     observed = [(row["block"], row["arm"], row["seed"], row["group_sha256"], row["deadline_ns"]) for row in full["offers"]]
-    require(full["plan_sha256"] == digest(encode(frozen)) and observed == expected,
+    require(type(full["schema"]) is int and full["schema"] == 1 and full["plan_sha256"] == digest(encode(frozen))
+            and observed == expected and len({row["seal_sha256"] for row in full["offers"]}) == len(observed),
             "portable matched offer identities or order differ from the plan")
     for row in full["offers"]:
-        require(row["offered"] == row["completed"] == 1 and SHA256.fullmatch(row["seal_sha256"])
-                and set(row["endpoints"]) == set(ENDPOINTS) and all(value in {0, 1} for value in row["endpoints"].values())
-                and all(type(attempt["approved"]) is bool for attempt in row["attempts"]),
-                "portable matched score or approval schema differs")
+        verify_matched_offer(row)
     require(paired(full["offers"]) == load(bundle / "matched-pairs.json"), "portable matched tables do not regenerate")
     ledger = load(bundle / "task-ledger.json")
     require([row["number"] for row in ledger["prior_tasks"]] == list(range(1, 27)), "prior task ledger coverage differs")
     require(set(ledger["verdicts"]) == {"historical_recovery", "local_access", "collaborator_rebuild", "development_execution",
                                       "mechanism_attribution", "confirmatory_eligibility"}, "readiness verdict dimensions differ")
-    return dict(payloads=len(FILES), pinned_input_rows=len(assets), matched_offers=len(observed), prior_tasks=len(ledger["prior_tasks"]))
+    require(ledger["verdicts"]["confirmatory_eligibility"] == "BLOCKED",
+            "historical development release cannot attest to confirmatory eligibility")
+    return dict(payloads=len(FILES), pinned_input_rows=len(assets), matched_offers=len(observed),
+                prior_tasks=len(ledger["prior_tasks"]), byte_integrity="PASS", internal_consistency="PASS",
+                outer_digest="PASS" if expected_sha256 else "UNVERIFIABLE", raw_replay="UNVERIFIABLE",
+                fresh_inference="UNVERIFIABLE", independent_truth="UNVERIFIABLE")
 
 
 def main():
@@ -198,6 +248,7 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--plan", type=Path, default=Path("configs/research-matched-v2.json"))
     parser.add_argument("--run", type=Path)
+    parser.add_argument("--expected-sha256", help="trusted SHA-256 of the release manifest")
     parser.add_argument("--historical", type=Path, default=Path("benchmark-results/20261204-031138-d31a4b79"))
     args = parser.parse_args()
     if args.action == "export-matched":
@@ -210,7 +261,7 @@ def main():
     elif args.action == "seal":
         checksum_manifest(args.bundle)
     else:
-        print(json.dumps(verify_bundle(args.bundle, args.plan, args.historical), indent=2))
+        print(json.dumps(verify_bundle(args.bundle, args.plan, args.historical, expected_sha256=args.expected_sha256), indent=2))
 
 
 if __name__ == "__main__":

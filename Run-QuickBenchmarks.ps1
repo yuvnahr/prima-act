@@ -18,6 +18,8 @@ param(
     [string]$Wheelhouse,
     [string]$Library,
     [string]$DevelopmentPanels,
+    [string]$DevelopmentApproval,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$DevelopmentApprovalSha256,
     [string]$AlternateModels,
     [ValidateSet('legacy-v1', 'development-v2')][string]$Profile = 'legacy-v1',
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$')][string]$RunId,
@@ -60,9 +62,11 @@ $arguments = @('-B', '-m', 'prima_act.benchmarks.quick_process', '--entered', "$
     '--controller', $controller, '--run', $run,
     '--root', $root, '--data', (Resolve-QuickPath $DatasetRoot), '--device', $Device, '--profile', $Profile)
 foreach ($item in @(@('prepared', $Prepared), @('worker-python', $WorkerPython), @('wheelhouse', $Wheelhouse),
-                    @('library', $Library), @('panels', $DevelopmentPanels), @('alternate-models', $AlternateModels))) {
+                    @('library', $Library), @('panels', $DevelopmentPanels), @('alternate-models', $AlternateModels),
+                    @('development-approval', $DevelopmentApproval))) {
     if ($item[1]) { $arguments += @(('--' + $item[0]), (Resolve-QuickPath $item[1])) }
 }
+if ($DevelopmentApprovalSha256) { $arguments += @('--development-approval-sha256', $DevelopmentApprovalSha256) }
 if ($PlanOnly) { $arguments += '--plan-only' }
 if ($IncludeCertificates) { $arguments += '--include-certificates' }
 

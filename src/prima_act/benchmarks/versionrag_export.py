@@ -36,6 +36,9 @@ def main():
     parser.add_argument("domain", choices=("software", "legal"))
     parser.add_argument("--data", type=Path, default=Path("datasets"))
     parser.add_argument("--reservations", type=Path, required=True)
+    parser.add_argument("--development-approval", type=Path, required=True)
+    parser.add_argument("--development-approval-sha256", required=True)
+    parser.add_argument("--development-use-journal", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -44,7 +47,11 @@ def main():
     chunks = pinned(args.data, f"{folder}/chunks.parquet")
     panel = f"VersionQA {args.domain.title()}"
     manifest = read_json(args.reservations.read_bytes())
-    ids = set(panel_ids(dict(data=args.data, panels=args.reservations, locked_public_campaign=True),
+    ids = set(panel_ids(dict(data=args.data, panels=args.reservations,
+                             development_approval=args.development_approval,
+                             development_approval_sha256=args.development_approval_sha256,
+                             development_use_journal=args.development_use_journal,
+                             locked_public_campaign=(args.data / "registration.json").is_file()),
                         panel, raw, len(manifest["panels"][panel]["groups"])))
     questions = {row["id"]: row["question"] for row in versionqa(raw, ids)}
     require(questions.keys() == ids, "approved VersionQA query identities do not match the pinned rows")
