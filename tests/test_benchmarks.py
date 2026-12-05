@@ -549,6 +549,33 @@ def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatc
         campaign_report(run, tmp_path / "tampered-report")
 
 
+def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_path, monkeypatch):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv"):
+        (raw / name).write_text(name, encoding="utf-8")
+    record = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
+    question = dict(id="q", question="What does Docker Compose 2.0 say?", category="content", archive=True)
+    metadata = {"chunk": record | {"group": "docker", "document": "docker_compose"}}
+    monkeypatch.setattr(transfer, "versionqa_corpus", lambda *_: ([record], metadata, Counter()))
+    monkeypatch.setattr(transfer, "versionqa_audit", lambda *_: {})
+    out = tmp_path / "versionqa"
+
+    def queries(*_, include_truth=True):
+        if include_truth:
+            assert len(list((out / "traces").glob("*.json"))) == 10
+            return [question.copy()], {"q": "New option"}, Counter()
+        assert not list((out / "traces").glob("*.json"))
+        return [question.copy()], {}, Counter()
+
+    monkeypatch.setattr(transfer, "versionqa_questions", queries)
+    engine = SimpleNamespace(attempt=lambda demand, visible, snapshot, *_:
+                             dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss"))
+    registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
+    result = transfer.versionqa_panel(raw, out, engine, registration, legal=False, count=1, public_schedule={"q": {}})
+    assert len(result["rows"]) == 10 and (out / "public-grid.json").exists()
+
+
 def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(tmp_path):
     item = dict(question_id="abc", question="What did I say at the end?", question_type="knowledge-update",
                 question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["old", "new"],
@@ -609,6 +636,9 @@ def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(t
                                count=1, annotations=labels, public_schedule=scope)
         assert [row["stream_after"] for row in result["rows"]] == [None, None, ["old:0", "1"], ["old:0", "1"]]
         assert result["strict_offers"]["stream"] == int(labels is not None)
+        for row in result["rows"]:
+            trace = json.loads((tmp_path / f"public-history-{index}" / row["trace_path"]).read_bytes())
+            assert row["id"] == "abc" and trace["rows"][0]["id"] == digest(encode(["longmemeval-public-v1", "abc"]))
 
 
 def test_paired_bootstrap_and_power_keep_cluster_denominators():

@@ -162,6 +162,8 @@ def main(*, paired_session=None):
     report.add_argument("--out", type=Path, required=True)
     report.add_argument("--registration", type=Path)
     report.add_argument("--historical-analysis", action="store_true", help="regenerate the preserved v1 decision rule")
+    report.add_argument("--claim-approval", type=Path, help="verify the independently approved decision receipt")
+    report.add_argument("--claim-approval-sha256", help="trusted digest of the exact independent approval")
     prepare = commands.add_parser("prepare-wiki", help="census and split pinned WikiFactDiff Parquet or JSONL")
     prepare.add_argument("--raw", type=Path, required=True)
     prepare.add_argument("--out", type=Path, required=True)
@@ -302,7 +304,8 @@ def main(*, paired_session=None):
             losses = []
             result = dict(summary=musique_report(args.run, losses=losses), offers=losses)
         elif args.command == "report":
-            result = campaign_report(args.run, args.out, args.registration, historical_analysis=args.historical_analysis)
+            result = campaign_report(args.run, args.out, args.registration, historical_analysis=args.historical_analysis,
+                                     claim_approval=args.claim_approval, claim_approval_sha256=args.claim_approval_sha256)
         elif args.command == "audit-calibration":
             result = calibration_report(args.run)
         elif args.command == "audit-pilot":

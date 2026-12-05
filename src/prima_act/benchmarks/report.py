@@ -14,6 +14,7 @@ from .natural import natural_tables
 from .pilot_audit import audit_pilot
 from .registration import calibration_report
 from .replay import NS
+from .research_assurance import verify_claim_approval
 from .secondary import factorial_contrasts, load_metrics, reference_prompts
 from .serve import ARMS
 from .statistics import bootstrap_cluster, paired_primary
@@ -139,7 +140,7 @@ def verify_primary_grid(grid, design):
             "primary offers differ from the frozen denominator")
 
 
-def campaign_report(run, out, registration=None, *, historical_analysis=False):
+def campaign_report(run, out, registration=None, *, historical_analysis=False, claim_approval=None, claim_approval_sha256=None):
     run, out = Path(run), Path(out)
     quick_plan = run / "plan.json"
     if quick_plan.is_file():
@@ -243,6 +244,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False):
     table(figures / "cells.csv", cases)
 
     primary = run / "B07" / "receipt.json"
+    if claim_approval is not None or claim_approval_sha256 is not None:
+        require(primary.is_file() and design and not historical_analysis, "claim approval requires an audited current B07 report")
     if primary.is_file():
         cells = scored_receipt(primary, verified["B07"])
         require(len(cells) == sum(row["card"] == "B07" for row in cases), "primary planned grid is incomplete")
@@ -284,6 +287,29 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False):
                                            efficiency=primary_spec.get("efficiency"),
                                            analysis="historical-v1" if historical_analysis else "guarded-v2",
                                            decision_support=primary_spec.get("decision_support"), claim_resolution=eligible)
+        if not historical_analysis:
+            result = summary["primary"]
+            subject = dict(claim_id="B07-C-B-v1", analysis="guarded-v2", scope=["B07"],
+                           source_revision=design.get("code_revision"), registration_sha256=summary.get("registration_sha256"),
+                           evidence_sha256=digest(encode([file_hash(primary.parent / "grid.json"),
+                               [[key, file_hash(primary.parent / key / "sealed.json"), digest(encode(score))]
+                                for key, (_, score, _) in sorted(verified["B07"].items())]])),
+                           recomputed_decision_sha256=digest(encode(result)))
+            approved = verify_claim_approval(claim_approval, claim_approval_sha256, subject)
+            decision = ("useful_gain" if result["useful_gain"] else "efficiency"
+                        if result["efficiency"] and result["efficiency"]["supported"] else None)
+            if approved is None:
+                result["useful_gain"] = False
+                if result["efficiency"]:
+                    result["efficiency"]["supported"] = False
+                result["decision_reasons"].append("independent_claim_approval_missing")
+            status = ("OBSERVED HARM" if result["invalid_strict_certifications"] or result["semantic_harm"] else
+                      "RULE PASSED" if approved and decision else "INSUFFICIENT EVIDENCE" if result["decision_reasons"] else
+                      "RULE FAILED")
+            summary["claim_decision"] = dict(schema=1, status=status, eligible=eligible, subject=subject,
+                claim_approval_sha256=approved, decision=decision if approved else None,
+                reasons=result["decision_reasons"], thresholds=dict(point_gain=primary_spec.get("point_gain", 0.03),
+                    efficiency=primary_spec.get("efficiency")), counts=result["arms"], uncertainty=result["contrast"])
         rows = []
         for arm, values in summary["primary"]["arms"].items():
             matching = [cell for cell in cells if cell["arm"] == arm]

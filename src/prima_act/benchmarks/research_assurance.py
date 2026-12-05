@@ -14,6 +14,7 @@ STAGE_REQUIREMENTS = {
     "independent host replay": "Regenerate the sealed exhibits and run the fixture paths on a second authorized host.",
     "prospective power and design": "Run the prespecified simulation and bind its verified prospective design.",
     "approval to execute": "Obtain an independent authorization for this exact study plan and source.",
+    "audited run": "Replay the sealed grid and verify the independent audit on the authorized retained evidence.",
     "powered campaign evidence": "Regenerate audited campaign decisions after a separately authorized run.",
 }
 
@@ -70,6 +71,10 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
     elif name == "approval to execute":
         require(row["allowed_purpose"] == attestation["mode"] and row["authorized"] is True,
                 "study execution authorization is missing")
+    elif name == "audited run":
+        require(PIN.fullmatch(row["sealed_schedule_sha256"]) and PIN.fullmatch(row["independent_audit_sha256"])
+                and type(row["audited_cells"]) is int and row["audited_cells"] == observed,
+                "independent grid audit did not cover the scheduled cells")
     elif name == "powered campaign evidence":
         require(type(row["observed_harm"]) is int and row["observed_harm"] == 0 and type(row["missing_pairs"]) is int
                 and row["missing_pairs"] == 0 and row["decision"] in {"gain", "efficiency"}
@@ -92,6 +97,23 @@ def study_state(stages, mode):
     approval = (*freeze, "approval to execute")
     if mode == "confirmation":
         approval += ("prospective power and design", "independent host replay")
+    audited = (*approval, "audited run")
     return dict(inputs_verified=state(inputs), development_available=state(development), eligible_to_freeze=state(freeze),
-                approved_to_run=state(approval), claim_supported=(state((*approval, "powered campaign evidence"))
+                approved_to_run=state(approval), run_audited=state(audited), claim_supported=(state((*audited, "powered campaign evidence"))
                     if mode == "confirmation" else {"status": "OUT OF SCOPE", "required": [], "missing": []}))
+
+
+def verify_claim_approval(path, expected_sha256, subject):
+    if path is None:
+        require(expected_sha256 is None, "claim approval digest requires its authenticated receipt")
+        return None
+    raw = path.read_bytes()
+    require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256) and digest(raw) == expected_sha256,
+            "claim approval differs from the independently supplied digest")
+    approval = read_json(raw)
+    require(approval.keys() == {"schema", "namespace", "reviewer", "subject", "disposition"}
+            and type(approval["schema"]) is int and approval["schema"] == 1 and approval["namespace"] == "production"
+            and type(approval["reviewer"]) is str and approval["reviewer"].strip()
+            and approval["subject"] == subject and approval["disposition"] == "approved",
+            "claim approval does not match the recomputed decision and evidence")
+    return expected_sha256

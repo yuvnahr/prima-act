@@ -141,7 +141,7 @@ def assess(options, rows, project):
 
     def strict_gate():
         required = {"independent semantic reviews", "protected replay and exclusions", "independent host replay",
-                    "powered campaign evidence"}
+                    "prospective power and design", "approval to execute", "audited run", "powered campaign evidence"}
         missing = required - {name for name, row in results.items() if row["status"] == "PASS"}
         if missing:
             raise FileNotFoundError("independent evidence required for " + ", ".join(sorted(missing)))

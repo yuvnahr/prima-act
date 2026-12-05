@@ -17,6 +17,7 @@ def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_pat
         "independent host replay": {"executing_host_sha256": "3" * 64, "origin_host_sha256": "4" * 64, "portable_sha256": "5" * 64},
         "prospective power and design": {"minimum_independent_blocks": 120, "available_independent_blocks": 123, "simulation_sha256": "6" * 64},
         "approval to execute": {"allowed_purpose": "confirmation", "authorized": True},
+        "audited run": {"sealed_schedule_sha256": "8" * 64, "independent_audit_sha256": "9" * 64, "audited_cells": 2},
         "powered campaign evidence": {"observed_harm": 0, "missing_pairs": 0, "decision": "efficiency", "audited_decision_sha256": "7" * 64},
     }
     for index, (stage, fields) in enumerate(metrics.items()):
@@ -31,11 +32,13 @@ def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_pat
     trusted, root = assurance.open_attestation(receipt, digest(raw), source, allow_fixture=True)
     stages = {name: {"status": "PASS"} for name in ("portable bundle", "prepared WikiFactDiff", "model bytes", "private development kit")}
     for name in metrics:
-        if name != "powered campaign evidence":
+        if name not in {"audited run", "powered campaign evidence"}:
             stages[name] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)}
     phases = assurance.study_state(stages, "confirmation")
     assert phases["approved_to_run"]["status"] == "PASS"
-    assert phases["claim_supported"]["missing"] == ["powered campaign evidence"]
+    assert phases["run_audited"]["missing"] == ["audited run"]
+    assert phases["claim_supported"]["missing"] == ["audited run", "powered campaign evidence"]
+    stages["audited run"] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, "audited run", portable_sha256="5" * 64)}
     name = "powered campaign evidence"
     stages[name] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)}
     assert assurance.study_state(stages, "confirmation")["claim_supported"]["status"] == "PASS"
@@ -78,3 +81,16 @@ def test_transfer_refuses_schedule_outside_the_locked_panel_before_worker(tmp_pa
     with pytest.raises(SystemExit):
         benchmark_cli.main()
     assert "outside the independently locked cohort" in capsys.readouterr().err
+
+
+def test_claim_approval_binds_the_exact_recomputed_subject(tmp_path):
+    subject = {"claim_id": "B07-C-B-v1", "evidence_sha256": "9" * 64}
+    approval = tmp_path / "claim.json"
+    data = encode(dict(schema=1, namespace="production", reviewer="independent fixture",
+                       subject=subject, disposition="approved"))
+    approval.write_bytes(data)
+    assert assurance.verify_claim_approval(approval, digest(data), subject) == digest(data)
+    with pytest.raises(ValueError, match="recomputed decision"):
+        assurance.verify_claim_approval(approval, digest(data), dict(subject, evidence_sha256="a" * 64))
+    with pytest.raises(ValueError, match="independently supplied digest"):
+        assurance.verify_claim_approval(approval, "b" * 64, subject)
