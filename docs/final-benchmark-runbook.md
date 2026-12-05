@@ -60,6 +60,21 @@ Regenerate the permitted compact release and manuscript figure from sealed, auth
 
 Pass `--expected-sha256` with the compact manifest's SHA-256 from a separately trusted release or checked-out commit. Verification rebuilds the CSV, table, figure and report from the compact observations. Independent raw replay still requires the authorized raw directory and associated sources. Preserve the output of `research_history` separately for the historical run.
 
+The top-level package also verifies its source commitments, restricted archive ledger and manuscript tables. An authorized collaborator can regenerate the packing evidence offline and verify both raw directories after importing the restricted archive.
+
+```powershell
+& $controller tools/verify_final_release.py --release 'benchmark-readiness/20261205-final-engineering' `
+    --expected-sha256 '<trusted release manifest SHA-256>'
+& $controller tools/archive_final_experiments.py --id 20261205-150254-5a5139a5 `
+    --reuse '<raw strict-reuse run>' --packing '<raw packing run>' --out '<new restricted archive.zip>'
+& $controller -m prima_act.benchmarks.research_archive --archive '<restricted archive.zip>' `
+    --sha256 '<separately communicated SHA-256>' --out '<restricted import directory>'
+& $controller tools/final_packing_evidence.py --run '<imported archive directory>/packing' `
+    --execution-plan 'benchmark-readiness/20261205-final-engineering/packing-execution-plan.json' --out '<new sanitized projection.json>'
+```
+
+The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. A second-machine check can use the same profile, hashes and offline commands while recording its own host identity. CPU and CUDA execution times need separate reports.
+
 ## Independent correction reviews
 
 Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the original authorized raw root, pinned dataset root, reservation candidate file and a new private output directory. Give each reviewer the selected occurrence rows in `correction-form.csv` plus the corresponding evidence and proposals in `correction.json`. A case ID identifies the actual demand, snapshot and seal. The packet omits arm labels and observed outcomes. A reviewer copies their assigned pseudonym and UTC timestamp into the form and records `correct`, `incorrect` or a blank if unresolved.
@@ -81,3 +96,31 @@ For example, a synthetic response with a citation that supports proposal 1 and c
 | Bounded final development | Run preflight and the opt-in replay above using the audited exposed kit. |
 | Independent estimation | Requires a scoped prospective manifest, independently reviewed truth, connected-history accounting and explicit authorized use. Use the paired strict delivery endpoint and its bounded missingness from the claim register. |
 | Historical confirmation | Wait for custodian approval, disjoint exposure and protected calibration, verified independent host transfer, and a powered decision design. The historical launcher and thresholds remain documented separately. [Campaign protocol](benchmarks.md) |
+
+The new scoped status distinguishes input integrity, development asset availability, eligibility to freeze, independent authorization to run and support for a registered claim. `Prepare-Research.ps1 -Mode Verify -Offline` checks the current inputs. `-Mode Report` renders the saved receipt as a historical snapshot. For future protected operations provide the attestation and its trusted digest through `-StudyAttestation` and `-StudyAttestationSha256`. The direct Python protected commands accept `--study-attestation` and `--study-attestation-sha256` and check them before starting a model. The attested plan embeds its scope, design mode and exact operation parameters and file hashes. The separate protected calibration authorization excludes the later outcome decision. The new estimation and confirmation templates lack operational authorization. [Estimation template](../configs/final-estimation-template-v1.json) · [Calibration template](../configs/final-calibration-template-v1.json) · [Confirmation template](../configs/final-confirmation-template-v1.json)
+
+For the independent paired study, the custodian supplies a frozen public schedule and a separate truth file. The public plan contains only opaque offer and family IDs, questions, source bytes, arrivals, deadlines, edits, retrieval depth, and randomized arm order. The registration pins both files and sets `execution.wall_seconds` and `execution.minimum_output_free_bytes`. The private truth file has schema 1 and an exact offer `cases` map. Each case binds `demand_sha256` to the canonical `[family, question]`, lists sorted governing `sources`, and maps signed-off snapshots to answer aliases, citation support sets and independent provenance. The snapshot key hashes canonical `[source, revision, source_sha256]` triples with `null` for missing revision and hash. Preserve absent or unresolved labels in the analysis bounds.
+
+```powershell
+$paired = @('-m', 'prima_act.benchmarks', 'paired-study', '--public', $publicSchedule,
+    '--truth', $privateTruth, '--registration', $estimationRegistration, '--out', $newPrivateRun,
+    '--library', $library, '--models', $models, '--worker-python', $worker, '--device', 'cuda')
+& $controller @paired --plan-only
+```
+
+Wait for independent authorization before the next commands. A Windows Job Object supervises all model descendants. Choose an allocated duration within the approved cumulative wall. Exit 124 indicates expiration. The planned grid retains all offers; incomplete arm blocks retain their partial journals. To resume, reuse the same inputs, approval and output directory with a new allocation within the remaining wall. Recovery repeats all arms in the interrupted block and carries forward completed blocks with their separate session identities. After the controller exits, `--audit-only` regenerates the audited report and counts incomplete blocks in the offer denominator.
+
+```powershell
+$authorization = @('--study-attestation', $approvedScope, '--study-attestation-sha256', $trustedScopeSha256)
+& $controller @paired @authorization --wall-seconds $allocatedSeconds
+& $controller @paired @authorization --audit-only
+```
+
+Later authorized historical confirmation continues to use the original endpoint and registration. Run this command only after the independent historical confirmation gates have cleared. Set a separate private target for the repeat.
+
+```powershell
+& $controller -m prima_act.benchmarks primary --prepared $protectedPrepared --registration $confirmationRegistration `
+    --library $library --models $models --worker-python $worker --device cuda --out $newPrivateConfirmation @authorization
+```
+
+The VersionQA and LongMemEval protected commands require `--transfer-schedule` with schema 1 and a `cases` map. Each case may have a `group` and a public `stream_after` pair `[source_id, revision]`. LongMemEval can also supply the retimed public `question`. The sequential runner looks under `datasets/schedules/` for `versionqa-software.json`, `versionqa-legal.json` and `longmemeval.json`. The approval pins the schedule and the independent review bytes separately. The direct and sequential protected routes still need independent rehearsal with eligible panels.

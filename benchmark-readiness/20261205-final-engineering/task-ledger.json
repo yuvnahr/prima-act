@@ -13,10 +13,11 @@
                             "intended_fix":  "Locate a separately authorized off-device original and audit all 94 seals.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Run 1 aggregate report survives in Git. The original remains unavailable in the checked local scope."
+                                                 ],
+                            "next_action":  "Archive custodian can provide a surviving authorized original if one exists."
                         },
                         {
                             "number":  2,
@@ -29,10 +30,11 @@
                             "intended_fix":  "Replay on an independently authorized machine and locate a permissible Run 1 original.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Current same-host replay reproduced 100 Run 2 seals, 21 pilot seals and 300 sealed members."
+                                                 ],
+                            "next_action":  "Repeat the authorized import and replay on an independent host."
                         },
                         {
                             "number":  3,
@@ -45,10 +47,11 @@
                             "intended_fix":  "Carry these controls into each subsequent versioned workload.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Windows and Ubuntu native repair verified, B03 reproduced 270 conditions and nine controls."
+                                                 ],
+                            "next_action":  "Extend the independent interleaving oracle across every new retry phase."
                         },
                         {
                             "number":  4,
@@ -61,10 +64,11 @@
                             "intended_fix":  "Run a complete same-session edit-active grid with observed edit overlap.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "The 57 historical pairs including six incomplete pairs remain in the immutable bundle."
+                                                 ],
+                            "next_action":  "Run a separate complete edit-active matched schedule before a population claim."
                         },
                         {
                             "number":  5,
@@ -77,10 +81,11 @@
                             "intended_fix":  "Approve exact identity coverage and separately review protected overlap.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Pinned family frame checks and scoped trusted receipts implemented for reserved quick panels."
+                                                 ],
+                            "next_action":  "Bind independent sister-project exposure evidence and enforce it in every direct campaign command."
                         },
                         {
                             "number":  6,
@@ -93,10 +98,11 @@
                             "intended_fix":  "Approve group exclusions and run the native and expanded scorer paths.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Partial Hotpot family and missing trusted approval rejected on synthetic input."
+                                                 ],
+                            "next_action":  "Obtain authenticated reviewer decisions and run the exact reserved native and expanded tracks."
                         },
                         {
                             "number":  7,
@@ -109,10 +115,11 @@
                             "intended_fix":  "Resolve 309 identities with missing project bindings and obtain independent labels and approvals.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Pinned release/whole-family identity path implemented and existing exact original-coordinate coverage retained."
+                                                 ],
+                            "next_action":  "Review project lineage gaps, verify actual cited subspans and obtain approvals."
                         },
                         {
                             "number":  8,
@@ -125,10 +132,11 @@
                             "intended_fix":  "Resolve 46 missing Act bindings and obtain independent effective-time reviews.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Pinned release/whole-family identity path implemented and existing exact original-coordinate coverage retained."
+                                                 ],
+                            "next_action":  "Review Act bindings and effective times and verify actual cited subspans."
                         },
                         {
                             "number":  9,
@@ -141,10 +149,11 @@
                             "intended_fix":  "Provision the upstream services under authorized budget and obtain matched exports for both domains.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Pinned VersionRAG import uses the trusted development reservation and verifies the upstream receipt."
+                                                 ],
+                            "next_action":  "Secure the upstream services and run both matched domains with authorization."
                         },
                         {
                             "number":  10,
@@ -157,10 +166,11 @@
                             "intended_fix":  "Establish authentic session provenance and a defensible disjoint group.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Native session IDs and normalized content are linked in the identity adapter."
+                                                 ],
+                            "next_action":  "Independently attest authentic session provenance for exposed replication or supply a separate corpus."
                         },
                         {
                             "number":  11,
@@ -173,10 +183,11 @@
                             "intended_fix":  "Capture the prospective pages and obtain independent full-revision label coverage.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Natural reporting now handles undefined paired uncertainty and retains the existing capture and review import."
+                                                 ],
+                            "next_action":  "Obtain two verified human judgments for every governed snapshot and replay complete natural windows."
                         },
                         {
                             "number":  12,
@@ -189,10 +200,11 @@
                             "intended_fix":  "Verify all full caches, run separate live matched queries and compute both quality bounds.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Existing 25 train offers and pinned indexes remain, and the quick path refuses test-only releases."
+                                                 ],
+                            "next_action":  "Exercise broader restored versus cold index parity and cost repeated random68 tails."
                         },
                         {
                             "number":  13,
@@ -205,10 +217,11 @@
                             "intended_fix":  "Audit 512 eligible reserved groups with the 1% gate.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "BLOCKED",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Numerical diagnostic reproduced both historical exact zero-event bounds and 299 independent observations for a 1 percent upper bound."
+                                                 ],
+                            "next_action":  "Supply an authorized disjoint 512-group calibration and run separately."
                         },
                         {
                             "number":  14,
@@ -221,10 +234,11 @@
                             "intended_fix":  "Add fixed64/68 and historical controls on independent matched schedules.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "New matching produced 15 of 15 controlled fixed32 offers across five strict retry controls."
+                                                 ],
+                            "next_action":  "Add Full100 robustness and unforced paired histories."
                         },
                         {
                             "number":  15,
@@ -237,10 +251,11 @@
                             "intended_fix":  "Extend to independent natural overlaps, without reusing arm outputs or hiding missed offers.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Independent reuse delivered 3/3 and avoided two calls versus restart; exact reader-only matched four calls and paid 32 more pairs."
+                                                 ],
+                            "next_action":  "Measure natural prevalence and attributable spillover on independently reviewed paired streams."
                         },
                         {
                             "number":  16,
@@ -253,10 +268,11 @@
                             "intended_fix":  "Run independently reviewed real amendments and matched same-information guard controls.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "The historical harmful authority amendment and current replay regressions remain."
+                                                 ],
+                            "next_action":  "Repeat with independently reviewed real amendments and matched guard controls."
                         },
                         {
                             "number":  17,
@@ -269,10 +285,11 @@
                             "intended_fix":  "Isolate reader strategies and run independently reviewed natural repair comparisons.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Versioned correction packet and CSV importer bind sealed occurrences, authenticated human identities and adjudication."
+                                                 ],
+                            "next_action":  "Prepare restricted packets for the existing captured cases and receive genuine independent forms."
                         },
                         {
                             "number":  18,
@@ -285,10 +302,12 @@
                             "intended_fix":  "Scorer replay over expanded two-to-four-hop pairs and a documented loss funnel.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Both exposed cohorts independently replayed; 6/6 dense, 3/6 top ten, 1/6 packed complete support identities.",
+                                                     "All six new real offers were rejected; source balancing lost a required paragraph at packing, and the offline sufficient-context reader also abstained."
+                                                 ],
+                            "next_action":  "Keep stock packing and expand sampled histories before judging downstream benefit."
                         },
                         {
                             "number":  19,
@@ -301,10 +320,11 @@
                             "intended_fix":  "Replay intact original grid where possible and measure a distinct same-session edit-active grid.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Historical edit-active omissions retained; current B03 native races and retry controls replay."
+                                                 ],
+                            "next_action":  "Add the open-loop spillover experiment with matched delays and interruption receipts."
                         },
                         {
                             "number":  20,
@@ -317,10 +337,11 @@
                             "intended_fix":  "Measure all nine registered load/deadline combinations on paired blocks.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Historical matched load grid retained and no new B09 measure inferred."
+                                                 ],
+                            "next_action":  "Run the prespecified half and double deadline strata before aggregate conclusions."
                         },
                         {
                             "number":  21,
@@ -333,10 +354,11 @@
                             "intended_fix":  "Construct and run the full matched retrieval/recheck/retry and sham grid.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Original blinded factorial and sham evidence retained."
+                                                 ],
+                            "next_action":  "Expand to independent histories where verification actions differ."
                         },
                         {
                             "number":  22,
@@ -349,10 +371,11 @@
                             "intended_fix":  "Separately reproduce on an independent host and measure cold/warm and scale sensitivity.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Fresh hosted Debug and Release fixtures passed on Linux and Windows."
+                                                 ],
+                            "next_action":  "Complete authorized private workload transfer and separate-host scale or alternate-reader runs."
                         },
                         {
                             "number":  23,
@@ -365,10 +388,11 @@
                             "intended_fix":  "Estimate discordance, clustering and overlap prevalence then simulate attainable gains.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Guarded paired analysis rejects two-block claims and separates fresh semantic harm; deterministic simulations retained."
+                                                 ],
+                            "next_action":  "Validate coverage and power with independent groups and a full locked decision family."
                         },
                         {
                             "number":  24,
@@ -381,10 +405,11 @@
                             "intended_fix":  "Approve prospective inputs, hashes, estimands, failure and stopping gates before exposure.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "Outcome-blind development claim register and exact execution manifests were committed and verified on GitHub."
+                                                 ],
+                            "next_action":  "Obtain authenticated study scope, approved complete exposures, and a separate prospective executable registration."
                         },
                         {
                             "number":  25,
@@ -397,10 +422,11 @@
                             "intended_fix":  "Run the separate powered campaign after prospective lock and independent checks.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "BLOCKED",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "No protected calibration or held-out inference was invoked."
+                                                 ],
+                            "next_action":  "Use a separately authorized study and sufficient independent histories."
                         },
                         {
                             "number":  26,
@@ -413,10 +439,87 @@
                             "intended_fix":  "Attach all per-card and authority exhibits and independently verify transfer on another host.",
                             "positive_control":  null,
                             "negative_control":  null,
-                            "real_execution_status":  "NOT RUN",
+                            "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-
-                                                 ]
+                                                     "New compact offers, estimates, CSV, report and deterministic vector figure verified."
+                                                 ],
+                            "next_action":  "Finish the full manuscript evidence table and independent host archive replay."
                         }
-                    ]
+                    ],
+    "measured_revisions": ["5a5139a5588b35eaa0f53b4c19204b5ce17f85e8", "8181731fab828fb8d497ef90a3b3b631c30ec9b6"],
+    "tested_closeout_source": "9108d87518b64ec1a5ccb99abf42791033e30f0d",
+    "current_blockers": [
+        {"id": "canonical-exposure", "status": "PARTIAL", "owner_role": "data custodian and engineering",
+         "remaining_engineering": "Unify direct legacy, quick and transfer authorization with one independently verified exposure frame and complete development-use journal.",
+         "remaining_external": "Five historical exposure histories still need independent custodian records."},
+        {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
+         "remaining_engineering": "Separate all mixed native truth and independent annotations from transfer and legacy benchmark serving until each full grid has sealed.",
+         "remaining_external": "Authorized matched panels and independent label adjudication."},
+        {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
+         "remaining_engineering": "Exercise the protected launcher end to end and complete cross-profile lifecycle, interruption accounting and exact exposure-frame binding for all model-driven paths.",
+         "remaining_external": "An eligible frozen natural workload, independent approvals and a second authorized host."},
+        {"id": "upstream-versionrag", "status": "BLOCKED", "owner_role": "external service operator",
+         "remaining_engineering": "Validate upstream matched indexing, response attribution and score import end to end on the pinned service.",
+         "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."},
+        {"id": "prospective-decision", "status": "PARTIAL", "owner_role": "statistical reviewer and engineering",
+         "remaining_engineering": "Exercise the complete registered multi-contrast decision, uncertainty, missingness and stopping procedure with power and coverage checks.",
+         "remaining_external": "A signed analysis protocol, independent group counts and authorized calibration and confirmation data."}
+    ],
+    "new_acceptance_checks":  [
+                                  {
+                                      "id":  "native-collision",
+                                      "owner_role":  "native engineering",
+                                      "prerequisites":  "pinned compiler and CPython 3.14",
+                                      "failing_witness":  "Windows 0xc0000374 and Ubuntu invalid free",
+                                      "intended_fix":  "internal linkage for PrefixRisk vendor types",
+                                      "positive_control":  "mixed calls in both orders and native ABI exports",
+                                      "negative_control":  "invalid input and callback error recovery",
+                                      "real_execution_status":  "PASS",
+                                      "closure_evidence":  "../../docs/final-engineering-review.md"
+                                  },
+                                  {
+                                      "id":  "compact-consistency",
+                                      "owner_role":  "independent auditor",
+                                      "prerequisites":  "published historical release",
+                                      "failing_witness":  "unsupported confirmatory pass and strict count without publication",
+                                      "intended_fix":  "check matched chronology, endpoints, totals and outer digest",
+                                      "positive_control":  "unchanged five-member acquisition package",
+                                      "negative_control":  "recomputed local hashes on contradictory fixtures",
+                                      "real_execution_status":  "PASS",
+                                      "closure_evidence":  "../../tests/test_research_evidence.py"
+                                  },
+                                  {
+                                      "id":  "partial-reservation",
+                                      "owner_role":  "data custodian",
+                                      "prerequisites":  "pinned public identity frame and authorized scope",
+                                      "failing_witness":  "partial linked family with manifest boolean set",
+                                      "intended_fix":  "independently rebuild and attest entire eligible family",
+                                      "positive_control":  "synthetic authorized whole group",
+                                      "negative_control":  "partial family, missing trusted digest",
+                                      "real_execution_status":  "PARTIAL",
+                                      "closure_evidence":  "../../tests/test_research_evidence.py"
+                                  },
+                                  {
+                                      "id":  "independent-reuse",
+                                      "owner_role":  "serving engineering",
+                                      "prerequisites":  "authorized exposed groups and pinned CUDA runtime",
+                                      "failing_witness":  "changed retrieval dependencies prevented legacy reader-only reuse",
+                                      "intended_fix":  "separate admissibility checks and fresh approval",
+                                      "positive_control":  "the real separating and unrelated controlled edits",
+                                      "negative_control":  "answer-changing edit and version/output-limit witness",
+                                      "real_execution_status":  "PASS",
+                                      "closure_evidence":  "development/observations.json"
+                                  },
+                                  {
+                                      "id":  "inference-guard",
+                                      "owner_role":  "statistical reviewer",
+                                      "prerequisites":  "paired independent units and prospective thresholds",
+                                      "failing_witness":  "two-block point-mass intervals yielded historical claims",
+                                      "intended_fix":  "guarded decision, fixed mixture and independent harm",
+                                      "positive_control":  "versioned historical regeneration",
+                                      "negative_control":  "two wins, two ties and a fresh semantic error",
+                                      "real_execution_status":  "PARTIAL",
+                                      "closure_evidence":  "power-simulation.json"
+                                  }
+                              ]
 }

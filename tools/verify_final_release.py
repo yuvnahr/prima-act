@@ -1,0 +1,120 @@
+"""Seal or verify the allowlisted final engineering and manuscript evidence."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+
+from prima_act.benchmarks.data import file_hash
+from prima_act.benchmarks.research_history import portable
+from prima_act.wire import encode, read_json, require
+
+from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, verify as verify_development
+
+
+MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observations.json", "power-simulation.json",
+           "task-ledger.json", "inventory.json", "manuscript.csv", "manuscript.md"} | {
+               f"development/{name}" for name in DEVELOPMENT_FILES | {"manifest.json"}}
+
+
+def read(path):
+    return read_json(path.read_bytes())
+
+
+def manuscript(root, project):
+    historical = portable(project / "benchmark-results/20261204-031138-d31a4b79")["census"]
+    release = read(root / "development/tables.json")
+    pack = read(root / "packing-observations.json")
+    acquisitions = read(project / "benchmark-readiness/20261204-acquisition/checks.json")
+    rows = [
+        dict(study="Original B07", endpoint="C - B decision targets", value="+0.03 point and two-sided lower above 0",
+             source="../../docs/benchmarks.md", interpretation="Historical protocol"),
+        dict(study="Run 1", endpoint="B07 paired sample", value="8; offer costs NR", source="../../docs/mechanism-evidence.md",
+             interpretation="Aggregate-only; fixed64 reference"),
+        dict(study="Run 2", endpoint="Primary strict B / C", value="1/8 / 0/8", source="../../docs/development-v2-overnight-results.md",
+             interpretation="Full100 reference; historical development"),
+        dict(study="Run 2", endpoint="All compact global strict", value=f"{historical['strict']}/{historical['offers']}",
+             source="../../benchmark-results/20261204-031138-d31a4b79/tables.json", interpretation="Mixed experiments; descriptive census"),
+        dict(study="Run 2", endpoint="Incomplete retained pairs", value=f"{historical['incomplete_pairs']}/{historical['pairs']}",
+             source="../../benchmark-results/20261204-031138-d31a4b79/pairs.json", interpretation="No retrospective imputation"),
+        dict(study="Acquisition development", endpoint="Timed train BEIR queries",
+             value=sum(corpus["queries"] for corpus in acquisitions["beir"]["corpora"].values()),
+             source="../20261204-acquisition/checks.json", interpretation="Three distinct collections; native quality"),
+        dict(study="Run 1 authority amendment", endpoint="Harm under retrieval invariance", value="1 observed counterexample",
+             source="../../docs/development-v2-baseline.md", interpretation="Current authority differed while proof held"),
+    ]
+    for row in release["arms"]:
+        rows.append(dict(study="New strict retry development", endpoint=row["arm"],
+            value=f"{row['global_strict_success']['total']}/{row['offered']} strict; {row['pairs']['total']} pairs; "
+                  f"{row['reader_cuda_ns']['total'] / 10**9:.3f} reader CUDA s",
+            source="development/observations.json", interpretation="Controlled, exposed, descriptive"))
+    for arm in pack["arms"]:
+        rows.append(dict(study="New fixed-cap MuSiQue", endpoint=arm["arm"],
+                         value=f"{sum(row['terminal'] == 'published' for row in arm['offers'])}/{len(arm['offers'])} publications",
+                         source="packing-observations.json", interpretation="Same exposed answerable and insufficient group"))
+    rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
+             for study in ("Independent estimation", "Original confirmation")]
+    report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
+              "", "| Study | Endpoint | Observation | Interpretation |", "| --- | --- | --- | --- |"]
+    for row in rows:
+        report.append(f"| {row['study']} | {row['endpoint']} | {row['value']} | {row['interpretation']} [Source]({row['source']}) |")
+    report += ["", "[Paired transitions and missingness bounds](development/pairs.csv) · [Reader work](development/reader-work.svg)", ""]
+    return csv_bytes(rows), "\n".join(report).encode()
+
+
+def verify(root, project, expected=None):
+    path = root / "manifest.json"
+    manifest = read(path)
+    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and
+            (not expected or expected == file_hash(path)), "final release outer manifest differs")
+    files = manifest["files"]
+    require(files.keys() == MEMBERS and {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+            == MEMBERS | {"manifest.json"}, "unexpected public release members")
+    for name, pin in files.items():
+        member = root / name
+        require(not member.is_symlink() and member.resolve().is_relative_to(root.resolve()) and
+                pin == {"sha256": file_hash(member), "bytes": member.stat().st_size}, f"changed release file: {name}")
+    observations = read(root / "development/observations.json")
+    require(observations["execution_sha256"] == file_hash(root / "execution-plan.json"), "reuse execution differs from its source manifest")
+    verify_development(root / "development", files["development/manifest.json"]["sha256"])
+    packing = read(root / "packing-observations.json")
+    require(packing["purpose"] == "development_only" and packing["execution_sha256"] == file_hash(root / "packing-execution-plan.json")
+            and [arm["arm"] for arm in packing["arms"]] == ["rank-only-v1", "legacy", "source-balanced-v1"]
+            and packing["offline_gold_diagnostic"]["published"] is False, "packing execution or private diagnostic scope differs")
+    for arm in packing["arms"]:
+        rows = arm["offers"]
+        require(len(rows) == arm["metrics"]["offered"] == 2 and Counter(row["answerable"] for row in rows) == {True: 1, False: 1}
+                and sum(row["terminal"] != "published" and row["answerable"] for row in rows) == arm["metrics"]["false_abstention"]
+                and sum(row["terminal"] == "published" and not row["answerable"] for row in rows) == arm["metrics"]["false_confident"],
+                "packing outcomes contradict the paired offers")
+    inventory = read(root / "inventory.json")
+    require(inventory["model_wall_ns"] == observations["model_wall_ns"] + packing["model_wall_ns"]
+            and inventory["model_wall_ns"] <= 5400 * 10**9, "model job wall ledger differs")
+    ledger = read(root / "task-ledger.json")
+    require([task["number"] for task in ledger["prior_tasks"]] == list(range(1, 27)), "historical task crosswalk is incomplete")
+    require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
+            "manuscript exhibits do not regenerate")
+    return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
+                outer_digest="PASS" if expected else "UNVERIFIABLE", private_raw_replay="UNVERIFIABLE",
+                independent_human_truth="UNVERIFIABLE", confirmatory_inference="NOT RUN")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", type=Path, required=True)
+    parser.add_argument("--expected-sha256")
+    parser.add_argument("--seal", action="store_true")
+    args = parser.parse_args()
+    root = args.release
+    project = Path(__file__).resolve().parents[1]
+    if args.seal:
+        csv, report = manuscript(root, project)
+        (root / "manuscript.csv").write_bytes(csv)
+        (root / "manuscript.md").write_bytes(report)
+        files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in MEMBERS}
+        (root / "manifest.json").write_bytes(encode(dict(schema=1, files=files)))
+    print(json.dumps(verify(root, project, args.expected_sha256), indent=2))
+
+
+if __name__ == "__main__":
+    main()

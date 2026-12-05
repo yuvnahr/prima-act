@@ -1,0 +1,81 @@
+{
+    "schema":  1,
+    "scope":  "Exposed controlled development; no protected inference",
+    "audit_anchor":  "50d673ea2b10d64fa3c5b334b6e5a485760cb55c",
+    "audit_anchor_tree":  "67d5a42f4e3e244753c350b9c9ed1350544033ee",
+    "model_wall_ns":  1218372238700,
+    "budgets":  {
+                    "model_wall_limit_seconds":  5400,
+                    "protected_model_wall_seconds":  0
+                },
+    "environment":  {
+                        "windows":  "Microsoft Windows NT 10.0.26300.0",
+                        "gnu":  "15.2.0 UCRT64",
+                        "controller":  "CPython 3.14.8",
+                        "worker":  "CPython 3.10.11",
+                        "gpu":  "NVIDIA GeForce GTX 1650",
+                        "vram_mib":  4096,
+                        "driver":  "592.82"
+                    },
+    "private_archive":  {
+                            "sha256":  "620fdc1d38a78096322125d8f42963ca877a013f8d7d1137a324eb4a5e167bca",
+                            "archive_bytes":  3564837,
+                            "members":  135,
+                            "raw_bytes":  6032902,
+                            "location":  "restricted local archive",
+                            "tested_round_trip":  "same host"
+                        },
+    "historical":  {
+                       "run_1":  "aggregate-only",
+                       "run_2_replay":  "same-host native seals",
+                       "run_2_manifest":  "6c172f4dc89a9e9ed4fc84c8c66480f3f4a2b1e24527d307f65737e7baf722c2",
+                       "seals":  100,
+                       "pilot_seals":  21,
+                       "seal_members":  300
+                   },
+    "windows_linux_ci":  "https://github.com/yuvnahr/prima-act/actions/runs/47534170928",
+    "packing_source_ci": "https://github.com/yuvnahr/prima-act/actions/runs/47536005440",
+    "external_preflight": {
+        "VersionRAG": {"pinned_source": "d19f2cc37d96dd936a2c18fad63618a55c8f43b2", "isolated_import": true,
+                       "docker_compose": true, "docker_engine": false, "credential_slots_present": 0,
+                       "status": "BLOCKED", "owner_role": "external service operator"},
+        "VersionQA Software": {"exact_original_coordinates": 18773, "chunks": 18935, "status": "PASS"},
+        "VersionQA Legal": {"exact_original_coordinates": 21023, "chunks": 21052, "status": "PASS"}
+    },
+    "observed_profiles":  [
+                              "final-development-v1",
+                              "final-packing-v1"
+                          ],
+    "omitted":  [
+                    "protected calibration",
+                    "held-out or confirmatory inference",
+                    "independent natural study",
+                    "full external VersionRAG service",
+                    "private replay on another host",
+                    "long campaign"
+                ],
+    "scope_claims":  {
+                         "STRICT-RELEASE-v1":  {
+                                                   "status":  "scoped development evidence",
+                                                   "offers":  15,
+                                                   "observed_contract_violations":  0,
+                                                   "source":  "development/observations.json"
+                                               },
+                         "STRICT-REUSE-DELIVERY-v1":  {
+                                                          "status":  "descriptive zero observed delivery difference",
+                                                          "source":  "development/pairs.csv"
+                                                      },
+                         "STRICT-REUSE-INCREMENT-v1":  {
+                                                           "status":  "conditional work savings beyond legacy and one-stage controls",
+                                                           "source":  "development/pairs.csv"
+                                                       },
+                         "STRICT-REUSE-TRANSFER-v1":  {
+                                                          "status":  "not evaluated",
+                                                          "source":  "task-ledger.json"
+                                                      },
+                         "B07-C-B-v1":  {
+                                            "status":  "historical development failures; confirmation not run",
+                                            "source":  "../../docs/mechanism-evidence.md"
+                                        }
+                     }
+}

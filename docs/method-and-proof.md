@@ -11,6 +11,19 @@ A stream orders accepted revisions and applies a contiguous prefix. `Stream.admi
 | Capture snapshot 1 | Pay for ranking and generation | Recover the reader only when retained ranking also qualifies | Check ranking dependencies, rerank on a miss, pack again and independently compare reader inputs | A covered edit can permit release under the separate proved cross-edit contract |
 | Final sample | Freshly approve and require snapshot 1 before original deadline | Same | Same | Report cross-edit outcomes separately |
 
+```mermaid
+flowchart LR
+    A[Rank, pack, read and verify at snapshot 0] --> B[Accept an edit before the final sample]
+    B --> C[Strict restart reranks and reads at snapshot 1]
+    B --> D[Coupled retry reranks when retrieval dependencies changed]
+    B --> E[Independent retry can keep exact reader output after paid reranking]
+    B --> F[Separate certificate checks retrieval invariance across the edit]
+    D --> G[Fresh approval and strict sample at snapshot 1]
+    E --> G
+    C --> G
+    F --> H[Separate validated outcome]
+```
+
 The forced separating fixture changes a record within fixed32's purchased prefix. Both attempts rerank 32 pairs. The edit leaves ranked evidence, packed identities, text and exact reader input unchanged. The default coupled policy makes a second physical reader call. `independent-v2` and `reader-only-v2` each avoid that call, repeat public verification and approve new bytes at the newer frontier. The policies tie in this fixture. A remote-source relevance shift, a new evidence version with the same text, a reduced output allowance and an incompletely stopped reply have independent refusal paths. [Fixture and controls](../tests/test_certificate.py)
 
 ## Transition

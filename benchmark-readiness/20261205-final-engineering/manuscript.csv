@@ -1,0 +1,18 @@
+endpoint,interpretation,source,study,value
+C - B decision targets,Historical protocol,../../docs/benchmarks.md,Original B07,+0.03 point and two-sided lower above 0
+B07 paired sample,Aggregate-only; fixed64 reference,../../docs/mechanism-evidence.md,Run 1,8; offer costs NR
+Primary strict B / C,Full100 reference; historical development,../../docs/development-v2-overnight-results.md,Run 2,1/8 / 0/8
+All compact global strict,Mixed experiments; descriptive census,../../benchmark-results/20261204-031138-d31a4b79/tables.json,Run 2,26/101
+Incomplete retained pairs,No retrospective imputation,../../benchmark-results/20261204-031138-d31a4b79/pairs.json,Run 2,6/57
+Timed train BEIR queries,Three distinct collections; native quality,../20261204-acquisition/checks.json,Acquisition development,25
+Harm under retrieval invariance,Current authority differed while proof held,../../docs/development-v2-baseline.md,Run 1 authority amendment,1 observed counterexample
+coupled,"Controlled, exposed, descriptive",development/observations.json,New strict retry development,3/3 strict; 160 pairs; 147.485 reader CUDA s
+independent,"Controlled, exposed, descriptive",development/observations.json,New strict retry development,3/3 strict; 160 pairs; 116.620 reader CUDA s
+reader,"Controlled, exposed, descriptive",development/observations.json,New strict retry development,3/3 strict; 192 pairs; 118.360 reader CUDA s
+restart,"Controlled, exposed, descriptive",development/observations.json,New strict retry development,3/3 strict; 192 pairs; 177.998 reader CUDA s
+retrieval,"Controlled, exposed, descriptive",development/observations.json,New strict retry development,3/3 strict; 160 pairs; 178.369 reader CUDA s
+rank-only-v1,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
+legacy,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
+source-balanced-v1,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
+Strict causal contrast,Later authorized measurements,task-ledger.json,Independent estimation,NR
+Strict causal contrast,Later authorized measurements,task-ledger.json,Original confirmation,NR

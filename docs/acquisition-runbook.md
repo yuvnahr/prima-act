@@ -152,8 +152,25 @@ For an authorized upstream VersionRAG run, retain the pinned service revision, d
 
 ```powershell
 & $python -m prima_act.benchmarks.versionrag_export software --data datasets `
-    --reservations datasets/quick-development-reservations.json --receipt private/versionrag-software-run.json `
+    --reservations datasets/quick-development-reservations.json --development-approval private/approved-reservations.json `
+    --development-approval-sha256 '<trusted authorization SHA-256>' --development-use-journal private/versionrag-use `
+    --receipt private/versionrag-software-run.json `
     --out datasets/labels/versionrag-software.json
 ```
+
+On an authorized service host, check the pinned clean source, isolated interpreter, Docker engine and credential presence. The verifier prints booleans for the credential slots. The command makes no inference calls.
+
+```powershell
+& $python tools/versionrag_preflight.py --upstream '<pinned VersionRAG checkout>' --python '<isolated VersionRAG python.exe>'
+```
+
+From the isolated upstream checkout at `d19f2cc37d96dd936a2c18fad63618a55c8f43b2`, provision with `uv sync --frozen` and the approved service environment. Obtain explicit spending authorization before starting the HTTP API because its startup loads the embedding provider. Start the upstream Neo4j and Qdrant services, then the local HTTP API.
+
+```powershell
+docker compose up -d --wait neo4j qdrant
+uv run --frozen uvicorn versionrag.main:app --host 127.0.0.1 --port 8000
+```
+
+Use the approved pinned software or legal corpus in `/indexing/run`, the approved question strings alone in `/query`, and archive the per-query usage and indexed input identities. Use a dedicated service instance per corpus if requesting reset. Stop the local API with Ctrl+C and run `docker compose down` from that checkout. Keep the upstream volumes if a second authorized run needs the same index. [Upstream service definitions](https://github.com/jofulab/versionrag/tree/d19f2cc37d96dd936a2c18fad63618a55c8f43b2)
 
 The portable verifier recomputes the tracked package checksums, the pinned public input listing, Run 2’s compact census and the matched paired table. Independent trace replay additionally needs local retained cells, approved development inputs and the recorded source revision. Raw corpus bytes, private truth, reviewer identities, model weights and benchmark histories transfer only through the authorized asset store.

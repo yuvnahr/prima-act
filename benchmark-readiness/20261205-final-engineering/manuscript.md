@@ -1,0 +1,25 @@
+# Manuscript evidence
+
+NR indicates unavailable evidence. Keep each endpoint and cohort separate.
+
+| Study | Endpoint | Observation | Interpretation |
+| --- | --- | --- | --- |
+| Original B07 | C - B decision targets | +0.03 point and two-sided lower above 0 | Historical protocol [Source](../../docs/benchmarks.md) |
+| Run 1 | B07 paired sample | 8; offer costs NR | Aggregate-only; fixed64 reference [Source](../../docs/mechanism-evidence.md) |
+| Run 2 | Primary strict B / C | 1/8 / 0/8 | Full100 reference; historical development [Source](../../docs/development-v2-overnight-results.md) |
+| Run 2 | All compact global strict | 26/101 | Mixed experiments; descriptive census [Source](../../benchmark-results/20261204-031138-d31a4b79/tables.json) |
+| Run 2 | Incomplete retained pairs | 6/57 | No retrospective imputation [Source](../../benchmark-results/20261204-031138-d31a4b79/pairs.json) |
+| Acquisition development | Timed train BEIR queries | 25 | Three distinct collections; native quality [Source](../20261204-acquisition/checks.json) |
+| Run 1 authority amendment | Harm under retrieval invariance | 1 observed counterexample | Current authority differed while proof held [Source](../../docs/development-v2-baseline.md) |
+| New strict retry development | coupled | 3/3 strict; 160 pairs; 147.485 reader CUDA s | Controlled, exposed, descriptive [Source](development/observations.json) |
+| New strict retry development | independent | 3/3 strict; 160 pairs; 116.620 reader CUDA s | Controlled, exposed, descriptive [Source](development/observations.json) |
+| New strict retry development | reader | 3/3 strict; 192 pairs; 118.360 reader CUDA s | Controlled, exposed, descriptive [Source](development/observations.json) |
+| New strict retry development | restart | 3/3 strict; 192 pairs; 177.998 reader CUDA s | Controlled, exposed, descriptive [Source](development/observations.json) |
+| New strict retry development | retrieval | 3/3 strict; 160 pairs; 178.369 reader CUDA s | Controlled, exposed, descriptive [Source](development/observations.json) |
+| New fixed-cap MuSiQue | rank-only-v1 | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
+| New fixed-cap MuSiQue | legacy | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
+| New fixed-cap MuSiQue | source-balanced-v1 | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
+| Independent estimation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
+| Original confirmation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
+
+[Paired transitions and missingness bounds](development/pairs.csv) · [Reader work](development/reader-work.svg)
