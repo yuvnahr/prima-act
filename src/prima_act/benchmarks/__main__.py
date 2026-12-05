@@ -14,7 +14,8 @@ from .components import beir_inputs, correction_panel, hotpot_panel, retrieval_p
 from .data import prepare_wiki
 from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
-from .musique import musique_panel
+from .musique import musique_panel, musique_report, retained_train
+from .packing import ORDERS
 from .natural import natural_panel
 from .pilot import model_check, pilot, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
@@ -126,6 +127,10 @@ def main():
     musique = with_model(commands, "musique", "run the B05 MuSiQue-Full paired sufficiency benchmark")
     musique.add_argument("--dataset-root", type=Path, required=True)
     musique.add_argument("--count", type=int, default=100)
+    musique.add_argument("--retained-train", type=Path, help="use only audited, already exposed MuSiQue train groups")
+    musique.add_argument("--candidate-order", choices=sorted(ORDERS))
+    musique_loss = commands.add_parser("musique-loss", help="reconstruct offline support retention from audited MuSiQue traces")
+    musique_loss.add_argument("--run", type=Path, required=True)
     correction = with_model(commands, "correction", "run B06 paired confirmation experiments")
     correction.add_argument("--prepared", type=Path, required=True)
     correction.add_argument("--count", type=int, default=200)
@@ -197,6 +202,9 @@ def main():
         elif args.command == "models":
             acquire_model_profile = acquire_alternate if args.alternate else acquire_models
             result = {"manifest": str(acquire_model_profile(args.root, args.device).resolve())}
+        elif args.command == "musique-loss":
+            losses = []
+            result = dict(summary=musique_report(args.run, losses=losses), offers=losses)
         elif args.command == "report":
             result = campaign_report(args.run, args.out, args.registration, historical_analysis=args.historical_analysis)
         elif args.command == "audit-calibration":
@@ -259,7 +267,11 @@ def main():
                         receipt = hotpot_panel(args.dataset, args.out, serving, count=args.count, external=exposure)
                         result = {key: receipt[key] for key in ("offered", "metrics")}
                     elif args.command == "musique":
-                        result = musique_panel(args.dataset_root, args.out, serving, count=args.count)
+                        require(not args.candidate_order or args.retained_train,
+                                "experimental candidate ordering requires audited train evidence")
+                        retained = retained_train(args.retained_train) if args.retained_train else None
+                        result = musique_panel(args.dataset_root, args.out, serving, count=args.count,
+                                               development_rows=retained, candidate_order=args.candidate_order)
                     elif args.command == "correction":
                         receipt = correction_panel(args.prepared, args.out, serving, count=args.count, natural_path=args.natural)
                         result = {key: receipt[key] for key in ("cases", "natural_cases", "totals")}

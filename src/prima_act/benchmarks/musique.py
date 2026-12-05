@@ -6,6 +6,7 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
+from .._vendor.runtime import Source, atomize
 from ..wire import digest, encode, read_json, require
 from .cells import audit_inference, seal
 from .data import file_hash, source
@@ -64,8 +65,10 @@ def musique_counts(gold, predictions):
     return dict(totals)
 
 
-def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None):
+def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None, candidate_order=None,
+                  deadline_ns=24 * 3600 * NS):
     root, out = Path(root), Path(out)
+    require(type(deadline_ns) is int and 0 < deadline_ns <= 24 * 3600 * NS, "invalid MuSiQue deadline")
     archive_path = root / "musique/release.zip"
     archive_pin = sources()["musique/release.zip"][2]
     require(file_hash(archive_path) == archive_pin, "MuSiQue archive differs from its release pin")
@@ -84,11 +87,14 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     gold_path.write_bytes(b"".join(encode(row) + b"\n" for row in gold))
     predictions, ledger = [], []
     arm = ARMS["C"] | {"retrieval": "native_dense"}
+    if candidate_order is not None:
+        require(development_rows is not None, "experimental MuSiQue packing requires retained development groups")
+        arm["candidate_order"] = candidate_order
     for i, item in enumerate(gold, 1):
         print(f"Progress {i}/{len(gold)} MuSiQue group {(i + 1) // 2}", flush=True)
         records, indices = musique_paragraphs(item)
         key = digest(encode([item["id"], i]))
-        demand = dict(id=key, question=item["question"], arrival=0, deadline=24 * 3600 * NS)
+        demand = dict(id=key, question=item["question"], arrival=0, deadline=deadline_ns)
         spec = dict(demands=[demand], events=[], caps=LIMITS, arm=arm, corpus_sha256=digest(encode(records)))
         trace = run_trace(records, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False, ready_delay_ns=0)
         audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
@@ -114,7 +120,37 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     return {"groups": count, "counts": receipt["counts"], "metrics": metrics}
 
 
-def musique_report(directory):
+def support_loss(item, terminal, records):
+    required = {str(row["idx"]) for row in item["paragraphs"] if row["is_supporting"]} if item["answerable"] else None
+    by_id = {row["source_id"]: row for row in records}
+    loss = None
+    rows = []
+    for attempt in terminal["attempts"]:
+        ranking = attempt.get("ranking")
+        sources = [Source(f"S{i}", id, revision, by_id[id]["text"]) for i, (id, revision) in enumerate(ranking or ())]
+        packing = attempt.get("packing")
+        stages = dict(corpus=set(by_id), dense=set(row[0] for row in attempt["dense_pool"]) if "dense_pool" in attempt else None,
+                      top_ten=set(row[0] for row in ranking) if ranking is not None else None,
+                      atomized={sources[atom.source].source_id for atom in atomize(sources)} if ranking is not None else None,
+                      candidates={sources[atom["source"]].source_id for atom in packing["atoms"]} if packing is not None else None,
+                      packed={span["source_id"] for span in attempt["packed_records"]} if "packed_records" in attempt else None)
+        missing = {stage: sorted(required - ids) if required is not None and ids is not None else None
+                   for stage, ids in stages.items()}
+        first = next((stage for stage, ids in missing.items() if ids), None)
+        loss = first if loss is None else loss
+        spans = attempt.get("packed_records", ())
+        paragraphs = {id: dict(covered=len({offset for span in spans if span["source_id"] == id
+                                            for offset in range(span["start"], span["end"])}),
+                               full=len(by_id[id]["text"])) for id in sorted(required or ()) if id in by_id}
+        rows.append(dict(missing_paragraphs=missing, first_measurable_loss=first, outcome=attempt["outcome"],
+                         packed_whole_paragraph_coordinates=paragraphs, prompt_tokens=packing["tokens"] if packing else None,
+                         substantive_proposals=sum(row["answer"] != "UNKNOWN" for row in attempt["candidates"]),
+                         exact_support_feasibility=None, gold_minimal_spans=None))
+    return dict(offer=terminal["id"], answerable=item["answerable"], support_paragraphs=sorted(required) if required is not None else None,
+                terminal=terminal["outcome"], first_measurable_loss=loss, attempts=rows)
+
+
+def musique_report(directory, *, losses=None):
     receipt = read_json((directory / "receipt.json").read_bytes())
     paths = [directory / name for name in ("gold-subset.jsonl", "predictions.jsonl", "official-metrics.json")]
     require(receipt["source_sha256"] == sources()["musique/release.zip"][2]
@@ -141,7 +177,16 @@ def musique_report(directory):
         terminal, = trace["rows"]
         require(link["outcome"] == terminal["outcome"] and predicted == musique_prediction(item["id"], terminal, indices),
                 "MuSiQue paragraph predictions differ from released evidence")
+        if losses is not None:
+            losses.append(support_loss(item, terminal, records) | {"trace_sha256": link["trace_sha256"]})
     counts = musique_counts(gold, predictions)
     metrics = read_json(paths[2].read_bytes())
     require(receipt["counts"] == counts and receipt["metrics"] == metrics, "MuSiQue results differ from their report")
     return dict(groups=receipt["groups"], **counts, **metrics)
+
+
+def retained_train(directory):
+    quick = read_json((directory / "quick-receipt.json").read_bytes())
+    require(quick["split"] == "train", "packing comparison requires an already exposed MuSiQue training panel")
+    musique_report(directory)
+    return [read_json(line) for line in (directory / "gold-subset.jsonl").read_bytes().splitlines()]

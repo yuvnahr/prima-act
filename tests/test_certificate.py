@@ -291,6 +291,20 @@ def test_exact_reader_reuse_refusals_keep_original_ledger(change, out_cap, stop,
     cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
 
 
+def test_candidate_order_is_replayed_from_current_sources():
+    arm = dict(FIXED, scoring_profile=PROFILE, candidate_order="source-balanced-v1")
+    trace, demands = controlled([], arm)
+    row, = trace["rows"]
+    attempt, = row["attempts"]
+    assert attempt["packing"]["candidate_order"] == "source-balanced-v1"
+    spec = dict(demands=demands, events=[], arm=arm, caps=CAPS, reader_output_cap=48,
+                certificate=configuration(arm, CAPS), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+    attempt["packing"]["candidate_order"] = "rank-only-v1"
+    with pytest.raises(ValueError, match="candidate order differs"):
+        cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
 def test_shared_embedding_setup_is_bounded_and_order_independent(tmp_path):
     arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
                                                              min_reader_ns=0, strict_reuse=False))

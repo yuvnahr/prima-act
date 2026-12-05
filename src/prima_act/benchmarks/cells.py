@@ -7,13 +7,14 @@ from random import Random
 from time import perf_counter_ns
 from uuid import uuid4
 
-from .._vendor.runtime import Source, atomize, graph_for, greedy, pack, utility_scores
+from .._vendor.runtime import Source, greedy, pack, utility_scores
 from .._vendor.selector import closure, prompt
 from ..native import WIRE_CAP, Usage
 from ..wire import digest, encode, read_json, require
 from .certificate import compute_delta, configuration
 from .data import citation, file_hash, normalize, source, valid_citation, write_json
 from .embedding_cache import profile as embedding_profile
+from .packing import candidates as packing_candidates
 from .pilot import SEEDS, select_units, wiki_labels
 from .replay import NS, run_trace
 from .scoring import score_trace
@@ -267,8 +268,9 @@ def audit_inference(trace, spec, records):
             if packing := attempt.get("packing"):
                 ranking = [tuple(row) for row in attempt["ranking"]]
                 sources = [Source(f"S{i}", key[0], key[1], current[key]["text"]) for i, key in enumerate(ranking)]
-                atoms = atomize(sources)[:10]
-                graph = graph_for(sources, atoms)
+                order = spec["arm"].get("candidate_order")
+                atoms, graph = packing_candidates(sources, order)
+                require(packing.get("candidate_order") == order, "packing candidate order differs from its frozen arm")
                 require(packing["graph"] == {str(key): sorted(values) for key, values in graph.items()}
                         and packing["utility"] == utility_scores(offer["question"], sources, atoms)
                         and packing["tokens"] <= spec["caps"]["prompt_tokens"], "packing graph, utility or cap differs")
@@ -276,7 +278,7 @@ def audit_inference(trace, spec, records):
                 require(packing["method"] == spec["arm"].get("packing", "closure")
                         and (packing["method"] == "sentence" or set(selected) == closure(selected, graph)),
                         "selected evidence violates the pack, graph or arm policy")
-                if spec.get("certificate"):
+                if spec.get("certificate") or order:
                     tape = iter(attempt["packing_token_counts"])
 
                     def count(text):

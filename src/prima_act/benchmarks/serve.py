@@ -5,12 +5,13 @@ from functools import lru_cache
 from math import isfinite
 from time import perf_counter_ns
 
-from .._vendor.runtime import Source, atomize, graph_for, greedy, utility_scores
+from .._vendor.runtime import Source, greedy, utility_scores
 from ..native import Usage, WIRE_CAP
 from ..wire import digest, encode, read_json, require
 from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
 from .embedding_cache import prime
+from .packing import candidates as packing_candidates
 from .retrieval import Lexical, reciprocal_rank, rerank
 from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis, exact_reader_binding,
                          exact_reply, policy as serving_policy, reader_binding, repair_reason, retrieval_binding,
@@ -191,12 +192,11 @@ class Serving:
         trace["ranking"] = ranking
         barrier("post_retrieval")
         sources = [Source(f"S{i}", key[0], key[1], records[key]["text"]) for i, key in enumerate(ranking)]
-        atoms = atomize(sources)[:10]
-        graph = graph_for(sources, atoms)
+        atoms, graph = packing_candidates(sources, arm.get("candidate_order"))
         packing = arm.get("packing", "closure")
         scores = utility_scores(question, sources, atoms)
         count = self.count
-        if arm.get("scoring_profile"):
+        if arm.get("scoring_profile") or "candidate_order" in arm:
             trace["packing_token_counts"] = tape = []
 
             def count(text):
@@ -209,6 +209,8 @@ class Serving:
         trace["packing"] = dict(tokens=packed["tokens"], selected=packed["selected"], status=packed["status"],
                                 atoms=[asdict(atom) for atom in atoms], graph={str(k): sorted(v) for k, v in graph.items()},
                                 utility=scores, method=packing)
+        if "candidate_order" in arm:
+            trace["packing"]["candidate_order"] = arm["candidate_order"]
         barrier("post_selection")
         if packed["status"] != "selected_unverified":
             return complete(packed["status"])

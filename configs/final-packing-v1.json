@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "purpose": "development_only",
+  "id": "final-packing-v1",
+  "source": "previously exposed original MuSiQue train cohort",
+  "retained_gold_sha256": "bcad0a9de0a7cca92179934b224679da7b39f19ee4f4d3d42fc16e05641a629b",
+  "retained_receipt_sha256": "f8076bbf7c7fe15910debcecf964fe3bec82c98572771633f898519a6c375866",
+  "models_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+  "groups": 1,
+  "selection": "first group under the published deterministic stratified procedure",
+  "arms": ["rank-only-v1", "legacy", "source-balanced-v1"],
+  "deadline_seconds": 120,
+  "model_wall_seconds": 900,
+  "reserve_seconds": 45,
+  "offline_diagnostic": "one sufficient-context reader call if complete official supporting paragraphs fit the same serving token limit"
+}

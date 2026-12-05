@@ -8,6 +8,7 @@ from time import perf_counter_ns, process_time_ns
 
 from ..wire import digest, encode, require
 from .data import validate_source
+from .packing import ORDERS
 from .retrieval import FIXED
 
 PROFILE = "cpu-singleton-f32-fsum-v1"
@@ -33,13 +34,18 @@ def with_certificate(arm, mode="cert100", *, admission=None):
 
 def validate_arm(arm):
     profile = arm.get("scoring_profile")
+    if "candidate_order" in arm:
+        require(not arm.get("certificate_mode") and arm.get("strict") is True and arm["candidate_order"] in ORDERS
+                and arm.get("packing", "closure") in {"closure", "coalesced"}
+                and (profile is not None or arm.get("retrieval") == "native_dense"),
+                "experimental candidate ordering requires a dependency-closed strict arm")
     if profile is None:
         require(not any(key.startswith("certificate_") for key in arm), "certificate requires canonical retrieval")
         return False
     mode = arm.get("certificate_mode")
     require(profile == PROFILE and arm.get("strict") is True and arm.get("retrieval") in POLICIES
             and set(arm) <= {"strict", "retry", "retrieval", "recheck", "packing", "scoring_profile",
-                             "certificate_mode", "certificate_admission", "serving_v2"}
+                             "certificate_mode", "certificate_admission", "serving_v2", "candidate_order"}
             and type(arm.get("retry")) is bool and type(arm.get("recheck")) is bool
             and arm.get("packing", "closure") in ("closure", "sentence", "coalesced")
             and ("certificate_mode" not in arm or mode in MODES), "unsupported canonical arm")
