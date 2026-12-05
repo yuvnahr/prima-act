@@ -194,6 +194,7 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
             reasons.append("degenerate_or_undefined_yield_interval")
             contrast.update(ci95=None, lower95=None, upper95=None)
     can_claim = (claim_resolution and not bad and contrast["clusters"] > 1) if historical else not reasons
+    useful_gain = can_claim and contrast["point"] >= point_gain and contrast["ci95"][0] > 0
     efficiency_result = None
     if efficiency is not None:
         measure = efficiency["measure"]
@@ -209,7 +210,7 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                          and ratio["upper95"] < efficiency["ratio_ceiling"])
         efficiency_result = dict(criterion=efficiency, quality_lower95=contrast["lower95"], cost_ratio=ratio,
                                  quality_margin_passed=quality_pass, gpu_margin_passed=cost_pass,
-                                 supported=can_claim and quality_pass and cost_pass)
+                                 supported=can_claim and (historical or not useful_gain) and quality_pass and cost_pass)
     independent_singletons = len({key[0] for key in pairs}) == len(pairs)
     decision = {} if historical else dict(analysis=analysis, decision_reasons=reasons, semantic_harm=semantic_harm,
                                           ambiguous_publications=ambiguous_publications)
@@ -217,5 +218,4 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                 strata={key: {arm: dict(value) for arm, value in group.items()} for key, group in strata.items()},
                 wins=transitions[1], losses=transitions[-1], ties=transitions[0],
                 mcnemar_p=mcnemar(transitions[1], transitions[-1]) if independent_singletons else None,
-                invalid_strict_certifications=bad, useful_gain=can_claim
-                and contrast["point"] >= point_gain and contrast["ci95"][0] > 0, efficiency=efficiency_result, **decision)
+                invalid_strict_certifications=bad, useful_gain=useful_gain, efficiency=efficiency_result, **decision)
