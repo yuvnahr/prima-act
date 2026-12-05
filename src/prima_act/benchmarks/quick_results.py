@@ -24,7 +24,7 @@ LIMIT = 24 * 1024**2
 COUNTERS = {"pairs", "certificate_pairs", "reader_calls", "output_tokens", "work", "applications", "primitives",
             "verifications", "bytes", "reader_cuda_stream_ns", "dense", "lexical_index", "lexical_tail", "rerank",
             "packing", "reader", "verification", "reuse_reader_binding", "reuse_reader_lookup",
-            "reuse_retrieval_inputs", "reuse_rerank"}
+            "reuse_retrieval_inputs", "reuse_rerank", "reuse_reader_tokenize"}
 RESULTS = ("success", "validated_success", "application_success", "published", "certified", "ambiguous",
            "harmful", "originally_wrong", "timely", "fresh", "correct", "complete", "legacy_success",
            "attempt_count", "queue_ns", "terminal_ns", "service_ns", "deadline")

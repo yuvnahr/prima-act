@@ -83,8 +83,12 @@ class Worker:
     def count(self, prompt):
         return self.call("count", prompt=prompt)
 
-    def generate(self, prompt, max_new_tokens):
-        return self.call("generate", prompt=prompt, max_new_tokens=max_new_tokens)
+    def reader_ids(self, prompt):
+        return self.call("reader_ids", prompt=prompt)
+
+    def generate(self, prompt, max_new_tokens, *, expected_ids=None):
+        inputs = {} if expected_ids is None else {"expected_ids": expected_ids}
+        return self.call("generate", prompt=prompt, max_new_tokens=max_new_tokens, **inputs)
 
     def entailment(self, premise, claims):
         return self.call("entailment", premise=premise, claims=claims)

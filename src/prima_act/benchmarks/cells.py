@@ -19,7 +19,7 @@ from .replay import NS, run_trace
 from .scoring import score_trace
 from .retrieval import Lexical, rerank
 from .serve import ARMS, DIAGNOSTICS, FINALS, INSTRUCTION, parse_candidate
-from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis,
+from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis, exact_reader_binding,
                          policy as serving_policy, reader_binding, repair_reason, retrieval_binding, reused_reply)
 from .trace_audit import audit_trace
 
@@ -199,6 +199,7 @@ def audit_inference(trace, spec, records):
     initial = {(row["source_id"], row["revision"]): row for row in records}
     index_cache = {}
     v2 = serving_policy(spec["arm"])
+    reuse_policy = v2.get("reuse_policy") if v2 else None
     for terminal in trace["rows"]:
         pair_remaining = spec["caps"]["pairs"]
         spent = Counter()
@@ -220,7 +221,8 @@ def audit_inference(trace, spec, records):
                     "retained neural pool contains an unavailable revision")
             reusable = None
             if v2 and v2["strict_reuse"]:
-                binding = retrieval_binding(offer, current, spec["arm"], spec.get("model"), pool, attempt["dense_scores"])
+                binding = None if reuse_policy == "reader-only-v2" else retrieval_binding(
+                    offer, current, spec["arm"], spec.get("model"), pool, attempt["dense_scores"])
                 require(attempt["reuse_inputs"] == binding, "strict retry dependencies differ")
                 if previous:
                     require(previous["outcome"] == "stale_frontier" and previous["frontier"] < frontier
@@ -228,11 +230,18 @@ def audit_inference(trace, spec, records):
                             "reuse source was not a stale attempt")
                     if binding and binding == previous["reuse_inputs"] and not previous["retrieval"]["incomplete"]:
                         reusable = previous
-                    require(attempt["reuse"] == dict(version=1, source_frontier=previous["frontier"],
+                    receipt = dict(version=1, source_frontier=previous["frontier"],
                             source_approval_sha256=digest(encode(previous["approved"])) if previous["approved"] else None,
                             retrieval_sha256=binding,
-                            reused_pairs=previous["retrieval"]["pairs"] if reusable else 0),
-                            "reuse receipt differs from the source attempt and rebuilt ranking")
+                            reused_pairs=previous["retrieval"]["pairs"] if reusable else 0)
+                    if reuse_policy:
+                        reason = ("stage_disabled" if reuse_policy == "reader-only-v2" else
+                                  "unavailable_dependencies" if not binding else
+                                  "changed_dependencies" if binding != previous["reuse_inputs"] else
+                                  "hit" if reusable else "incomplete_source")
+                        receipt.update(version=2, policy=reuse_policy, demand=offer["id"],
+                                       source_retrieval_sha256=previous["reuse_inputs"], retrieval_decision=reason)
+                    require(attempt["reuse"] == receipt, "reuse receipt differs from the source attempt and rebuilt ranking")
                 else:
                     require("reuse" not in attempt, "first attempt cannot reuse a stale approval")
             else:
@@ -300,7 +309,8 @@ def audit_inference(trace, spec, records):
                 expected = [parse_candidate(reply["text"], selected, terminal["id"], frontier) for reply in generated]
                 require(attempt["candidates"] == expected, "candidates differ from retained generation")
             if v2 and "prompt" in attempt:
-                audit_generation(attempt, spec, offer, selected, spent, v2, reusable)
+                reader_source = previous if reuse_policy in {"independent-v2", "reader-only-v2"} else reusable
+                audit_generation(attempt, spec, offer, selected, spent, v2, reader_source)
             else:
                 require("generation_v2" not in attempt and len(paid_reader) == len(generated),
                         "unexpected v2 generation evidence")
@@ -422,6 +432,7 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
             "invalid v2 reader configuration or admissions")
     remaining_tokens = caps["output_tokens"] - prior["output_tokens"]
     paid_calls = prior["reader_calls"]
+    policy = v2.get("reuse_policy")
     for i, entry in enumerate(decisions):
         estimate = v2["min_reader_ns"] if i and mode in {"lazy", "targeted"} else 0
         tick, tokens, output_cap = entry["tick"], entry["prompt_tokens"], entry["output_cap"]
@@ -432,12 +443,35 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
                 "invalid v2 reader admission sample")
         binding = None
         reused = None
-        if v2["strict_reuse"]:
-            reason = generation.get("first_rejection")
+        exact = policy in {"independent-v2", "reader-only-v2"} and tokens <= caps["prompt_tokens"]
+        legacy = v2["strict_reuse"] and not policy
+        if exact or legacy:
+            reason = generation.get("first_rejection") if i else None
             text = (base if not i else alternate_prompt(base, mode, reason) if mode in {"lazy", "targeted"}
                     else base + ALTERNATE)
-            binding = reader_binding(text, output_cap, tokens, attempt["packed_records"], spec.get("model"))
-            reused = reused_reply(previous, i, binding)
+            if legacy:
+                binding = reader_binding(text, output_cap, tokens, attempt["packed_records"], spec.get("model"))
+                reused = reused_reply(previous, i, binding)
+            else:
+                binding = exact_reader_binding(offer, text, output_cap, tokens, entry.get("token_ids"),
+                                               attempt["packed_records"], spec.get("model"), i, reason)
+                source = previous.get("reader", []) if previous else []
+                if not previous:
+                    disposition = "initial_attempt"
+                elif i >= len(source):
+                    disposition = "source_call_absent"
+                elif source[i].get("stop") not in {"eos", "token_limit"}:
+                    disposition = "source_call_incomplete"
+                elif source[i].get("binding") != binding:
+                    disposition = "changed_dependencies"
+                else:
+                    disposition = "hit"
+                    reused = {key: source[i][key] for key in ("text", "prompt", "input_tokens", "output_tokens", "binding", "stop")}
+                    reused["reused_sha256"] = digest(encode(source[i]))
+                require(entry.get("binding") == binding and entry.get("reuse_decision") == disposition,
+                        "exact reader dependencies differ from the source call")
+        if not exact:
+            require(not {"token_ids", "binding", "reuse_decision"} & entry.keys(), "unexpected exact reader evidence")
         expected = ("prompt_budget" if tokens > caps["prompt_tokens"] else
                     "reader_budget" if not reused and (output_cap == 0 or paid_calls >= caps["reader_calls"]) else
                     "reader_slack" if tick + (0 if reused else estimate) >= offer["deadline"] else

@@ -12,8 +12,9 @@ from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
 from .embedding_cache import prime
 from .retrieval import Lexical, reciprocal_rank, rerank
-from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis,
-                         policy as serving_policy, reader_binding, repair_reason, retrieval_binding, reused_reply)
+from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis, exact_reader_binding,
+                         exact_reply, policy as serving_policy, reader_binding, repair_reason, retrieval_binding,
+                         retrieval_disposition, reused_reply)
 
 INSTRUCTION = ('\nReturn just JSON with "answer" (string), "claims" (a list of short factual statements supporting '
                'the answer), and "citations" (a list of evidence labels, e.g. ["E1"]). '
@@ -95,6 +96,9 @@ class Serving:
     def attempt(self, demand, records, frontier, arm, caps, account, barrier=lambda _phase: None, *, previous=None):
         question, request = demand["question"], demand["id"]
         v2 = serving_policy(arm)
+        reuse_policy = v2.get("reuse_policy") if v2 else None
+        if reuse_policy:
+            require(not demand.get("archive") and not demand.get("as_of"), "versioned reuse is latest-only")
         timing = {}
         trace = dict(frontier=frontier, stages_ns=timing, batches=[], candidates=[], charges={})
         used = Counter()
@@ -138,8 +142,9 @@ class Serving:
         policy = arm["retrieval"]
         reusable = None
         if v2 and v2["strict_reuse"]:
-            binding = measure("reuse_retrieval_inputs", retrieval_binding, demand, records, arm,
-                              self.worker.provenance, pool, trace["dense_scores"])
+            binding = None if reuse_policy == "reader-only-v2" else measure(
+                "reuse_retrieval_inputs", retrieval_binding, demand, records, arm,
+                self.worker.provenance, pool, trace["dense_scores"])
             trace["reuse_inputs"] = binding
             if previous is not None:
                 require(previous["outcome"] == "stale_frontier" and previous["frontier"] < frontier
@@ -150,6 +155,11 @@ class Serving:
                 trace["reuse"] = dict(version=1, source_frontier=previous["frontier"],
                                       source_approval_sha256=digest(encode(previous["approved"])) if previous["approved"] else None,
                                       retrieval_sha256=binding, reused_pairs=0)
+                if reuse_policy:
+                    trace["reuse"].update(version=2, policy=reuse_policy, demand=request,
+                                          source_retrieval_sha256=previous.get("reuse_inputs"),
+                                          retrieval_decision="stage_disabled" if reuse_policy == "reader-only-v2" else
+                                          retrieval_disposition(binding, previous))
         if policy in ("native_dense", "hybrid"):
             ranking = pool[:10] if policy == "native_dense" else reciprocal_rank(pool, self.lexical.rank(question))
         else:
@@ -214,11 +224,20 @@ class Serving:
         if v2:
             trace["generation_v2"] = dict(decision=None, diagnostics=[], admission=[], winner=None)
 
-        def generate(candidate_prompt, expected_tokens, *, estimate=0):
+        def generate(candidate_prompt, expected_tokens, *, estimate=0, repair=None):
             output_budget = min(self.output_cap, caps["output_tokens"] - account["output_tokens"] - used["output_tokens"])
             binding = None
             reused = None
-            if v2 and v2["strict_reuse"]:
+            ids = None
+            extra = {}
+            if reuse_policy in {"independent-v2", "reader-only-v2"} and expected_tokens <= caps["prompt_tokens"]:
+                ids = measure("reuse_reader_tokenize", self.worker.reader_ids, candidate_prompt)
+                binding = measure("reuse_reader_binding", exact_reader_binding, demand, candidate_prompt,
+                                  output_budget, expected_tokens, ids, trace["packed_records"],
+                                  self.worker.provenance, len(replies), repair)
+                reused, disposition = measure("reuse_reader_lookup", exact_reply, previous, len(replies), binding)
+                extra = dict(token_ids=ids, binding=binding, reuse_decision=disposition)
+            elif v2 and v2["strict_reuse"] and not reuse_policy:
                 binding = measure("reuse_reader_binding", reader_binding, candidate_prompt, output_budget,
                                   expected_tokens, trace["packed_records"], self.worker.provenance)
                 reused = measure("reuse_reader_lookup", reused_reply, reusable, len(replies), binding)
@@ -232,7 +251,8 @@ class Serving:
                     denial = denial or "reader_slack"
                 if accepted is not None and accepted != frontier:
                     denial = denial or "stale_before_reader"
-                extra = {"accepted": accepted} if accepted is not None else {}
+                if accepted is not None:
+                    extra["accepted"] = accepted
                 trace["generation_v2"]["admission"].append(
                     dict(tick=tick, prompt_tokens=expected_tokens, output_cap=output_budget, denial=denial, **extra))
             if denial:
@@ -244,7 +264,8 @@ class Serving:
                 if v2 and v2.get("journal_reader"):
                     barrier(f"paid_reader_{len(replies)}")
                 try:
-                    generated = measure("reader", self.worker.generate, candidate_prompt, output_budget)
+                    kwargs = {} if ids is None else {"expected_ids": ids}
+                    generated = measure("reader", self.worker.generate, candidate_prompt, output_budget, **kwargs)
                 except (OSError, RuntimeError) as exc:
                     if not v2 or not v2.get("journal_reader"):
                         raise
@@ -289,7 +310,7 @@ class Serving:
                 return None
             alternate = alternate_prompt(prompt, mode, reason)
             refusal = generate(alternate, measure("packing", self.worker.count, alternate),
-                               estimate=v2["min_reader_ns"])
+                               estimate=v2["min_reader_ns"], repair=reason)
             if refusal:
                 generation["decision"] = refusal
                 return None

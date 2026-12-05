@@ -219,6 +219,78 @@ def test_strict_retry_rebuilds_snapshot_and_replays_reuse(retrieval, index, expe
         cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
 
 
+@pytest.mark.parametrize("mode,expected", [
+    (None, (64, 2)), ("independent-v2", (64, 1)), ("reader-only-v2", (64, 1)), ("retrieval-only-v2", (64, 2)),
+])
+def test_paid_reranking_keeps_exact_reader_opportunity(mode, expected):
+    serving = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=True,
+                   early_exit=True, journal_reader=True)
+    if mode:
+        serving["reuse_policy"] = mode
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=serving)
+    change = edit(identity="s020")
+
+    class Reader(Model):
+        def reader_ids(self, prompt):
+            return [int(digest(word.encode())[:8], 16) for word in prompt.split()]
+
+        def generate(self, prompt, max_new_tokens, *, expected_ids=None):
+            assert expected_ids is None or expected_ids == self.reader_ids(prompt)
+            return super().generate(prompt, max_new_tokens) | {"stop": "eos"}
+
+    trace, demands = controlled([change], arm, engine=Serving(Reader(), Native()))
+    row, = trace["rows"]
+    first, second = row["attempts"]
+    assert first["dense_pool"] != second["dense_pool"]
+    assert first["reuse_inputs"] != second["reuse_inputs"] or mode == "reader-only-v2"
+    assert first["prompt"] == second["prompt"] and first["packed_records"] == second["packed_records"]
+    assert (row["used"]["pairs"], row["used"]["reader_calls"]) == expected
+    assert second["charges"]["verifications"] == 2
+    assert row["outcome"] == "published" and second["approved"]["frontier"] == 1
+    spec = dict(demands=demands, events=[change], arm=arm, caps=CAPS, reader_output_cap=48,
+                certificate=configuration(arm, CAPS), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+    if expected[1] == 1:
+        second["generation_v2"]["admission"][0]["token_ids"][0] += 1
+        with pytest.raises(ValueError, match="exact reader dependencies"):
+            cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
+@pytest.mark.parametrize("change,out_cap,stop,expected", [
+    ("none", 192, "eos", "hit"),
+    ("version", 192, "eos", "changed_dependencies"),
+    ("none", 52, "eos", "changed_dependencies"),
+    ("none", 192, "other", "source_call_incomplete"),
+])
+def test_exact_reader_reuse_refusals_keep_original_ledger(change, out_cap, stop, expected):
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(
+        generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=True, early_exit=True,
+        journal_reader=True, reuse_policy="independent-v2"))
+
+    class Reader(Model):
+        def reader_ids(self, prompt):
+            return list(range(self.count(prompt)))
+
+        def generate(self, prompt, max_new_tokens, *, expected_ids=None):
+            assert expected_ids == self.reader_ids(prompt)
+            return super().generate(prompt, max_new_tokens) | {"stop": stop}
+
+    event = edit()
+    if change == "version":
+        event["record"] = source("s000", "2", RECORDS[0]["text"], "2023-01-01")
+    caps = dict(CAPS, reader_calls=1, output_tokens=out_cap)
+    trace, demands = controlled([event], arm, caps, engine=Serving(Reader(), Native()))
+    row, = trace["rows"]
+    second = row["attempts"][1]
+    receipt = second["generation_v2"]["admission"][0]
+    assert receipt["reuse_decision"] == expected
+    assert row["used"]["reader_calls"] == 1
+    assert row["outcome"] == ("published" if expected == "hit" else "reader_budget")
+    spec = dict(demands=demands, events=[event], arm=arm, caps=caps, reader_output_cap=48,
+                certificate=configuration(arm, caps), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
 def test_shared_embedding_setup_is_bounded_and_order_independent(tmp_path):
     arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
                                                              min_reader_ns=0, strict_reuse=False))

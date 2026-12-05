@@ -186,9 +186,12 @@ class Models:
     def count(self, prompt):
         return len(self.reader_ids(prompt))
 
-    def generate(self, prompt, max_new_tokens):
+    def generate(self, prompt, max_new_tokens, expected_ids=None):
         tokenizer, model, spec = self.load("reader", AutoModelForCausalLM)
-        ids = self.reader_ids(prompt, "pt").to(model.device)
+        ids = self.reader_ids(prompt, "pt")
+        if expected_ids is not None and ids[0].tolist() != expected_ids:
+            raise ValueError("generated reader input differs from the bound token IDs")
+        ids = ids.to(model.device)
         before = perf_counter()
         cuda_start = cuda_end = None
         if model.device.type == "cuda":
@@ -233,7 +236,7 @@ def main():
     models = Models(Path(sys.argv[1]), sys.argv[2])
     operations = {name: getattr(models, name) for name in
                   ("profile", "reset", "index", "retain", "rank", "rerank", "entailment", "count", "generate",
-                   "canonical_encode", "dense_index_profile", "dump_index_vectors", "restore_index_vectors")}
+                   "reader_ids", "canonical_encode", "dense_index_profile", "dump_index_vectors", "restore_index_vectors")}
     for line in sys.stdin.buffer:
         name, cpu = None, process_time_ns()
         try:

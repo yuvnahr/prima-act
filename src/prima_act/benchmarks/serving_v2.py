@@ -5,6 +5,7 @@ from ..wire import digest, encode, read_json, require
 from .retrieval import FIXED
 
 GENERATION = ("eager", "one", "lazy", "targeted")
+REUSE_POLICIES = {"independent-v2", "reader-only-v2", "retrieval-only-v2"}
 ALTERNATE = "\nLook for an alternative that is directly supported by the cited text."
 REPAIR = {
     "invalid_json": "Return one complete JSON object using the requested fields.",
@@ -23,7 +24,7 @@ def policy(arm):
         return None
     value = arm["serving_v2"]
     fields = {"generation", "efficient", "min_reader_ns", "strict_reuse"}
-    require(isinstance(value, dict) and fields <= value.keys() <= fields | {"early_exit", "journal_reader"}
+    require(isinstance(value, dict) and fields <= value.keys() <= fields | {"early_exit", "journal_reader", "reuse_policy"}
             and value["generation"] in GENERATION and type(value["efficient"]) is bool
             and type(value["min_reader_ns"]) is int and value["min_reader_ns"] >= 0
             and type(value["strict_reuse"]) is bool and type(value.get("early_exit", False)) is bool
@@ -33,6 +34,10 @@ def policy(arm):
     require(not value["strict_reuse"] or (arm.get("scoring_profile") and arm["strict"] and arm["retry"]
                                         and not arm.get("certificate_mode")),
             "reuse requires canonical strict retries")
+    if "reuse_policy" in value:
+        require(value["reuse_policy"] in REUSE_POLICIES and value["strict_reuse"]
+                and value.get("early_exit") and value.get("journal_reader"),
+                "versioned reuse requires strict retries, early sampling and dispatch journaling")
     return value
 
 
@@ -115,6 +120,27 @@ def reader_binding(prompt, output_cap, input_tokens, packed_records, model):
                               packed_records=packed_records, model=model, decoding="pinned-greedy-v1")))
 
 
+def exact_reader_binding(demand, prompt, output_cap, tokens, token_ids, packed_records, model, position, repair):
+    require(type(tokens) is int and type(token_ids) is list and len(token_ids) == tokens
+            and all(type(token) is int and token >= 0 for token in token_ids), "invalid retained reader token IDs")
+    require(model and not demand.get("archive") and not demand.get("as_of"), "exact reader binding requires current evidence")
+    return digest(encode(dict(version=2, demand=demand["id"], question=demand["question"], prompt=prompt,
+                              output_cap=output_cap, token_ids=token_ids, packed_records=packed_records, model=model,
+                              position=position, repair=repair, decoding="pinned-greedy-all-one-mask-v1")))
+
+
+def retrieval_disposition(binding, previous):
+    if not previous:
+        return "initial_attempt"
+    if not binding:
+        return "unavailable_dependencies"
+    if binding != previous.get("reuse_inputs"):
+        return "changed_dependencies"
+    if previous["retrieval"]["incomplete"]:
+        return "incomplete_source"
+    return "hit"
+
+
 def reused_reply(previous, position, binding):
     replies = previous.get("reader", ()) if previous else ()
     if position >= len(replies) or replies[position].get("binding") != binding:
@@ -122,3 +148,15 @@ def reused_reply(previous, position, binding):
     reply = replies[position]
     return {key: reply[key] for key in ("text", "prompt", "input_tokens", "output_tokens", "binding", "stop")
             if key in reply} | dict(reused_sha256=digest(encode(reply)))
+
+
+def exact_reply(previous, position, binding):
+    if previous is None:
+        return None, "initial_attempt"
+    replies = previous.get("reader", ())
+    if position >= len(replies):
+        return None, "source_call_absent"
+    if replies[position].get("stop") not in {"eos", "token_limit"}:
+        return None, "source_call_incomplete"
+    reply = reused_reply(previous, position, binding)
+    return (reply, "hit") if reply else (None, "changed_dependencies")
