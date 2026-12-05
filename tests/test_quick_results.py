@@ -82,7 +82,8 @@ def test_push_uses_only_results_commit_and_fresh_clone_can_verify(tmp_path):
     git(work, "config", "user.name", "Results Operator")
     git(work, "config", "user.email", "results@example.test")
     files = (".gitattributes", "src/prima_act/__init__.py", "src/prima_act/wire.py",
-             "src/prima_act/benchmarks/__init__.py", "src/prima_act/benchmarks/quick_results.py")
+             "src/prima_act/benchmarks/__init__.py", "src/prima_act/benchmarks/quick_results.py",
+             "src/prima_act/benchmarks/git_attribution.py", "configs/project-coauthors.txt")
     for filename in files:
         target = work / filename
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +99,9 @@ def test_push_uses_only_results_commit_and_fresh_clone_can_verify(tmp_path):
     run = evidence(work, revision, tree)
     bundle = result.export(run, work / "benchmark-results")
     old = git(work, "diff", "--cached", "--name-only").stdout
-    result.push(work, bundle, "origin")
+    attribution = work / "configs/project-coauthors.txt"
+    result.push(work, bundle, "origin", attribution=attribution)
+    result.push(work, bundle, "origin", attribution=attribution)
     result.push(work, bundle, "origin")
     assert git(work, "diff", "--cached", "--name-only").stdout == old == "unrelated.txt\n"
     assert git(work, "rev-parse", "HEAD").stdout.strip() == revision
@@ -107,6 +110,14 @@ def test_push_uses_only_results_commit_and_fresh_clone_can_verify(tmp_path):
     changed = git(fresh, "diff", "--name-only", "HEAD^").stdout.splitlines()
     assert set(changed) == {f"benchmark-results/{RUN}/{name}" for name in result.FILES | {"manifest.json"}}
     assert git(fresh, "show", "-s", "--format=%an <%ae>").stdout.strip() == "Results Operator <results@example.test>"
+    assert git(fresh, "show", "-s", "--format=%cn <%ce>").stdout.strip() == "Results Operator <results@example.test>"
+    parsed = subprocess.run(["git", "interpret-trailers", "--parse"], cwd=fresh, text=True, check=True,
+                            input=git(fresh, "show", "-s", "--format=%B").stdout, capture_output=True)
+    assert parsed.stdout.splitlines() == attribution.read_text(encoding="utf-8").splitlines()
+    modified = tmp_path / "modified-attribution.txt"
+    modified.write_text(attribution.read_text(encoding="utf-8").replace("K Rajeev", "A different author"), encoding="utf-8")
+    with pytest.raises(ValueError, match="exact configured co-author trailer block"):
+        result.push(work, bundle, "origin", attribution=modified)
     process = subprocess.run([sys.executable, "-S", "-m", "prima_act.benchmarks.quick_results",
                               "--verify", f"benchmark-results/{RUN}"], cwd=fresh,
                              env=os.environ | {"PYTHONPATH": str(fresh / "src")}, capture_output=True, timeout=25)

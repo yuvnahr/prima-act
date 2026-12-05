@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Verify')][string]$VerifyBundle,
     [Parameter(Mandatory, ParameterSetName = 'Import')][string]$ImportZip,
     [Parameter(ParameterSetName = 'Id')][Parameter(ParameterSetName = 'Path')][switch]$Push,
+    [Parameter(ParameterSetName = 'Id')][Parameter(ParameterSetName = 'Path')][string]$Attribution,
     [string]$Remote = 'origin',
     [string]$ControllerPython,
     [double]$SetupSeconds = -1
@@ -27,6 +28,7 @@ if ($ImportZip) {
 } else {
     if ($RunId) { $RunPath = Join-Path (Join-Path $root 'runs/quick-benchmarks') $RunId }
     if ($Push) { $command += @('--push', '--remote', $Remote) }
+    if ($Attribution) { $command += @('--attribution', (Resolve-Path -LiteralPath $Attribution).Path) }
     $command += @('--run', (Resolve-Path -LiteralPath $RunPath).Path)
     if ($SetupSeconds -ge 0) {
         $command += @('--setup-seconds', $SetupSeconds.ToString([Globalization.CultureInfo]::InvariantCulture))

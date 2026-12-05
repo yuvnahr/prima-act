@@ -13,6 +13,7 @@ from time import perf_counter
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from ..wire import digest, encode, require
+from .git_attribution import audit_commit, coauthors, commit_message
 
 RUN_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{8}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
@@ -344,8 +345,9 @@ def archive_inventory(run, destination):
         stream.write(encode(dict(schema=1, kind="local-raw-inventory", run=run.name, files=rows)))
 
 
-def push(root, bundle, remote):
+def push(root, bundle, remote, *, attribution=None):
     meta = verify(bundle)
+    expected = coauthors(attribution) if attribution else ()
     revision, tree = meta["source_revision"], meta["source_tree"]
     require(revision and tree and meta["source_dirty"] is False, "publication requires evidence from a clean source revision")
     branch = f"results/{bundle.name}"
@@ -370,6 +372,7 @@ def push(root, bundle, remote):
             commit = published[0]
             git(checkout, "fetch", "--quiet", "--no-tags", write_url, ref)
             git(checkout, "checkout", "--quiet", "--detach", commit)
+            audit_commit(checkout, commit, expected)
             changed = git(checkout, "diff-tree", "--no-commit-id", "--name-only", "-r", commit).stdout.splitlines()
             require(git(checkout, "rev-list", "--parents", "-n", "1", commit).stdout.split()[1:] == [revision]
                     and set(changed) == {f"{relative}/{key}" for key in FILES | {"manifest.json"}} and
@@ -384,9 +387,13 @@ def push(root, bundle, remote):
         staged = git(checkout, "diff", "--cached", "--name-only", "-z").stdout.rstrip("\0").split("\0")
         require(set(staged) == {f"{relative}/{key}" for key in FILES | {"manifest.json"}}, "unexpected staged files")
         print("\n".join(staged), flush=True)
-        git(checkout, "commit", "--quiet", "-m", f"Record development benchmark {bundle.name}", env=os.environ | identities)
+        message = commit_message(checkout, f"Record development benchmark {bundle.name}", expected)
+        git(checkout, "commit", "--quiet", "--cleanup=verbatim", "-m", message, env=os.environ | identities)
         commit = git(checkout, "rev-parse", "HEAD").stdout.strip()
+        audit_commit(checkout, commit, expected)
         git(checkout, "push", "--", write_url, f"{commit}:{ref}")
+        require(git(checkout, "ls-remote", "--heads", write_url, ref).stdout.split() == [commit, ref],
+                "published results revision differs on the remote")
         print(f"Published {branch} at {commit}")
 
 
@@ -399,9 +406,12 @@ def main():
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--push", action="store_true")
     parser.add_argument("--remote", default="origin")
+    parser.add_argument("--attribution", type=Path, help="co-author trailer manifest for explicit publication")
     parser.add_argument("--setup-seconds", type=float)
     parser.add_argument("--archive-inventory", type=Path)
     args = parser.parse_args()
+    if args.attribution and not args.push:
+        parser.error("--attribution needs --push")
     if args.verify or args.import_zip:
         if args.push:
             parser.error("--push needs --run")
@@ -421,7 +431,7 @@ def main():
     archive(bundle, args.run / "portable-results.zip")
     if args.push:
         try:
-            push(args.root, bundle, args.remote)
+            push(args.root, bundle, args.remote, attribution=args.attribution)
         except subprocess.CalledProcessError as exc:
             raise SystemExit(f"Git publication failed (exit {exc.returncode}). Review Git access or transfer portable-results.zip.")
 
