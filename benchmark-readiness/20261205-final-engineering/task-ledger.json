@@ -447,13 +447,23 @@
                         }
                     ],
     "measured_revisions": ["5a5139a5588b35eaa0f53b4c19204b5ce17f85e8", "8181731fab828fb8d497ef90a3b3b631c30ec9b6"],
-    "tested_closeout_source": "9108d87518b64ec1a5ccb99abf42791033e30f0d",
+    "tested_closeout_source": "0b5524b0addc81de3c5f31b6306a98bb3ff5bfa4",
+    "local_verification": {
+        "windows_python_passed": 260,
+        "fresh_clone_preceding_release": "9acc0edc6c94e506a8d2af79253f569b4ae7de10",
+        "fresh_clone_python_passed": 258,
+        "fresh_clone_native_passed": 2,
+        "fresh_clone_fixture_publications": [3, 8],
+        "plan_only_profiles_checked": ["legacy-v1", "development-v2", "final-development-v1"],
+        "natural_capture": {"blocks": 2, "pages": 220, "changes": 5728, "frame_sha256": "87d2c9fb4779f7bfb0a146a6676004cba772f0fcdef08319c38f2222fd470097"},
+        "private_review_packet": {"correction_occurrences": 13, "unique_original_proposals": 12, "independent_responses": 0}
+    },
     "current_blockers": [
         {"id": "canonical-exposure", "status": "PARTIAL", "owner_role": "data custodian and engineering",
          "remaining_engineering": "Unify direct legacy, quick and transfer authorization with one independently verified exposure frame and complete development-use journal.",
          "remaining_external": "Five historical exposure histories still need independent custodian records."},
         {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
-         "remaining_engineering": "Separate all mixed native truth and independent annotations from transfer and legacy benchmark serving until each full grid has sealed.",
+         "remaining_engineering": "Extend the sealed-grid scoring separation from the scoped transfer paths to remaining legacy components and provide physically separated mixed-release views where available.",
          "remaining_external": "Authorized matched panels and independent label adjudication."},
         {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
          "remaining_engineering": "Exercise the protected launcher end to end and complete cross-profile lifecycle, interruption accounting and exact exposure-frame binding for all model-driven paths.",
