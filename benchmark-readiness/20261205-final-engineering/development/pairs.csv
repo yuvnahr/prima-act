@@ -1,0 +1,7 @@
+candidate,complete_pairs,delta,losses,lower,offered_pairs,reader_cuda_delta_ns,reader_cuda_ratio,reference,ties,upper,wins
+coupled,3,0.0,0,0.0,3,-30513068360,0.8285764995341651,restart,3,0.0,0
+independent,3,0.0,0,0.0,3,-61378478515,0.6551735303650618,restart,3,0.0,0
+reader,3,0.0,0,0.0,3,-59637837890,0.664952511143727,restart,3,0.0,0
+retrieval,3,0.0,0,0.0,3,370398438,1.0020809115641833,restart,3,0.0,0
+independent,3,0.0,0,0.0,3,-1740640625,0.9852937155439186,reader,3,0.0,0
+independent,3,0.0,0,0.0,3,-30865410155,0.7907218352601209,coupled,3,0.0,0

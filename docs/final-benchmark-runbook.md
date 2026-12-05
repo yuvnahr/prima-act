@@ -50,6 +50,29 @@ Keep raw directories and model files private. After an authorized quick-profile 
 
 That publisher accepts the existing quick run format. The final-development runner produces a separate audited grid and requires a sanitized export for publication. Do not publish raw prompts, traces or protected membership. Any reused exact input IDs in traces stay inside the private evidence.
 
+Regenerate the permitted compact release and manuscript figure from sealed, authorized raw observations. The export verifies the immutable producing plan and regenerates the independent audit before collecting anything for publication.
+
+```powershell
+& $controller tools/final_evidence.py --run $output --development $development --execution-manifest $execution `
+    --out 'runs/verified-public-export'
+& $controller tools/final_evidence.py --verify --out 'benchmark-readiness/20261205-final-engineering/development'
+```
+
+Pass `--expected-sha256` with the compact manifest's SHA-256 from a separately trusted release or checked-out commit. Verification rebuilds the CSV, table, figure and report from the compact observations. Independent raw replay still requires the authorized raw directory and associated sources. Preserve the output of `research_history` separately for the historical run.
+
+## Independent correction reviews
+
+Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the original authorized raw root, pinned dataset root, reservation candidate file and a new private output directory. Give each reviewer the selected occurrence rows in `correction-form.csv` plus the corresponding evidence and proposals in `correction.json`. A case ID identifies the actual demand, snapshot and seal. The packet omits arm labels and observed outcomes. A reviewer copies their assigned pseudonym and UTC timestamp into the form and records `correct`, `incorrect` or a blank if unresolved.
+
+For example, a synthetic response with a citation that supports proposal 1 and contradicts proposal 2 is `correct` for proposal 1 and `incorrect` for proposal 2. Two reviewers submit independently. A third assigned reviewer resolves a disagreement while both original submissions remain in the record. The custodian verifies the actual people and their independence, binds their assigned case IDs and exact response file digests in an approval receipt, and supplies the trusted receipt digest independently. No script grants that approval.
+
+```powershell
+& $controller -m prima_act.benchmarks.research_review --raw '<authorized raw run>' `
+    --correction-packet '<private correction.json>' --review '<first private form.csv>' --review '<second private form.csv>' `
+    --review-approval '<custodian receipt.json>' --review-approval-sha256 '<trusted SHA-256>' `
+    --deadline-ns <approved-nanoseconds> --out '<new private adjudication directory>'
+```
+
 ## Later studies
 
 | Workflow | Status and operation |
