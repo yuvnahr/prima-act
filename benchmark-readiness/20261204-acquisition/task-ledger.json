@@ -203,9 +203,9 @@
     },
     {
       "id": "B05-MuSiQue",
-      "expected": 1,
-      "present": 1,
-      "count_unit": "pinned archive and official scorer",
+      "expected": 6,
+      "present": 6,
+      "count_unit": "bounded train groups across historical and extension cohorts",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
@@ -213,17 +213,17 @@
         "acquired": "PASS",
         "hash_verified": "PASS",
         "readable": "PASS",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "PARTIAL",
-        "independently_replayed": "PARTIAL",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Reproduce wider train hop and answerability coverage",
+      "blocker": "Broader independent cohorts and publication-grade support accuracy",
       "next_executable_step": "quick_work B05-MuSiQue",
       "closure_test": "Reproduce wider train hop and answerability coverage",
-      "evidence": "../../docs/research-readiness.md"
+      "evidence": "checks.json"
     },
     {
       "id": "B06",
@@ -348,50 +348,50 @@
     {
       "id": "B09",
       "expected": 9,
-      "present": 0,
-      "count_unit": "new crossed load/deadline cells",
+      "present": 3,
+      "count_unit": "paired load and deadline points",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
-        "located": "NOT RUN",
-        "acquired": "NOT RUN",
-        "hash_verified": "NOT RUN",
-        "readable": "NOT RUN",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "NOT RUN",
-        "independently_replayed": "NOT RUN",
+        "located": "PASS",
+        "acquired": "PASS",
+        "hash_verified": "PASS",
+        "readable": "PASS",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Retain fixed-window offered and expiry accounting at all nine points",
-      "next_executable_step": "quick_work B09",
-      "closure_test": "Retain fixed-window offered and expiry accounting at all nine points",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "The two unmeasured deadline multipliers and additional independent blocks",
+      "next_executable_step": "Use the six remaining load/deadline points of the prospective B09 grid at 0.5x and 2x deadlines.",
+      "closure_test": "Use the six remaining load/deadline points of the prospective B09 grid at 0.5x and 2x deadlines.",
+      "evidence": "checks.json"
     },
     {
       "id": "B10",
-      "expected": 1,
-      "present": 0,
-      "count_unit": "new matched factorial grid",
+      "expected": 11,
+      "present": 11,
+      "count_unit": "factorial and control arms on one development block",
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
-        "located": "NOT RUN",
-        "acquired": "NOT RUN",
-        "hash_verified": "NOT RUN",
-        "readable": "NOT RUN",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "NOT RUN",
-        "independently_replayed": "NOT RUN",
+        "located": "PASS",
+        "acquired": "PASS",
+        "hash_verified": "PASS",
+        "readable": "PASS",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Run full retrieval/recheck/retry factorial and sham with common schedule",
-      "next_executable_step": "quick_work B10",
-      "closure_test": "Run full retrieval/recheck/retry factorial and sham with common schedule",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "More independent blocks with eligible deliveries",
+      "next_executable_step": "Repeat the prospective B10 paired blocks with the same factorial and controls.",
+      "closure_test": "Repeat the prospective B10 paired blocks with the same factorial and controls.",
+      "evidence": "checks.json"
     },
     {
       "id": "B11",
@@ -401,21 +401,21 @@
       "access_location": "authorized asset store and tracked aggregate receipts",
       "owner": "project operator and acquisition implementation",
       "dimensions": {
-        "located": "PARTIAL",
-        "acquired": "PARTIAL",
-        "hash_verified": "PARTIAL",
-        "readable": "PARTIAL",
-        "eligible": "PARTIAL",
-        "executable": "PARTIAL",
-        "real_smoke_passed": "PARTIAL",
-        "independently_replayed": "PARTIAL",
+        "located": "PASS",
+        "acquired": "PASS",
+        "hash_verified": "PASS",
+        "readable": "PASS",
+        "eligible": "PASS",
+        "executable": "PASS",
+        "real_smoke_passed": "PASS",
+        "independently_replayed": "PASS",
         "portable": "PARTIAL",
         "sufficiently_powered": "NOT RUN"
       },
-      "blocker": "Independent host plus alternate reader and cold/warm sensitivity",
-      "next_executable_step": "quick_work B11",
-      "closure_test": "Independent host plus alternate reader and cold/warm sensitivity",
-      "evidence": "../../docs/research-readiness.md"
+      "blocker": "Authorized second host and prespecified cold/warm and scale contrasts",
+      "next_executable_step": "Rebuild on another authorized host, then run the pinned B11 grid.",
+      "closure_test": "Rebuild on another authorized host, then run the pinned B11 grid.",
+      "evidence": "checks.json"
     },
     {
       "id": "B12",
@@ -614,35 +614,35 @@
       "number": 18,
       "name": "MuSiQue",
       "status": "PARTIAL",
-      "evidence": "Reran the official scorer for three original train pairs spanning 2?4 hops. All six offers were rejected. Dense retrieval retained full support in 3/3 answerable offers, context packing in 1/3, and none of the 12 reader proposals gave an answer.",
+      "evidence": "Independently replayed and officially rescored six disjoint train groups and 12 offers across two sessions and two-to-four hops. The six new offers yielded three false abstentions and no false confident answers.",
       "closure_test": "Scorer replay over expanded two-to-four-hop pairs and a documented loss funnel."
     },
     {
       "number": 19,
       "name": "Stress and admission",
       "status": "PARTIAL",
-      "evidence": "Original omissions plus separate-session supplement retained.",
+      "evidence": "Preserved the original stress omissions and separate-session supplement. The new edit-active block sealed all four arms and 12 offers with 11 attempts overlapping an accepted edit and zero changes to the in-flight offer's own lineage.",
       "closure_test": "Replay intact original grid where possible and measure a distinct same-session edit-active grid."
     },
     {
       "number": 20,
       "name": "B09 queues",
-      "status": "NOT RUN",
-      "evidence": "Historical queue pilot shows a predecessor retry with one downstream loss.",
+      "status": "PARTIAL",
+      "evidence": "Independently audited six cells and 12 offers at the three reference-deadline loads. Zero strict deliveries. Six paired deadline/load points remain prospective.",
       "closure_test": "Measure all nine registered load/deadline combinations on paired blocks."
     },
     {
       "number": 21,
       "name": "B10 factorial",
-      "status": "NOT RUN",
-      "evidence": "Historical offers all missed.",
+      "status": "PARTIAL",
+      "evidence": "Independently audited eight factorial arms and three controls. All 11 offers missed their deadlines after one observed edit overlap each.",
       "closure_test": "Construct and run the full matched retrieval/recheck/retry and sham grid."
     },
     {
       "number": 22,
       "name": "B11 portability",
       "status": "PARTIAL",
-      "evidence": "Historical alternate model used on the same tested Windows host.",
+      "evidence": "Independently audited 11 offers on one host with the alternate reader. Reduced context delivered once. Second-host and scale contrasts remain open.",
       "closure_test": "Separately reproduce on an independent host and measure cold/warm and scale sensitivity."
     },
     {
@@ -670,7 +670,7 @@
       "number": 26,
       "name": "Release exhibits",
       "status": "PARTIAL",
-      "evidence": "Tracked historical and sanitized matched aggregates plus portable verification are available.",
+      "evidence": "Portable exhibits include BEIR per-query aggregates, 28 secondary cells, 12 matched mechanism offers, and independently replayed edit-active stress and MuSiQue results.",
       "closure_test": "Attach all per-card and authority exhibits and independently verify transfer on another host."
     }
   ]

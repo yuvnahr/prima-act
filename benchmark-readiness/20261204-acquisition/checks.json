@@ -47,9 +47,9 @@
   },
   "python": {
     "baseline_passed": 217,
-    "tested_passed": 231,
+    "tested_passed": 232,
     "skipped": 0,
-    "tested_revision": "a5ced51e768bee4564ba222667f6dd666a357e26"
+    "tested_revision": "6a3d5216426e8b452d63f4a0fe3d87c66c35ad43"
   },
   "native": {
     "passed": 2,
@@ -4365,5 +4365,4045 @@
       "prior_execution_sha256": "bf515563e7c5b537d6c28b31039377edad09ea0902fcd2d69fa29f8ca93a4a71"
     }
   },
-  "beir_audit_sha256": "1d6603949aae935484969f7b42ea95e9efe431f3d6050d8a37b728c89a5f46d1"
+  "beir_audit_sha256": "1d6603949aae935484969f7b42ea95e9efe431f3d6050d8a37b728c89a5f46d1",
+  "secondary": {
+    "schema": 1,
+    "source_revision": "4c64f591e0a85e1b13951cf7974d0c9e163aa67f",
+    "retry_revision": "45f7b34a82c55dde7fd54c10b1419f2e31344f5b",
+    "plan_sha256": "2d4a84a08f88651e8e884f8a8855943ec94e8a249442181f2d99e99e5b3f04c0",
+    "cards": {
+      "B09": {
+        "execution": {
+          "exit_code": null,
+          "elapsed_ns": 1249769078300,
+          "cap_seconds": 1250,
+          "peak_job_commit_bytes": 11902177280,
+          "remaining_job_processes": 0
+        },
+        "recovery": {
+          "exit_code": 0,
+          "elapsed_ns": 878359081700,
+          "cap_seconds": 1440,
+          "peak_job_commit_bytes": 11900456960,
+          "remaining_job_processes": 0
+        },
+        "grid_sha256": "4a1535c13818d71e6bac5a58fa3043b22648622ba3339c3c1984f9eab2207384",
+        "cells": [
+          {
+            "key": "C-0.00509011927-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "C",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 0.3
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 71333580079,
+                "reader_input_tokens": 1995,
+                "service_ns": 103022754600,
+                "stages_ns": {
+                  "dense": 71821300,
+                  "lexical_index": 4324400,
+                  "packing": 950196400,
+                  "reader": 99849397000,
+                  "rerank": 452029600,
+                  "verification": 1655488400
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 2206500,
+                "terminal_ns": 103038257933,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 196472206800,
+                "deadline": 255500562892
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 63882339844,
+                "reader_input_tokens": 1985,
+                "service_ns": 64442523600,
+                "stages_ns": {
+                  "dense": 55162800,
+                  "packing": 135068700,
+                  "reader": 63893373500,
+                  "rerank": 267677300,
+                  "verification": 89910200
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1581,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 236200,
+                "terminal_ns": 64456164766,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 392931436700,
+                "deadline": 451959613559
+              }
+            ],
+            "load": {
+              "arm": "C",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 0.3,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 451959613559,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 13156133,
+              "offer_lag_p95_ns": 13335366,
+              "queue_p50_ns": 236200,
+              "queue_p95_ns": 2206500,
+              "terminal_p50_ns": 64456164766,
+              "terminal_p95_ns": 103038257933,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 64442523600,
+              "service_p95_ns": 103022754600,
+              "edit_visibility_p50_ns": 34934487200,
+              "edit_visibility_p95_ns": 34934487200,
+              "edit_admission_p50_ns": 93300,
+              "edit_admission_p95_ns": 93300,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 2658426900,
+            "session": "original",
+            "seal_sha256": "9010dd7de3e498d1744c56d672c9224b9643411911736407b250a8769de76227"
+          },
+          {
+            "key": "B-0.00509011927-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "B",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 0.3
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 77603281250,
+                "reader_input_tokens": 2003,
+                "service_ns": 79068973100,
+                "stages_ns": {
+                  "dense": 81739600,
+                  "lexical_index": 8722100,
+                  "packing": 131430100,
+                  "reader": 77615778600,
+                  "rerank": 997794800,
+                  "verification": 231602000
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 771900,
+                "terminal_ns": 79081667133,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 196470813900,
+                "deadline": 255500562892
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 76962796875,
+                "reader_input_tokens": 1985,
+                "service_ns": 78228455000,
+                "stages_ns": {
+                  "dense": 51117500,
+                  "packing": 137201600,
+                  "reader": 76975174300,
+                  "rerank": 843677300,
+                  "verification": 220033600
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1248,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 302000,
+                "terminal_ns": 78245398666,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 392934669900,
+                "deadline": 451959613559
+              }
+            ],
+            "load": {
+              "arm": "B",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 0.3,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 451959613559,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 11763233,
+              "offer_lag_p95_ns": 16568566,
+              "queue_p50_ns": 302000,
+              "queue_p95_ns": 771900,
+              "terminal_p50_ns": 78245398666,
+              "terminal_p95_ns": 79081667133,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 78228455000,
+              "service_p95_ns": 79068973100,
+              "edit_visibility_p50_ns": 48719209200,
+              "edit_visibility_p95_ns": 48719209200,
+              "edit_admission_p50_ns": 103800,
+              "edit_admission_p95_ns": 103800,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 509800,
+            "session": "original",
+            "seal_sha256": "8bbff55027a5c28ec28ca1cd774ef89211d400d0119f034e03bfae485e577b8c"
+          },
+          {
+            "key": "C-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "C",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 0.7
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 62708501953,
+                "reader_input_tokens": 1995,
+                "service_ns": 85037381000,
+                "stages_ns": {
+                  "dense": 37117700,
+                  "lexical_index": 1534200,
+                  "packing": 493094600,
+                  "reader": 83106515800,
+                  "rerank": 225929000,
+                  "verification": 1172110600
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 317000,
+                "terminal_ns": 85052618800,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84211571200,
+                "deadline": 143238248225
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 61083246094,
+                "reader_input_tokens": 1985,
+                "service_ns": 61358333100,
+                "stages_ns": {
+                  "dense": 28294200,
+                  "packing": 65838700,
+                  "reader": 61091230100,
+                  "rerank": 100030000,
+                  "verification": 72027300
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1581,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 846625000,
+                "terminal_ns": 62216308700,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 168404758200,
+                "deadline": 227434984225
+              }
+            ],
+            "load": {
+              "arm": "C",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 0.7,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 227434984225,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 11286200,
+              "offer_lag_p95_ns": 14835200,
+              "queue_p50_ns": 317000,
+              "queue_p95_ns": 846625000,
+              "terminal_p50_ns": 62216308700,
+              "terminal_p95_ns": 85052618800,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 61358333100,
+              "service_p95_ns": 85037381000,
+              "edit_visibility_p50_ns": 32694488600,
+              "edit_visibility_p95_ns": 32694488600,
+              "edit_admission_p50_ns": 68800,
+              "edit_admission_p95_ns": 68800,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 1239783900,
+            "session": "recovery",
+            "seal_sha256": "2957cf8fe48204e45bc28f943c969090e4e0cb813db7c127969f0f5177517abb"
+          },
+          {
+            "key": "B-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "B",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 0.7
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 59664593750,
+                "reader_input_tokens": 2003,
+                "service_ns": 60255235700,
+                "stages_ns": {
+                  "dense": 41142100,
+                  "lexical_index": 7040400,
+                  "packing": 71508200,
+                  "reader": 59672168000,
+                  "rerank": 353153700,
+                  "verification": 109182700
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 306000,
+                "terminal_ns": 60269639700,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84210749500,
+                "deadline": 143238248225
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 59712302734,
+                "reader_input_tokens": 1985,
+                "service_ns": 60268480200,
+                "stages_ns": {
+                  "dense": 32002300,
+                  "packing": 71698000,
+                  "reader": 59719307900,
+                  "rerank": 350066700,
+                  "verification": 94483000
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1248,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 553800,
+                "terminal_ns": 60279610200,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 168403989500,
+                "deadline": 227434984225
+              }
+            ],
+            "load": {
+              "arm": "B",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 0.7,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 227434984225,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 10517500,
+              "offer_lag_p95_ns": 14013500,
+              "queue_p50_ns": 306000,
+              "queue_p95_ns": 553800,
+              "terminal_p50_ns": 60269639700,
+              "terminal_p95_ns": 60279610200,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 60255235700,
+              "service_p95_ns": 60268480200,
+              "edit_visibility_p50_ns": 30754681000,
+              "edit_visibility_p95_ns": 30754681000,
+              "edit_admission_p50_ns": 64700,
+              "edit_admission_p95_ns": 64700,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 710100,
+            "session": "recovery",
+            "seal_sha256": "7edfdbfdcf6c0a58367203d490c6575adfaf148963718d9eba1ecaf6ea217b3c"
+          },
+          {
+            "key": "C-0.0203604771-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "C",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 1.2
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 60198287109,
+                "reader_input_tokens": 1995,
+                "service_ns": 60538284800,
+                "stages_ns": {
+                  "dense": 30079600,
+                  "lexical_index": 2224100,
+                  "packing": 77248600,
+                  "reader": 60205149400,
+                  "rerank": 166700300,
+                  "verification": 55779700
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 376900,
+                "terminal_ns": 60553516733,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 49129529000,
+                "deadline": 108156274892
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 60056861328,
+                "reader_input_tokens": 1985,
+                "service_ns": 60306106700,
+                "stages_ns": {
+                  "dense": 13610200,
+                  "packing": 71452900,
+                  "reader": 60064384400,
+                  "rerank": 84267200,
+                  "verification": 71666700
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1581,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 11436245700,
+                "terminal_ns": 71746546166,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 98233664900,
+                "deadline": 157271037559
+              }
+            ],
+            "load": {
+              "arm": "C",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 1.2,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 157271037559,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 4139566,
+              "offer_lag_p95_ns": 14766333,
+              "queue_p50_ns": 376900,
+              "queue_p95_ns": 11436245700,
+              "terminal_p50_ns": 60553516733,
+              "terminal_p95_ns": 71746546166,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 60306106700,
+              "service_p95_ns": 60538284800,
+              "edit_visibility_p50_ns": 42218637000,
+              "edit_visibility_p95_ns": 42218637000,
+              "edit_admission_p50_ns": 68400,
+              "edit_admission_p95_ns": 68400,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 649100,
+            "session": "recovery",
+            "seal_sha256": "93131b1332c510986db27217ac7cd64683195369368f42ff54d2198df1c67b3c"
+          },
+          {
+            "key": "B-0.0203604771-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "B",
+            "settings": {
+              "deadline_multiple": 1,
+              "load_multiple": 1.2
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+              "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 59862574219,
+                "reader_input_tokens": 2003,
+                "service_ns": 60375824700,
+                "stages_ns": {
+                  "dense": 31133900,
+                  "lexical_index": 1934900,
+                  "packing": 66932700,
+                  "reader": 59869911700,
+                  "rerank": 316604400,
+                  "verification": 88159800
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 531100,
+                "terminal_ns": 60390146833,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 49128474600,
+                "deadline": 108156274892
+              },
+              {
+                "id": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "group": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574",
+                "reader_cuda_ns": 59973947266,
+                "reader_input_tokens": 1985,
+                "service_ns": 60388522600,
+                "stages_ns": {
+                  "dense": 14217900,
+                  "packing": 64091800,
+                  "reader": 59983095000,
+                  "rerank": 251939100,
+                  "verification": 74419600
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1248,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 11269651300,
+                "terminal_ns": 71665705366,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 98237011400,
+                "deadline": 157271037559
+              }
+            ],
+            "load": {
+              "arm": "B",
+              "seed": 17,
+              "deadline_multiple": 1,
+              "load_multiple": 1.2,
+              "offered": 2,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 157271037559,
+              "misses": 2,
+              "competing_outcomes": 2,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 2,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 7486066,
+              "offer_lag_p95_ns": 13711933,
+              "queue_p50_ns": 531100,
+              "queue_p95_ns": 11269651300,
+              "terminal_p50_ns": 60390146833,
+              "terminal_p95_ns": 71665705366,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 60375824700,
+              "service_p95_ns": 60388522600,
+              "edit_visibility_p50_ns": 42133467900,
+              "edit_visibility_p95_ns": 42133467900,
+              "edit_admission_p50_ns": 53700,
+              "edit_admission_p95_ns": 53700,
+              "failure_deadline": 2
+            },
+            "index_prepare_ns": 557100,
+            "session": "recovery",
+            "seal_sha256": "3bc2b5003bd7c5457873c3566bfe2cee5332964ccce0bb82814a0984423ce160"
+          }
+        ],
+        "summary": {
+          "planned_cells": 6,
+          "sealed_cells": 6,
+          "offered": 12,
+          "audited_offers": 12,
+          "strict_successes": 0,
+          "publications": 0,
+          "independently_audited_groups": 2,
+          "pairs": [
+            {
+              "load": 0.3,
+              "deadline": 1,
+              "reference": "B",
+              "candidate": "C",
+              "planned": 2,
+              "audited": 2,
+              "wins": 0,
+              "losses": 0,
+              "ties": 2,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "load": 0.7,
+              "deadline": 1,
+              "reference": "B",
+              "candidate": "C",
+              "planned": 2,
+              "audited": 2,
+              "wins": 0,
+              "losses": 0,
+              "ties": 2,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "load": 1.2,
+              "deadline": 1,
+              "reference": "B",
+              "candidate": "C",
+              "planned": 2,
+              "audited": 2,
+              "wins": 0,
+              "losses": 0,
+              "ties": 2,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      },
+      "B10": {
+        "execution": {
+          "exit_code": 0,
+          "elapsed_ns": 888185850400,
+          "cap_seconds": 1120,
+          "peak_job_commit_bytes": 11901952000,
+          "remaining_job_processes": 0
+        },
+        "recovery": null,
+        "grid_sha256": "ee4958076c4321ebd8ce65014930ba230d4cb36ec044167f3f325068f7737f2e",
+        "cells": [
+          {
+            "key": "111-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "111",
+            "settings": {
+              "adaptive": true,
+              "recheck": true,
+              "retry": true
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 76759476563,
+                "reader_input_tokens": 1995,
+                "service_ns": 107538132000,
+                "stages_ns": {
+                  "dense": 54206700,
+                  "lexical_index": 2611900,
+                  "packing": 961800000,
+                  "reader": 104573274900,
+                  "rerank": 460806500,
+                  "verification": 1465648800
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 579900,
+                "terminal_ns": 107542980600,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 3925700,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "111",
+              "seed": 17,
+              "adaptive": true,
+              "recheck": true,
+              "retry": true,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 3925700,
+              "offer_lag_p95_ns": 3925700,
+              "queue_p50_ns": 579900,
+              "queue_p95_ns": 579900,
+              "terminal_p50_ns": 107542980600,
+              "terminal_p95_ns": 107542980600,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 107538132000,
+              "service_p95_ns": 107538132000,
+              "edit_visibility_p50_ns": 78020665000,
+              "edit_visibility_p95_ns": 78020665000,
+              "edit_admission_p50_ns": 138600,
+              "edit_admission_p95_ns": 138600,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 2870333400,
+            "session": "original",
+            "seal_sha256": "5fcd32e535ea8e6ed9e89a3915d583f86cff12f3419ae5d0d6c016a96eff8c3e"
+          },
+          {
+            "key": "011-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "011",
+            "settings": {
+              "adaptive": false,
+              "recheck": true,
+              "retry": true
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 76127718750,
+                "reader_input_tokens": 2003,
+                "service_ns": 77558329700,
+                "stages_ns": {
+                  "dense": 41599400,
+                  "lexical_index": 1775200,
+                  "packing": 138943800,
+                  "reader": 76143200500,
+                  "rerank": 1020876600,
+                  "verification": 210551700
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 440300,
+                "terminal_ns": 77574390000,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 6411900,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "011",
+              "seed": 17,
+              "adaptive": false,
+              "recheck": true,
+              "retry": true,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 6411900,
+              "offer_lag_p95_ns": 6411900,
+              "queue_p50_ns": 440300,
+              "queue_p95_ns": 440300,
+              "terminal_p50_ns": 77574390000,
+              "terminal_p95_ns": 77574390000,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 77558329700,
+              "service_p95_ns": 77558329700,
+              "edit_visibility_p50_ns": 48042324000,
+              "edit_visibility_p95_ns": 48042324000,
+              "edit_admission_p50_ns": 210600,
+              "edit_admission_p95_ns": 210600,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 861500,
+            "session": "original",
+            "seal_sha256": "c56b232f7f43d64d64e564f610eec39a99a85f65ba26c981dd223216cab929c3"
+          },
+          {
+            "key": "000-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "000",
+            "settings": {
+              "adaptive": false,
+              "recheck": false,
+              "retry": false
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 77977878906,
+                "reader_input_tokens": 2003,
+                "service_ns": 79309146700,
+                "stages_ns": {
+                  "dense": 41323900,
+                  "lexical_index": 1659100,
+                  "packing": 136309900,
+                  "reader": 77989842600,
+                  "rerank": 910831000,
+                  "verification": 227797300
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 327200,
+                "terminal_ns": 79316654200,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 5855100,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "000",
+              "seed": 17,
+              "adaptive": false,
+              "recheck": false,
+              "retry": false,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 5855100,
+              "offer_lag_p95_ns": 5855100,
+              "queue_p50_ns": 327200,
+              "queue_p95_ns": 327200,
+              "terminal_p50_ns": 79316654200,
+              "terminal_p95_ns": 79316654200,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 79309146700,
+              "service_p95_ns": 79309146700,
+              "edit_visibility_p50_ns": 49790717200,
+              "edit_visibility_p95_ns": 49790717200,
+              "edit_admission_p50_ns": 113900,
+              "edit_admission_p95_ns": 113900,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 861600,
+            "session": "original",
+            "seal_sha256": "d70d5dbd37e92374b7f55c1c6c6a5a0af076f8bd31f7a450703482d904f86937"
+          },
+          {
+            "key": "matched_sham-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "matched_sham",
+            "settings": {},
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 71197488281,
+                "reader_input_tokens": 2003,
+                "service_ns": 72828060800,
+                "stages_ns": {
+                  "dense": 60566200,
+                  "lexical_index": 1813500,
+                  "packing": 143887200,
+                  "reader": 71208879600,
+                  "rerank": 992117900,
+                  "verification": 419433000
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 2544,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 8,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "outcome": "deadline",
+                "queue_ns": 405500,
+                "terminal_ns": 72838557800,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 1670200,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "matched_sham",
+              "seed": 17,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 1670200,
+              "offer_lag_p95_ns": 1670200,
+              "queue_p50_ns": 405500,
+              "queue_p95_ns": 405500,
+              "terminal_p50_ns": 72838557800,
+              "terminal_p95_ns": 72838557800,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 72828060800,
+              "service_p95_ns": 72828060800,
+              "edit_visibility_p50_ns": 43311931300,
+              "edit_visibility_p95_ns": 43311931300,
+              "edit_admission_p50_ns": 134600,
+              "edit_admission_p95_ns": 134600,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 1939800,
+            "session": "original",
+            "seal_sha256": "fb331a3a7c4a8c04d9ea60a3dfc32056372e0a235a0ffad61c362f977c22062c"
+          },
+          {
+            "key": "matched_recheck-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "matched_recheck",
+            "settings": {},
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 77414554688,
+                "reader_input_tokens": 2003,
+                "service_ns": 78915393700,
+                "stages_ns": {
+                  "dense": 41924900,
+                  "lexical_index": 1631000,
+                  "packing": 134543300,
+                  "reader": 77428555700,
+                  "rerank": 892005100,
+                  "verification": 415261200
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 2544,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 8,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "outcome": "deadline",
+                "queue_ns": 308700,
+                "terminal_ns": 78918967100,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 1889100,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "matched_recheck",
+              "seed": 17,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 1889100,
+              "offer_lag_p95_ns": 1889100,
+              "queue_p50_ns": 308700,
+              "queue_p95_ns": 308700,
+              "terminal_p50_ns": 78918967100,
+              "terminal_p95_ns": 78918967100,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 78915393700,
+              "service_p95_ns": 78915393700,
+              "edit_visibility_p50_ns": 49386619300,
+              "edit_visibility_p95_ns": 49386619300,
+              "edit_admission_p50_ns": 197600,
+              "edit_admission_p95_ns": 197600,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 867700,
+            "session": "original",
+            "seal_sha256": "ea7d2d5c17dc02849c4ed57d4b2119b843d92b82c815010ca39a0924c026a964"
+          },
+          {
+            "key": "001-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "001",
+            "settings": {
+              "adaptive": false,
+              "recheck": false,
+              "retry": true
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 76377222657,
+                "reader_input_tokens": 2003,
+                "service_ns": 77535112100,
+                "stages_ns": {
+                  "dense": 42127800,
+                  "lexical_index": 5682500,
+                  "packing": 132920100,
+                  "reader": 76387642000,
+                  "rerank": 884776700,
+                  "verification": 80639000
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 346700,
+                "terminal_ns": 77548873100,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 12134800,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "001",
+              "seed": 17,
+              "adaptive": false,
+              "recheck": false,
+              "retry": true,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 12134800,
+              "offer_lag_p95_ns": 12134800,
+              "queue_p50_ns": 346700,
+              "queue_p95_ns": 346700,
+              "terminal_p50_ns": 77548873100,
+              "terminal_p95_ns": 77548873100,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 77535112100,
+              "service_p95_ns": 77535112100,
+              "edit_visibility_p50_ns": 48020522300,
+              "edit_visibility_p95_ns": 48020522300,
+              "edit_admission_p50_ns": 147500,
+              "edit_admission_p95_ns": 147500,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 839400,
+            "session": "original",
+            "seal_sha256": "7a9ec6aaa10850e7a6c9ada43f6c8c6cf295dfc7aca21d6d81cb44fe5bcce849"
+          },
+          {
+            "key": "010-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "010",
+            "settings": {
+              "adaptive": false,
+              "recheck": true,
+              "retry": false
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 74921421876,
+                "reader_input_tokens": 2003,
+                "service_ns": 75551537500,
+                "stages_ns": {
+                  "dense": 16292800,
+                  "lexical_index": 850200,
+                  "packing": 72240100,
+                  "reader": 74935273600,
+                  "rerank": 316912200,
+                  "verification": 208955500
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 224500,
+                "terminal_ns": 75555835100,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 2779100,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "010",
+              "seed": 17,
+              "adaptive": false,
+              "recheck": true,
+              "retry": false,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 2779100,
+              "offer_lag_p95_ns": 2779100,
+              "queue_p50_ns": 224500,
+              "queue_p95_ns": 224500,
+              "terminal_p50_ns": 75555835100,
+              "terminal_p95_ns": 75555835100,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 75551537500,
+              "service_p95_ns": 75551537500,
+              "edit_visibility_p50_ns": 46028447300,
+              "edit_visibility_p95_ns": 46028447300,
+              "edit_admission_p50_ns": 214200,
+              "edit_admission_p95_ns": 214200,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 745300,
+            "session": "original",
+            "seal_sha256": "12a91a0fbd21dd6ed16eaf5b90b026bca947e9482ee0246d8835e863530dc2bb"
+          },
+          {
+            "key": "101-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "101",
+            "settings": {
+              "adaptive": true,
+              "recheck": false,
+              "retry": true
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 73704585937,
+                "reader_input_tokens": 1995,
+                "service_ns": 74406782200,
+                "stages_ns": {
+                  "dense": 37853600,
+                  "lexical_index": 1760600,
+                  "packing": 132398500,
+                  "reader": 73715634000,
+                  "rerank": 298962000,
+                  "verification": 218607000
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 341300,
+                "terminal_ns": 74428485000,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 14509700,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "101",
+              "seed": 17,
+              "adaptive": true,
+              "recheck": false,
+              "retry": true,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 14509700,
+              "offer_lag_p95_ns": 14509700,
+              "queue_p50_ns": 341300,
+              "queue_p95_ns": 341300,
+              "terminal_p50_ns": 74428485000,
+              "terminal_p95_ns": 74428485000,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 74406782200,
+              "service_p95_ns": 74406782200,
+              "edit_visibility_p50_ns": 44903612200,
+              "edit_visibility_p95_ns": 44903612200,
+              "edit_admission_p50_ns": 94900,
+              "edit_admission_p95_ns": 94900,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 992600,
+            "session": "original",
+            "seal_sha256": "e5ae446365b84bd104e1c10f1ea4fb33d060a47880529b596fcfaac081a3be0b"
+          },
+          {
+            "key": "100-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "100",
+            "settings": {
+              "adaptive": true,
+              "recheck": false,
+              "retry": false
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 74788105469,
+                "reader_input_tokens": 1995,
+                "service_ns": 75540415100,
+                "stages_ns": {
+                  "dense": 53788800,
+                  "lexical_index": 1575600,
+                  "packing": 149101800,
+                  "reader": 74799122700,
+                  "rerank": 325781400,
+                  "verification": 209674200
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 342500,
+                "terminal_ns": 75553315000,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 3602800,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "100",
+              "seed": 17,
+              "adaptive": true,
+              "recheck": false,
+              "retry": false,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 3602800,
+              "offer_lag_p95_ns": 3602800,
+              "queue_p50_ns": 342500,
+              "queue_p95_ns": 342500,
+              "terminal_p50_ns": 75553315000,
+              "terminal_p95_ns": 75553315000,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 75540415100,
+              "service_p95_ns": 75540415100,
+              "edit_visibility_p50_ns": 46029552400,
+              "edit_visibility_p95_ns": 46029552400,
+              "edit_admission_p50_ns": 159700,
+              "edit_admission_p95_ns": 159700,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 852900,
+            "session": "original",
+            "seal_sha256": "c212ca0d27c4ee20c19e0b8c55036aa226e337989eeace2aecf4c04ea012e44a"
+          },
+          {
+            "key": "110-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "110",
+            "settings": {
+              "adaptive": true,
+              "recheck": true,
+              "retry": false
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 73900320313,
+                "reader_input_tokens": 1995,
+                "service_ns": 74627921200,
+                "stages_ns": {
+                  "dense": 38793800,
+                  "lexical_index": 1708400,
+                  "packing": 130727700,
+                  "reader": 73911650100,
+                  "rerank": 304503100,
+                  "verification": 238997100
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 352400,
+                "terminal_ns": 74641976200,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 11942700,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "110",
+              "seed": 17,
+              "adaptive": true,
+              "recheck": true,
+              "retry": false,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 11942700,
+              "offer_lag_p95_ns": 11942700,
+              "queue_p50_ns": 352400,
+              "queue_p95_ns": 352400,
+              "terminal_p50_ns": 74641976200,
+              "terminal_p95_ns": 74641976200,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 74627921200,
+              "service_p95_ns": 74627921200,
+              "edit_visibility_p50_ns": 45121051000,
+              "edit_visibility_p95_ns": 45121051000,
+              "edit_admission_p50_ns": 140400,
+              "edit_admission_p95_ns": 140400,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 1082800,
+            "session": "original",
+            "seal_sha256": "6cd8dc80f487671a9b912bd39c459bdef8dc1fc1ae554bbffec0438346fc510e"
+          },
+          {
+            "key": "no_graph-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "no_graph",
+            "settings": {},
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 58631220703,
+                "reader_input_tokens": 1995,
+                "service_ns": 59239019100,
+                "stages_ns": {
+                  "dense": 45362300,
+                  "lexical_index": 1730000,
+                  "packing": 148666800,
+                  "reader": 58640064100,
+                  "rerank": 343036800,
+                  "verification": 58842200
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 353800,
+                "terminal_ns": 59248481200,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 1269000,
+                "deadline": 59041512225
+              }
+            ],
+            "load": {
+              "arm": "no_graph",
+              "seed": 17,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 59041512225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 1,
+              "accepted_edits": 1,
+              "visible_edits": 1,
+              "offer_lag_p50_ns": 1269000,
+              "offer_lag_p95_ns": 1269000,
+              "queue_p50_ns": 353800,
+              "queue_p95_ns": 353800,
+              "terminal_p50_ns": 59248481200,
+              "terminal_p95_ns": 59248481200,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 59239019100,
+              "service_p95_ns": 59239019100,
+              "edit_visibility_p50_ns": 29725806600,
+              "edit_visibility_p95_ns": 29725806600,
+              "edit_admission_p50_ns": 87600,
+              "edit_admission_p95_ns": 87600,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 905800,
+            "session": "original",
+            "seal_sha256": "cfc8db199d0b62229cbfb60956925f02c428017c3076e54c16dec79d1ea339cd"
+          }
+        ],
+        "summary": {
+          "planned_cells": 11,
+          "sealed_cells": 11,
+          "offered": 11,
+          "audited_offers": 11,
+          "strict_successes": 0,
+          "publications": 0,
+          "independently_audited_groups": 1,
+          "effects": [
+            {
+              "toggle": "adaptive_retrieval",
+              "pairs": 4,
+              "wins": 0,
+              "losses": 0,
+              "ties": 4,
+              "yield_off": 0.0,
+              "yield_on": 0.0,
+              "yield_delta": 0.0,
+              "ci95_lower": 0.0,
+              "ci95_upper": 0.0,
+              "clusters": 1,
+              "cost_delta_per_offer_applications": 0.0,
+              "cost_delta_per_offer_bytes": 0.0,
+              "cost_delta_per_offer_output_tokens": 0.0,
+              "cost_delta_per_offer_pairs": -68.0,
+              "cost_delta_per_offer_primitives": 0.0,
+              "cost_delta_per_offer_reader_calls": 0.0,
+              "cost_delta_per_offer_verifications": 0.0,
+              "cost_delta_per_offer_work": 0.0
+            },
+            {
+              "toggle": "correction_recheck",
+              "pairs": 4,
+              "wins": 0,
+              "losses": 0,
+              "ties": 4,
+              "yield_off": 0.0,
+              "yield_on": 0.0,
+              "yield_delta": 0.0,
+              "ci95_lower": 0.0,
+              "ci95_upper": 0.0,
+              "clusters": 1,
+              "cost_delta_per_offer_applications": 0.0,
+              "cost_delta_per_offer_bytes": 0.0,
+              "cost_delta_per_offer_output_tokens": 0.0,
+              "cost_delta_per_offer_pairs": 0.0,
+              "cost_delta_per_offer_primitives": 0.0,
+              "cost_delta_per_offer_reader_calls": 0.0,
+              "cost_delta_per_offer_verifications": 0.0,
+              "cost_delta_per_offer_work": 0.0
+            },
+            {
+              "toggle": "strict_retry",
+              "pairs": 4,
+              "wins": 0,
+              "losses": 0,
+              "ties": 4,
+              "yield_off": 0.0,
+              "yield_on": 0.0,
+              "yield_delta": 0.0,
+              "ci95_lower": 0.0,
+              "ci95_upper": 0.0,
+              "clusters": 1,
+              "cost_delta_per_offer_applications": 0.0,
+              "cost_delta_per_offer_bytes": 0.0,
+              "cost_delta_per_offer_output_tokens": 0.0,
+              "cost_delta_per_offer_pairs": 0.0,
+              "cost_delta_per_offer_primitives": 0.0,
+              "cost_delta_per_offer_reader_calls": 0.0,
+              "cost_delta_per_offer_verifications": 0.0,
+              "cost_delta_per_offer_work": 0.0
+            },
+            {
+              "toggle": "no_graph",
+              "pairs": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "yield_off": 0.0,
+              "yield_on": 0.0,
+              "yield_delta": 0.0,
+              "ci95_lower": 0.0,
+              "ci95_upper": 0.0,
+              "clusters": 1,
+              "cost_delta_per_offer_applications": 0.0,
+              "cost_delta_per_offer_bytes": 0.0,
+              "cost_delta_per_offer_output_tokens": 0.0,
+              "cost_delta_per_offer_pairs": 0.0,
+              "cost_delta_per_offer_primitives": 0.0,
+              "cost_delta_per_offer_reader_calls": 0.0,
+              "cost_delta_per_offer_verifications": 0.0,
+              "cost_delta_per_offer_work": 0.0
+            },
+            {
+              "toggle": "matched_verification",
+              "pairs": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "yield_off": 0.0,
+              "yield_on": 0.0,
+              "yield_delta": 0.0,
+              "ci95_lower": 0.0,
+              "ci95_upper": 0.0,
+              "clusters": 1,
+              "cost_delta_per_offer_applications": 0.0,
+              "cost_delta_per_offer_bytes": 0.0,
+              "cost_delta_per_offer_output_tokens": 0.0,
+              "cost_delta_per_offer_pairs": 0.0,
+              "cost_delta_per_offer_primitives": 0.0,
+              "cost_delta_per_offer_reader_calls": 0.0,
+              "cost_delta_per_offer_verifications": 0.0,
+              "cost_delta_per_offer_work": 0.0
+            }
+          ],
+          "interaction": {
+            "point": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "lower95": 0.0,
+            "upper95": 0.0,
+            "clusters": 1,
+            "leave_one_out_range": null,
+            "draws": 500,
+            "seed": 20261201,
+            "undefined_draws": 0
+          }
+        }
+      },
+      "B11": {
+        "execution": {
+          "exit_code": null,
+          "elapsed_ns": 1119756108700,
+          "cap_seconds": 1120,
+          "peak_job_commit_bytes": 12911534080,
+          "remaining_job_processes": 0
+        },
+        "recovery": {
+          "exit_code": 0,
+          "elapsed_ns": 959588639600,
+          "cap_seconds": 1440,
+          "peak_job_commit_bytes": 11881762816,
+          "remaining_job_processes": 0
+        },
+        "grid_sha256": "3bae22db29a3112bc2d1987f28b6d44228691312942e08a5364959c2fe4dcea0",
+        "cells": [
+          {
+            "key": "long_support-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "long_support",
+            "settings": {
+              "control": "long_support"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 61301675782,
+                "reader_input_tokens": 1981,
+                "service_ns": 97820100300,
+                "stages_ns": {
+                  "dense": 88433800,
+                  "lexical_index": 3418800,
+                  "packing": 995303400,
+                  "reader": 89784227800,
+                  "rerank": 6921114300,
+                  "verification": 5755500
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 512,
+                  "output_tokens": 42,
+                  "pairs": 32,
+                  "primitives": 2,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 4
+                },
+                "outcome": "deadline",
+                "queue_ns": 591000,
+                "terminal_ns": 97829169800,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84205016800,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "long_support",
+              "seed": 17,
+              "control": "long_support",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 8280800,
+              "offer_lag_p95_ns": 8280800,
+              "queue_p50_ns": 591000,
+              "queue_p95_ns": 591000,
+              "terminal_p50_ns": 97829169800,
+              "terminal_p95_ns": 97829169800,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 97820100300,
+              "service_p95_ns": 97820100300,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 8167842100,
+            "session": "original",
+            "seal_sha256": "467386ccc636f639ca50edd59e5f8a4dd9c46e36233fca7f1e0e339c193310b6"
+          },
+          {
+            "key": "paraphrase-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "paraphrase",
+            "settings": {
+              "control": "paraphrase"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 76158800781,
+                "reader_input_tokens": 1997,
+                "service_ns": 78183204900,
+                "stages_ns": {
+                  "dense": 65529000,
+                  "lexical_index": 2532000,
+                  "packing": 131377100,
+                  "reader": 76174273600,
+                  "rerank": 271440000,
+                  "verification": 1536334500
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 473300,
+                "terminal_ns": 78189359400,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84202292700,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "paraphrase",
+              "seed": 17,
+              "control": "paraphrase",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 5556700,
+              "offer_lag_p95_ns": 5556700,
+              "queue_p50_ns": 473300,
+              "queue_p95_ns": 473300,
+              "terminal_p50_ns": 78189359400,
+              "terminal_p95_ns": 78189359400,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 78183204900,
+              "service_p95_ns": 78183204900,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 39814400,
+            "session": "original",
+            "seal_sha256": "0707ffc345d0b2d9025f395002483e745513eb9cd4a72a89250a221237954586"
+          },
+          {
+            "key": "reference-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "reference",
+            "settings": {},
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 76529402344,
+                "reader_input_tokens": 1995,
+                "service_ns": 77262245400,
+                "stages_ns": {
+                  "dense": 52495600,
+                  "lexical_index": 3153000,
+                  "packing": 132361800,
+                  "reader": 76544751600,
+                  "rerank": 305745800,
+                  "verification": 222145900
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 632500,
+                "terminal_ns": 77275667100,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84209392600,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "reference",
+              "seed": 17,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 12656600,
+              "offer_lag_p95_ns": 12656600,
+              "queue_p50_ns": 632500,
+              "queue_p95_ns": 632500,
+              "terminal_p50_ns": 77275667100,
+              "terminal_p95_ns": 77275667100,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 77262245400,
+              "service_p95_ns": 77262245400,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 956900,
+            "session": "original",
+            "seal_sha256": "0ccb6582f03b0445fd0e32387351f2ee472acdcf7072063fe6f357deac7c6d78"
+          },
+          {
+            "key": "unicode_support-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "unicode_support",
+            "settings": {
+              "control": "unicode_support"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 81466125000,
+                "reader_input_tokens": 2021,
+                "service_ns": 82382997800,
+                "stages_ns": {
+                  "dense": 69177800,
+                  "lexical_index": 14246900,
+                  "packing": 140975900,
+                  "reader": 81479515000,
+                  "rerank": 412549100,
+                  "verification": 264375200
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 1,
+                  "bytes": 2881,
+                  "output_tokens": 95,
+                  "pairs": 32,
+                  "primitives": 6,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "outcome": "deadline",
+                "queue_ns": 605400,
+                "terminal_ns": 82397035800,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84210009800,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "unicode_support",
+              "seed": 17,
+              "control": "unicode_support",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 13273800,
+              "offer_lag_p95_ns": 13273800,
+              "queue_p50_ns": 605400,
+              "queue_p95_ns": 605400,
+              "terminal_p50_ns": 82397035800,
+              "terminal_p95_ns": 82397035800,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 82382997800,
+              "service_p95_ns": 82382997800,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 48460600,
+            "session": "original",
+            "seal_sha256": "3db2eedc217a9b1bf93586f9675115b8e7428a6fa82bba6233e3c299f300f14d"
+          },
+          {
+            "key": "version_twins-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "version_twins",
+            "settings": {
+              "control": "version_twins"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 81966367188,
+                "reader_input_tokens": 2023,
+                "service_ns": 82494068000,
+                "stages_ns": {
+                  "dense": 47161700,
+                  "lexical_index": 16333900,
+                  "packing": 135384100,
+                  "reader": 81979367300,
+                  "rerank": 312746800,
+                  "verification": 588300
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 512,
+                  "output_tokens": 96,
+                  "pairs": 32,
+                  "primitives": 2,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 4
+                },
+                "outcome": "deadline",
+                "queue_ns": 493500,
+                "terminal_ns": 82507458100,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84209495100,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "version_twins",
+              "seed": 17,
+              "control": "version_twins",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 12759100,
+              "offer_lag_p95_ns": 12759100,
+              "queue_p50_ns": 493500,
+              "queue_p95_ns": 493500,
+              "terminal_p50_ns": 82507458100,
+              "terminal_p95_ns": 82507458100,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 82494068000,
+              "service_p95_ns": 82494068000,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 52552300,
+            "session": "original",
+            "seal_sha256": "84a9aaac4a284ed0fe5f64d974008aa15e79e89247ca865e7bd26404003cffa0"
+          },
+          {
+            "key": "reduced_context-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "reduced_context",
+            "settings": {},
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 55203017579,
+                "reader_input_tokens": 891,
+                "service_ns": 55875110300,
+                "stages_ns": {
+                  "dense": 72562900,
+                  "lexical_index": 3370700,
+                  "packing": 66986900,
+                  "reader": 55211089900,
+                  "rerank": 301513900,
+                  "verification": 217949300
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": true,
+                "published": true,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "published",
+                "queue_ns": 515100,
+                "terminal_ns": 55880783400,
+                "failures": [],
+                "offered_at": 84201760900,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "reduced_context",
+              "seed": 17,
+              "offered": 1,
+              "successes": 1,
+              "strict_delivery_fraction": 1.0,
+              "goodput": 0.006981375522194257,
+              "observation_window_ns": 143238248225,
+              "misses": 0,
+              "competing_outcomes": 0,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 0,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 5024900,
+              "offer_lag_p95_ns": 5024900,
+              "queue_p50_ns": 515100,
+              "queue_p95_ns": 515100,
+              "terminal_p50_ns": 55880783400,
+              "terminal_p95_ns": 55880783400,
+              "success_terminal_p50_ns": 55880783400,
+              "success_terminal_p95_ns": 55880783400,
+              "service_p50_ns": 55875110300,
+              "service_p95_ns": 55875110300,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null
+            },
+            "index_prepare_ns": 1331000,
+            "session": "original",
+            "seal_sha256": "4f0b61cac6cb5f88da5a6960338fefea3e1ccad1b947e81b30cc3a70cc49ca17"
+          },
+          {
+            "key": "decisive_tail-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "decisive_tail",
+            "settings": {
+              "control": "decisive_tail"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 51288431640,
+                "reader_input_tokens": 1163,
+                "service_ns": 78087106200,
+                "stages_ns": {
+                  "dense": 61319900,
+                  "lexical_index": 9747600,
+                  "packing": 865365100,
+                  "reader": 76624585400,
+                  "rerank": 518239600,
+                  "verification": 5775700
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 512,
+                  "output_tokens": 42,
+                  "pairs": 32,
+                  "primitives": 2,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 4
+                },
+                "outcome": "deadline",
+                "queue_ns": 439200,
+                "terminal_ns": 78094772700,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84203763500,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "decisive_tail",
+              "seed": 17,
+              "control": "decisive_tail",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 7027500,
+              "offer_lag_p95_ns": 7027500,
+              "queue_p50_ns": 439200,
+              "queue_p95_ns": 439200,
+              "terminal_p50_ns": 78094772700,
+              "terminal_p95_ns": 78094772700,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 78087106200,
+              "service_p95_ns": 78087106200,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 4643736100,
+            "session": "recovery",
+            "seal_sha256": "54000239d77f008a9398a070e2068f5b18f027c0ccc66036af7fbf21bad5b721"
+          },
+          {
+            "key": "update_burst-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "update_burst",
+            "settings": {
+              "control": "update_burst"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 105421261718,
+                "reader_input_tokens": 1995,
+                "service_ns": 108803711800,
+                "stages_ns": {
+                  "dense": 87783800,
+                  "lexical_index": 3626300,
+                  "packing": 234400500,
+                  "reader": 105446996600,
+                  "rerank": 604661600,
+                  "verification": 2423989000
+                },
+                "overlaps": 1,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 512500,
+                "terminal_ns": 108812743300,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84205141700,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "update_burst",
+              "seed": 17,
+              "control": "update_burst",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 3,
+              "accepted_edits": 3,
+              "visible_edits": 3,
+              "offer_lag_p50_ns": 8405700,
+              "offer_lag_p95_ns": 8405700,
+              "queue_p50_ns": 512500,
+              "queue_p95_ns": 512500,
+              "terminal_p50_ns": 108812743300,
+              "terminal_p95_ns": 108812743300,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 108803711800,
+              "service_p95_ns": 108803711800,
+              "edit_visibility_p50_ns": 89127716200,
+              "edit_visibility_p95_ns": 89128054200,
+              "edit_admission_p50_ns": 120800,
+              "edit_admission_p95_ns": 273000,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 1498900,
+            "session": "recovery",
+            "seal_sha256": "33b5ab131e4fd9b04960556560edcac2e2a509e6fd8028d2c865ea0dc1ce59ef"
+          },
+          {
+            "key": "duplicate_passages-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "duplicate_passages",
+            "settings": {
+              "control": "duplicate_passages"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 108856335938,
+                "reader_input_tokens": 2019,
+                "service_ns": 109833853700,
+                "stages_ns": {
+                  "dense": 110496500,
+                  "lexical_index": 4052700,
+                  "packing": 233630500,
+                  "reader": 108878605500,
+                  "rerank": 604150800,
+                  "verification": 632800
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 512,
+                  "output_tokens": 96,
+                  "pairs": 32,
+                  "primitives": 2,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 4
+                },
+                "outcome": "deadline",
+                "queue_ns": 628700,
+                "terminal_ns": 109841356300,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84203399300,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "duplicate_passages",
+              "seed": 17,
+              "control": "duplicate_passages",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 6663300,
+              "offer_lag_p95_ns": 6663300,
+              "queue_p50_ns": 628700,
+              "queue_p95_ns": 628700,
+              "terminal_p50_ns": 109841356300,
+              "terminal_p95_ns": 109841356300,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 109833853700,
+              "service_p95_ns": 109833853700,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 1105600,
+            "session": "recovery",
+            "seal_sha256": "36a8ddf0d8c5d4aeb23f9d4c1cf0b6bcdf10d75aa6af40fea82f64bcf75dd963"
+          },
+          {
+            "key": "sparse_changes-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "sparse_changes",
+            "settings": {
+              "control": "sparse_changes"
+            },
+            "worker": "registered",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 109424417968,
+                "reader_input_tokens": 1995,
+                "service_ns": 110781814600,
+                "stages_ns": {
+                  "dense": 91475000,
+                  "lexical_index": 3667100,
+                  "packing": 202439100,
+                  "reader": 109448478300,
+                  "rerank": 605926000,
+                  "verification": 428089600
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 1272,
+                  "output_tokens": 94,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 2,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "outcome": "deadline",
+                "queue_ns": 945400,
+                "terminal_ns": 110788963500,
+                "failures": [
+                  "deadline"
+                ],
+                "offered_at": 84202821000,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "sparse_changes",
+              "seed": 17,
+              "control": "sparse_changes",
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 1,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 6085000,
+              "offer_lag_p95_ns": 6085000,
+              "queue_p50_ns": 945400,
+              "queue_p95_ns": 945400,
+              "terminal_p50_ns": 110788963500,
+              "terminal_p95_ns": 110788963500,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 110781814600,
+              "service_p95_ns": 110781814600,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_deadline": 1
+            },
+            "index_prepare_ns": 1518800,
+            "session": "recovery",
+            "seal_sha256": "4afc279799ba4dadaa41d7967ba1812b6e73670c9e7a0b1edaa4bf1335b1fb40"
+          },
+          {
+            "key": "second_model-0.011876945-1-17-0000",
+            "block": "000-0000",
+            "seed": 17,
+            "arm": "second_model",
+            "settings": {},
+            "worker": "alternate",
+            "planned_ids": [
+              "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1"
+            ],
+            "audited": true,
+            "rows": [
+              {
+                "id": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "group": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1",
+                "reader_cuda_ns": 21895933594,
+                "reader_input_tokens": 1012,
+                "service_ns": 36702593100,
+                "stages_ns": {
+                  "dense": 95441100,
+                  "lexical_index": 4216700,
+                  "packing": 1440874300,
+                  "reader": 34333111800,
+                  "rerank": 826711400,
+                  "verification": 354200
+                },
+                "overlaps": 0,
+                "retries": 0,
+                "success": false,
+                "published": false,
+                "used": {
+                  "applications": 0,
+                  "bytes": 512,
+                  "output_tokens": 48,
+                  "pairs": 32,
+                  "primitives": 2,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 4
+                },
+                "outcome": "verification_rejected",
+                "queue_ns": 703200,
+                "terminal_ns": 36716224600,
+                "failures": [
+                  "verification_rejected"
+                ],
+                "offered_at": 84209559800,
+                "deadline": 143238248225
+              }
+            ],
+            "load": {
+              "arm": "second_model",
+              "seed": 17,
+              "offered": 1,
+              "successes": 0,
+              "strict_delivery_fraction": 0.0,
+              "goodput": 0.0,
+              "observation_window_ns": 143238248225,
+              "misses": 1,
+              "competing_outcomes": 1,
+              "unobserved_terminals": 0,
+              "terminal_after_observation": 0,
+              "expired_before_start": 0,
+              "admitted": 1,
+              "admission_drops": 0,
+              "queue_peak": 1,
+              "queue_at_last_offer": 1,
+              "offered_edits": 0,
+              "accepted_edits": 0,
+              "visible_edits": 0,
+              "offer_lag_p50_ns": 12823800,
+              "offer_lag_p95_ns": 12823800,
+              "queue_p50_ns": 703200,
+              "queue_p95_ns": 703200,
+              "terminal_p50_ns": 36716224600,
+              "terminal_p95_ns": 36716224600,
+              "success_terminal_p50_ns": null,
+              "success_terminal_p95_ns": null,
+              "service_p50_ns": 36702593100,
+              "service_p95_ns": 36702593100,
+              "edit_visibility_p50_ns": null,
+              "edit_visibility_p95_ns": null,
+              "edit_admission_p50_ns": null,
+              "edit_admission_p95_ns": null,
+              "failure_verification_rejected": 1
+            },
+            "index_prepare_ns": 3926610100,
+            "session": "recovery",
+            "seal_sha256": "9b4b27667098c9e4824c4973ff247ba90d2de1851c28954a8e8ffb61198f3d6b"
+          }
+        ],
+        "summary": {
+          "planned_cells": 11,
+          "sealed_cells": 11,
+          "offered": 11,
+          "audited_offers": 11,
+          "strict_successes": 1,
+          "publications": 1,
+          "independently_audited_groups": 1,
+          "pairs": [
+            {
+              "reference": "reference",
+              "candidate": "long_support",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "paraphrase",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "unicode_support",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "version_twins",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "reduced_context",
+              "planned": 1,
+              "audited": 1,
+              "wins": 1,
+              "losses": 0,
+              "ties": 0,
+              "absolute_delta_bounds": [
+                1.0,
+                1.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "decisive_tail",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "update_burst",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "duplicate_passages",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "sparse_changes",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "reference": "reference",
+              "candidate": "second_model",
+              "planned": 1,
+              "audited": 1,
+              "wins": 0,
+              "losses": 0,
+              "ties": 1,
+              "absolute_delta_bounds": [
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        },
+        "alternate_model": {
+          "device": "cuda",
+          "manifest_sha256": "6aeecb33a078afca61dc9a4b439dc77a1c984dedd0f337480ba38a669ac22286",
+          "worker_sha256": "aaa31ac7bf4aee59c795cab109a4260d9c403a152312154dc477803990646027"
+        },
+        "alternate_role": "reader"
+      }
+    }
+  },
+  "extensions": {
+    "execution": {
+      "source_revision": "a5ced51e768bee4564ba222667f6dd666a357e26",
+      "stages": {
+        "musique": {
+          "exit_code": 0,
+          "elapsed_ns": 652863534800,
+          "cap_seconds": 720,
+          "peak_job_commit_bytes": 11913748480,
+          "remaining_job_processes": 0
+        },
+        "stress": {
+          "exit_code": 0,
+          "elapsed_ns": 1002055762800,
+          "cap_seconds": 1250,
+          "peak_job_commit_bytes": 11882786816,
+          "remaining_job_processes": 0
+        }
+      },
+      "plan_sha256": "50a90d7bbb72524aa0a8a5be3f67c80666847eb92950594e19a58a873adbb952"
+    },
+    "completed": {
+      "musique": {
+        "scored": {
+          "groups": 3,
+          "offered": 6,
+          "false_confident": 0,
+          "false_abstention": 3,
+          "answerable": 3,
+          "unanswerable": 3,
+          "answer_em": 0.0,
+          "answer_f1": 0.0,
+          "group_answer_sufficiency_f1": 0.0,
+          "group_support_sufficiency_f1": 0.0,
+          "support_f1": 0.0
+        },
+        "funnel": {
+          "verification_rejected": 6,
+          "reader_calls": 11,
+          "non_unknown_proposals": 0,
+          "answerable_full_dense_support": 3,
+          "answerable_full_packed_sources": 0
+        },
+        "receipt_sha256": "073a6c72f55dc8ac04073b7712432474afb0061bd0b14341d8666fdb8a56fdca",
+        "hop_offers": {
+          "2": 2,
+          "3": 2,
+          "4": 2
+        }
+      },
+      "stress": {
+        "grid_sha256": "1d2c7d443bb5525f31f8731c93312f5aa5c6a12843c3e68f08edeed3174cddc6",
+        "cells": [
+          {
+            "arm": "B-optimized",
+            "planned": 3,
+            "status": "complete/audited",
+            "endpoints": {
+              "global_strict": 0,
+              "validated": 0,
+              "application": 0
+            },
+            "publications": 0,
+            "harmful": 0,
+            "failures": {
+              "deadline": 2,
+              "verification_rejected": 1
+            },
+            "resources": {
+              "applications": 0,
+              "bytes": 2900,
+              "output_tokens": 113,
+              "pairs": 300,
+              "primitives": 9,
+              "reader_calls": 3,
+              "verifications": 5,
+              "work": 14
+            },
+            "compute": {
+              "canonical_encode_cpu_ns": 12390625000,
+              "count_cpu_ns": 2437500000,
+              "entailment_cpu_ns": 4250000000,
+              "generate_cpu_ns": 121453125000,
+              "reader_cuda_stream_ns": 137129925782,
+              "rerank_cpu_ns": 12921875000
+            },
+            "scheduled_edits": 12,
+            "elapsed_ns": 227435627800,
+            "index_prepare_ns": 12869719500,
+            "observation_ns": 227434984225,
+            "goodput": 0.0,
+            "probe_p50_ns": null,
+            "probe_p95_ns": null,
+            "reuse_pairs": 0,
+            "reuse_reader_calls": 0,
+            "queue_p50_ns": 659400,
+            "deadline_misses": 2,
+            "accepted_edits": 12,
+            "offers": [
+              {
+                "offer_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "group_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "seed": 19,
+                "stratum": "irrelevant-heavy",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 1263,
+                  "output_tokens": 45,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "queue_ns": 659400,
+                "terminal_ns": 98887882100,
+                "service_ns": 98870524000,
+                "reader_cuda_ns": 50672433594,
+                "attempt_overlaps": 1,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              },
+              {
+                "offer_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "group_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 1269,
+                  "output_tokens": 47,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "queue_ns": 14688403900,
+                "terminal_ns": 68552631700,
+                "service_ns": 53857364500,
+                "reader_cuda_ns": 50868449219,
+                "attempt_overlaps": 0,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              },
+              {
+                "offer_sha256": "6a2c814114839f4dac0d760df691d7a1ae71fa04a650c9b8e322d5a2556f1ef0",
+                "group_sha256": "4660dca0fc5f1171eccaae4a4af08af36d3c237aae7dd42268cf5b400b34e15f",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "verification_rejected",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 368,
+                  "output_tokens": 21,
+                  "pairs": 100,
+                  "primitives": 1,
+                  "reader_calls": 1,
+                  "verifications": 1,
+                  "work": 2
+                },
+                "queue_ns": 293800,
+                "terminal_ns": 37665718000,
+                "service_ns": 37652767300,
+                "reader_cuda_ns": 35589042969,
+                "attempt_overlaps": 1,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              }
+            ],
+            "seal_sha256": "e17ac949a141ff16cef9f47ffe89eeab71c12a3fb35af0fe0b8142d92df729f3"
+          },
+          {
+            "arm": "B-strictReuse",
+            "planned": 3,
+            "status": "complete/audited",
+            "endpoints": {
+              "global_strict": 0,
+              "validated": 0,
+              "application": 0
+            },
+            "publications": 0,
+            "harmful": 0,
+            "failures": {
+              "deadline": 2,
+              "verification_rejected": 1
+            },
+            "resources": {
+              "applications": 0,
+              "bytes": 4163,
+              "output_tokens": 158,
+              "pairs": 400,
+              "primitives": 13,
+              "reader_calls": 4,
+              "verifications": 7,
+              "work": 20
+            },
+            "compute": {
+              "canonical_encode_cpu_ns": 11234375000,
+              "count_cpu_ns": 1281250000,
+              "entailment_cpu_ns": 2656250000,
+              "generate_cpu_ns": 116625000000,
+              "reader_cuda_stream_ns": 185017316405,
+              "rerank_cpu_ns": 17125000000
+            },
+            "scheduled_edits": 12,
+            "elapsed_ns": 227435357200,
+            "index_prepare_ns": 10419748000,
+            "observation_ns": 227434984225,
+            "goodput": 0.0,
+            "probe_p50_ns": null,
+            "probe_p95_ns": null,
+            "reuse_pairs": 0,
+            "reuse_reader_calls": 0,
+            "queue_p50_ns": 695900,
+            "deadline_misses": 2,
+            "accepted_edits": 12,
+            "offers": [
+              {
+                "offer_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "group_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "seed": 19,
+                "stratum": "irrelevant-heavy",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 2526,
+                  "output_tokens": 90,
+                  "pairs": 200,
+                  "primitives": 8,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "queue_ns": 695900,
+                "terminal_ns": 103468379800,
+                "service_ns": 103459729700,
+                "reader_cuda_ns": 98914152343,
+                "attempt_overlaps": 2,
+                "changed_lineage_overlaps": 0,
+                "retries": 1
+              },
+              {
+                "offer_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "group_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 1269,
+                  "output_tokens": 47,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "queue_ns": 19274125000,
+                "terminal_ns": 72414966400,
+                "service_ns": 53137626100,
+                "reader_cuda_ns": 50798191406,
+                "attempt_overlaps": 0,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              },
+              {
+                "offer_sha256": "6a2c814114839f4dac0d760df691d7a1ae71fa04a650c9b8e322d5a2556f1ef0",
+                "group_sha256": "4660dca0fc5f1171eccaae4a4af08af36d3c237aae7dd42268cf5b400b34e15f",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "verification_rejected",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 368,
+                  "output_tokens": 21,
+                  "pairs": 100,
+                  "primitives": 1,
+                  "reader_calls": 1,
+                  "verifications": 1,
+                  "work": 2
+                },
+                "queue_ns": 286700,
+                "terminal_ns": 37154186700,
+                "service_ns": 37143018800,
+                "reader_cuda_ns": 35304972656,
+                "attempt_overlaps": 1,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              }
+            ],
+            "seal_sha256": "8f337415d5348c0c5448fb3da5c25978db67107fc24d452e48308799c1ba0f4b"
+          },
+          {
+            "arm": "B-cert100",
+            "planned": 3,
+            "status": "complete/audited",
+            "endpoints": {
+              "global_strict": 0,
+              "validated": 0,
+              "application": 0
+            },
+            "publications": 0,
+            "harmful": 0,
+            "failures": {
+              "deadline": 2,
+              "verification_rejected": 1
+            },
+            "resources": {
+              "applications": 0,
+              "bytes": 4163,
+              "certificate_pairs": 4,
+              "output_tokens": 158,
+              "pairs": 400,
+              "primitives": 13,
+              "reader_calls": 4,
+              "verifications": 7,
+              "work": 20
+            },
+            "compute": {
+              "canonical_encode_cpu_ns": 11640625000,
+              "count_cpu_ns": 1296875000,
+              "entailment_cpu_ns": 2703125000,
+              "generate_cpu_ns": 116296875000,
+              "reader_cuda_stream_ns": 183767000000,
+              "rerank_cpu_ns": 17250000000
+            },
+            "scheduled_edits": 12,
+            "elapsed_ns": 227435690100,
+            "index_prepare_ns": 10250509100,
+            "observation_ns": 227434984225,
+            "goodput": 0.0,
+            "probe_p50_ns": 337256500,
+            "probe_p95_ns": 337256500,
+            "reuse_pairs": 0,
+            "reuse_reader_calls": 0,
+            "queue_p50_ns": 491200,
+            "deadline_misses": 2,
+            "accepted_edits": 12,
+            "offers": [
+              {
+                "offer_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "group_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "seed": 19,
+                "stratum": "irrelevant-heavy",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 2526,
+                  "certificate_pairs": 4,
+                  "output_tokens": 90,
+                  "pairs": 200,
+                  "primitives": 8,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "queue_ns": 491200,
+                "terminal_ns": 103224820200,
+                "service_ns": 103209290700,
+                "reader_cuda_ns": 98379339844,
+                "attempt_overlaps": 2,
+                "changed_lineage_overlaps": 0,
+                "retries": 1
+              },
+              {
+                "offer_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "group_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 1269,
+                  "output_tokens": 47,
+                  "pairs": 100,
+                  "primitives": 4,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "queue_ns": 19015927900,
+                "terminal_ns": 71511286500,
+                "service_ns": 52479949800,
+                "reader_cuda_ns": 50142902344,
+                "attempt_overlaps": 0,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              },
+              {
+                "offer_sha256": "6a2c814114839f4dac0d760df691d7a1ae71fa04a650c9b8e322d5a2556f1ef0",
+                "group_sha256": "4660dca0fc5f1171eccaae4a4af08af36d3c237aae7dd42268cf5b400b34e15f",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "verification_rejected",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 368,
+                  "output_tokens": 21,
+                  "pairs": 100,
+                  "primitives": 1,
+                  "reader_calls": 1,
+                  "verifications": 1,
+                  "work": 2
+                },
+                "queue_ns": 339100,
+                "terminal_ns": 37298723100,
+                "service_ns": 37286228600,
+                "reader_cuda_ns": 35244757812,
+                "attempt_overlaps": 1,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              }
+            ],
+            "seal_sha256": "94ae45f32f874fba85f0d4e2c4de901f586d865f4a5008e399316563e077a7cd"
+          },
+          {
+            "arm": "C-optimized",
+            "planned": 3,
+            "status": "complete/audited",
+            "endpoints": {
+              "global_strict": 0,
+              "validated": 0,
+              "application": 0
+            },
+            "publications": 0,
+            "harmful": 0,
+            "failures": {
+              "deadline": 2,
+              "verification_rejected": 1
+            },
+            "resources": {
+              "applications": 0,
+              "bytes": 4163,
+              "output_tokens": 185,
+              "pairs": 128,
+              "primitives": 13,
+              "reader_calls": 4,
+              "verifications": 7,
+              "work": 20
+            },
+            "compute": {
+              "canonical_encode_cpu_ns": 11453125000,
+              "count_cpu_ns": 1421875000,
+              "entailment_cpu_ns": 2953125000,
+              "generate_cpu_ns": 130937500000,
+              "reader_cuda_stream_ns": 200275937500,
+              "rerank_cpu_ns": 5140625000
+            },
+            "scheduled_edits": 12,
+            "elapsed_ns": 227435339900,
+            "index_prepare_ns": 10314654700,
+            "observation_ns": 227434984225,
+            "goodput": 0.0,
+            "probe_p50_ns": null,
+            "probe_p95_ns": null,
+            "reuse_pairs": 0,
+            "reuse_reader_calls": 0,
+            "queue_p50_ns": 774300,
+            "deadline_misses": 2,
+            "accepted_edits": 12,
+            "offers": [
+              {
+                "offer_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "group_sha256": "e51f1e4abcc92302dfeb4c92da5da1df249fe655eb11d06744a2147d899d279e",
+                "seed": 19,
+                "stratum": "irrelevant-heavy",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 2526,
+                  "output_tokens": 90,
+                  "pairs": 64,
+                  "primitives": 8,
+                  "reader_calls": 2,
+                  "verifications": 4,
+                  "work": 12
+                },
+                "queue_ns": 774300,
+                "terminal_ns": 101366926600,
+                "service_ns": 101359549200,
+                "reader_cuda_ns": 98786070313,
+                "attempt_overlaps": 2,
+                "changed_lineage_overlaps": 0,
+                "retries": 1
+              },
+              {
+                "offer_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "group_sha256": "93e478b00744eef11a5502b9c601aae6ec4c20ce3fa989c850a1eaf353f9855d",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "deadline",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 1269,
+                  "output_tokens": 47,
+                  "pairs": 32,
+                  "primitives": 4,
+                  "reader_calls": 1,
+                  "verifications": 2,
+                  "work": 6
+                },
+                "queue_ns": 17173534000,
+                "terminal_ns": 68411749500,
+                "service_ns": 51236946400,
+                "reader_cuda_ns": 49948953125,
+                "attempt_overlaps": 0,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              },
+              {
+                "offer_sha256": "6a2c814114839f4dac0d760df691d7a1ae71fa04a650c9b8e322d5a2556f1ef0",
+                "group_sha256": "4660dca0fc5f1171eccaae4a4af08af36d3c237aae7dd42268cf5b400b34e15f",
+                "seed": 19,
+                "stratum": "mixed",
+                "outcome": "verification_rejected",
+                "published": false,
+                "harmful": false,
+                "strict": false,
+                "validated": false,
+                "application": false,
+                "resources": {
+                  "applications": 0,
+                  "bytes": 368,
+                  "output_tokens": 48,
+                  "pairs": 32,
+                  "primitives": 1,
+                  "reader_calls": 1,
+                  "verifications": 1,
+                  "work": 2
+                },
+                "queue_ns": 334300,
+                "terminal_ns": 52370757500,
+                "service_ns": 52356045500,
+                "reader_cuda_ns": 51540914062,
+                "attempt_overlaps": 1,
+                "changed_lineage_overlaps": 0,
+                "retries": 0
+              }
+            ],
+            "seal_sha256": "adeb63594ca434874c4d32a733887a48d6006b468e8bee1f74e7d4caf0124024"
+          }
+        ],
+        "contrasts": [
+          {
+            "compare": [
+              "B-optimized",
+              "C-optimized"
+            ],
+            "planned": 3,
+            "audited": 3,
+            "counts": {
+              "tie": 3
+            },
+            "gain": 0.0,
+            "planned_bounds": [
+              0.0,
+              0.0
+            ],
+            "bootstrap": null,
+            "endpoints": {
+              "global_strict": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "validated": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "application": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              }
+            }
+          },
+          {
+            "compare": [
+              "B-optimized",
+              "B-strictReuse"
+            ],
+            "planned": 3,
+            "audited": 3,
+            "counts": {
+              "tie": 3
+            },
+            "gain": 0.0,
+            "planned_bounds": [
+              0.0,
+              0.0
+            ],
+            "bootstrap": null,
+            "endpoints": {
+              "global_strict": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "validated": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "application": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              }
+            }
+          },
+          {
+            "compare": [
+              "B-optimized",
+              "B-cert100"
+            ],
+            "planned": 3,
+            "audited": 3,
+            "counts": {
+              "tie": 3
+            },
+            "gain": 0.0,
+            "planned_bounds": [
+              0.0,
+              0.0
+            ],
+            "bootstrap": null,
+            "endpoints": {
+              "global_strict": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "validated": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              },
+              "application": {
+                "planned": 3,
+                "audited": 3,
+                "wins": 0,
+                "losses": 0,
+                "ties": 3,
+                "gain": 0.0,
+                "bounds": [
+                  0.0,
+                  0.0
+                ],
+                "bootstrap": null
+              }
+            }
+          }
+        ],
+        "integrity": {
+          "unverified_cells": 0,
+          "incomplete_cells": 0,
+          "unverified_cross_edit_publications": 0,
+          "certified": 0,
+          "certified_blocks": 0,
+          "replay_discrepancies": 0,
+          "unknown_cross_edit_cells": 0
+        }
+      }
+    }
+  },
+  "extension_audit_sha256": "f0c4354f497577af5219da1ce5ab22026bb774131c20867100d64542538ba78a",
+  "secondary_audit_sha256": "4a941e2929813e0fe369737a48abe814679d7187dff9410288f326241701f99e",
+  "elapsed_accounting": {
+    "receipted_model_seconds": 10763.69468240001,
+    "model_readiness_seconds": 551.7193453000102,
+    "secondary_seconds": 5095.6587587,
+    "beir_paid_seconds": 2797.9388894,
+    "extension_seconds": 1654.9192976,
+    "separate_cold_beir_index_seconds": 7713.5168318,
+    "stopped_b09_retry_wall_seconds": null
+  }
 }
