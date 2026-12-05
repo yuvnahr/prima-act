@@ -128,6 +128,8 @@ def audit(run, development, plan_path, recovered=None):
                         stages.update(attempt.get("stages_ns", {}))
                     paid = dict(id=digest(encode(row["id"])), group=digest(encode(row["group"])),
                                 reader_cuda_ns=sum(attempt.get("compute", {}).get("reader_cuda_stream_ns", 0) for attempt in attempts),
+                                reader_input_tokens=sum(reply["input_tokens"] for attempt in attempts
+                                                        for reply in attempt.get("reader", [])),
                                 service_ns=sum(attempt["checked_at"] - attempt["started_at"] for attempt in attempts),
                                 stages_ns=dict(stages),
                                 overlaps=sum(any(attempt["started_at"] <= tick < attempt["checked_at"] for tick in accepted_times)
