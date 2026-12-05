@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "purpose": "development_only",
+  "profile": "final-packing-v1",
+  "source_revision": "880ff3edb320bacf6eb7f37888e622d508fcd8cf",
+  "source_tree": "1a570b14ff98eb3998d25904aba92775168992c5",
+  "plan_sha256": "1eedb3ff7b277de04d1acbc818ef6ca2e44d53ab26ffd03d2e900be319410619",
+  "model_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+  "library_sha256": "b51d6c6a5ddb47c68428c78c7d08122b1728cd560cc87ce01f177b1469a8afdc",
+  "worker_sha256": "2f895f7e7041552ea5e2806675df9227c27c6b2ca608460a33e5f6783d03c24c",
+  "group_sha256": "38f0c5584fca44ef2882eb2d9a85fdfdcfe610aa2101cfb13491aa6116e7dd5f",
+  "planned_offers": 6,
+  "cap_seconds": 900,
+  "device": "cuda",
+  "retained_gold_sha256": "bcad0a9de0a7cca92179934b224679da7b39f19ee4f4d3d42fc16e05641a629b",
+  "retained_receipt_sha256": "f8076bbf7c7fe15910debcecf964fe3bec82c98572771633f898519a6c375866"
+}
