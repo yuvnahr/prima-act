@@ -1,0 +1,422 @@
+{
+    "schema":  1,
+    "historical_ledger":  "../20261204-acquisition/task-ledger.json",
+    "prior_tasks":  [
+                        {
+                            "number":  1,
+                            "name":  "Recover Run 1",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Tracked aggregate report survives. Five original and replay output directories were removed on request.",
+                            "owner_role":  "archive custodian",
+                            "prerequisites":  "Locate a separately authorized off-device original and audit all 94 seals.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Locate a separately authorized off-device original and audit all 94 seals.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  2,
+                            "name":  "Replicate bundle and raw audit",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "The separate private Run 2 import matched 9,516 archive files, 100 seals, 21 pilot seals and 300 seal members on the same host.",
+                            "owner_role":  "independent operator",
+                            "prerequisites":  "Replay on an independently authorized machine and locate a permissible Run 1 original.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Replay on an independently authorized machine and locate a permissible Run 1 original.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  3,
+                            "name":  "Negative controls and concurrency",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Current clean pinned fixture export and 2,048-offer stress audit passed.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Carry these controls into each subsequent versioned workload.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Carry these controls into each subsequent versioned workload.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  4,
+                            "name":  "Reconcile stress omissions",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Six original stress comparisons remain incomplete. Supplemental data are separate-session.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Run a complete same-session edit-active grid with observed edit overlap.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Run a complete same-session edit-active grid with observed edit overlap.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  5,
+                            "name":  "Truth and exposure ledger",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "The verified fresh WikiFactDiff split reproduced 10 payload hashes. Five exposure registry entries and the protected intersections require independent confirmation.",
+                            "owner_role":  "data custodian",
+                            "prerequisites":  "Approve exact identity coverage and separately review protected overlap.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Approve exact identity coverage and separately review protected overlap.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  6,
+                            "name":  "HotpotQA reservation and B05",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "Four HotpotQA candidate IDs across three whole groups have blind materials. The 2,439-ID component remains outside the draft.",
+                            "owner_role":  "data custodian",
+                            "prerequisites":  "Approve group exclusions and run the native and expanded scorer paths.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Approve group exclusions and run the native and expanded scorer paths.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  7,
+                            "name":  "VersionQA Software",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Verified 882 originals and 21,023 exact chunk mappings. Prepared 32 unapproved question packets.",
+                            "owner_role":  "independent reviewer",
+                            "prerequisites":  "Resolve 309 identities with missing project bindings and obtain independent labels and approvals.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Resolve 309 identities with missing project bindings and obtain independent labels and approvals.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  8,
+                            "name":  "VersionQA Legal",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Verified 355 originals and 18,773 exact chunk mappings. Prepared 105 unapproved question packets.",
+                            "owner_role":  "independent reviewer",
+                            "prerequisites":  "Resolve 46 missing Act bindings and obtain independent effective-time reviews.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Resolve 46 missing Act bindings and obtain independent effective-time reviews.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  9,
+                            "name":  "External methods",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Pinned upstream installed and imported in isolated CPython 3.12.16. Offline bridge available. Zero matched domain exports and unavailable container engine.",
+                            "owner_role":  "external comparator operator",
+                            "prerequisites":  "Provision the upstream services under authorized budget and obtain matched exports for both domains.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Provision the upstream services under authorized budget and obtain matched exports for both domains.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  10,
+                            "name":  "LongMemEval",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "All 500 cleaned S questions connect through visible session IDs under the conservative rule.",
+                            "owner_role":  "data custodian",
+                            "prerequisites":  "Establish authentic session provenance and a defensible disjoint group.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Establish authentic session provenance and a defensible disjoint group.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  11,
+                            "name":  "B12 natural exposure",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Prospective capture preserved 220 baseline pages and 5,728 edits across disjoint blocks. Prepared 18 drafts with 1,016 revision rows. Zero independent reviews.",
+                            "owner_role":  "independent reviewer",
+                            "prerequisites":  "Capture the prospective pages and obtain independent full-revision label coverage.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Capture the prospective pages and obtain independent full-revision label coverage.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  12,
+                            "name":  "BEIR",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "All full indexes verified. Independently rescored 25/25 CUDA train offers across 23 groups and all six live rerankers. Probe68 reproduced Full100 quality on this sample with 32% fewer pairs.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Verify all full caches, run separate live matched queries and compute both quality bounds.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Verify all full caches, run separate live matched queries and compute both quality bounds.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  13,
+                            "name":  "Calibration",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "Four historical groups have an exact 52.71% upper risk bound.",
+                            "owner_role":  "registration owner",
+                            "prerequisites":  "Audit 512 eligible reserved groups with the 1% gate.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Audit 512 eligible reserved groups with the 1% gate.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  14,
+                            "name":  "Matched attribution",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Twelve new arm-offers and nine complete pairs replay.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Add fixed64/68 and historical controls on independent matched schedules.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Add fixed64/68 and historical controls on independent matched schedules.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  15,
+                            "name":  "Strict reuse opportunity",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Two controlled overlaps, one reuse, no strict delivery gain in three pairs.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Extend to independent natural overlaps, without reusing arm outputs or hiding missed offers.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Extend to independent natural overlaps, without reusing arm outputs or hiding missed offers.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  16,
+                            "name":  "Proof safety and authority",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Historical semantic-harm counterexample retained.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Run independently reviewed real amendments and matched same-information guard controls.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Run independently reviewed real amendments and matched same-information guard controls.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  17,
+                            "name":  "Generation and B06",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Twelve verified correction packets are ready for independent review. Controlled repair and historical comparison evidence is separate.",
+                            "owner_role":  "independent reviewer",
+                            "prerequisites":  "Isolate reader strategies and run independently reviewed natural repair comparisons.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Isolate reader strategies and run independently reviewed natural repair comparisons.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  18,
+                            "name":  "MuSiQue",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Independently replayed and officially rescored six disjoint train groups and 12 offers across two sessions and two-to-four hops. The six new offers yielded three false abstentions and no false confident answers.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Scorer replay over expanded two-to-four-hop pairs and a documented loss funnel.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Scorer replay over expanded two-to-four-hop pairs and a documented loss funnel.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  19,
+                            "name":  "Stress and admission",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Preserved the original stress omissions and separate-session supplement. The new edit-active block sealed all four arms and 12 offers with 11 attempts overlapping an accepted edit and zero changes to the in-flight offer\u0027s own lineage.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Replay intact original grid where possible and measure a distinct same-session edit-active grid.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Replay intact original grid where possible and measure a distinct same-session edit-active grid.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  20,
+                            "name":  "B09 queues",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Independently audited six cells and 12 offers at the three reference-deadline loads. Zero strict deliveries. Six paired deadline/load points remain prospective.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Measure all nine registered load/deadline combinations on paired blocks.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Measure all nine registered load/deadline combinations on paired blocks.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  21,
+                            "name":  "B10 factorial",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Independently audited eight factorial arms and three controls. All 11 offers missed their deadlines after one observed edit overlap each.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Construct and run the full matched retrieval/recheck/retry and sham grid.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Construct and run the full matched retrieval/recheck/retry and sham grid.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  22,
+                            "name":  "B11 portability",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Independently audited 11 offers on one host with the alternate reader. Reduced context delivered once. Second-host and scale contrasts remain open.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Separately reproduce on an independent host and measure cold/warm and scale sensitivity.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Separately reproduce on an independent host and measure cold/warm and scale sensitivity.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  23,
+                            "name":  "Power and opportunity",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Precommitted 500-draw paired-block sensitivity scenarios. At 1,744 pairs, power ranged from 77.6% with independence to 30.6% with dependence and multiplicity. Current estimates are descriptive.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Estimate discordance, clustering and overlap prevalence then simulate attainable gains.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Estimate discordance, clustering and overlap prevalence then simulate attainable gains.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  24,
+                            "name":  "Registration",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "The new design is a committed development plan.",
+                            "owner_role":  "registration owner",
+                            "prerequisites":  "Approve prospective inputs, hashes, estimands, failure and stopping gates before exposure.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Approve prospective inputs, hashes, estimands, failure and stopping gates before exposure.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  25,
+                            "name":  "B07 held-out evaluation",
+                            "historical_status":  "BLOCKED",
+                            "historical_evidence":  "No eligible frozen holdout is available for this goal.",
+                            "owner_role":  "registration owner",
+                            "prerequisites":  "Run the separate powered campaign after prospective lock and independent checks.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Run the separate powered campaign after prospective lock and independent checks.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        },
+                        {
+                            "number":  26,
+                            "name":  "Release exhibits",
+                            "historical_status":  "PARTIAL",
+                            "historical_evidence":  "Portable exhibits include BEIR per-query aggregates, 28 secondary cells, 12 matched mechanism offers, and independently replayed edit-active stress and MuSiQue results.",
+                            "owner_role":  "engineering",
+                            "prerequisites":  "Attach all per-card and authority exhibits and independently verify transfer on another host.",
+                            "failing_witness":  null,
+                            "intended_fix":  "Attach all per-card and authority exhibits and independently verify transfer on another host.",
+                            "positive_control":  null,
+                            "negative_control":  null,
+                            "real_execution_status":  "NOT RUN",
+                            "closure_evidence":  [
+
+                                                 ]
+                        }
+                    ]
+}
