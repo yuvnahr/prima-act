@@ -102,11 +102,15 @@ def main():
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--archive-sha256")
     parser.add_argument("--public-only", action="store_true")
+    parser.add_argument("--study-attestation", type=Path)
+    parser.add_argument("--study-attestation-sha256")
     options = parser.parse_args()
     if min(options.seconds, options.storage_bytes, options.preparation_seconds, options.model_seconds) < 0:
         parser.error("budgets must be nonnegative")
     if bool(options.archive) != bool(options.archive_sha256):
         parser.error("private archive import needs --archive and --archive-sha256")
+    if bool(options.study_attestation) != bool(options.study_attestation_sha256):
+        parser.error("scoped study verification needs its attestation and trusted digest")
     output = options.output.resolve()
     path = output / "public-inputs.json"
     workflow = output / "readiness.json"
@@ -149,6 +153,10 @@ def main():
         atomic_json(workflow, value)
     lines = ["# Acquisition workflow", "", "| Stage | Status |", "| --- | --- |"]
     lines.extend(f"| {name} | {stage['status']} |" for name, stage in record["stages"].items())
+    if "scoped_study" in record:
+        lines.extend(["", "Verification mode is " + ("saved historical snapshot" if options.mode == "Report" else "fresh verification"),
+                      "", "| Study state | Status |", "| --- | --- |"])
+        lines.extend(f"| {name} | {state['status']} |" for name, state in record["scoped_study"].items())
     report = "\n".join(lines) + "\n"
     (output / "readiness.md").write_text(report, encoding="utf-8", newline="\n")
     print(report, end="")

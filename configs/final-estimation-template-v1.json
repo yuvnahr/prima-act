@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "strict-reuse-estimation-template-v1",
+  "mode": "estimation",
+  "scope": ["B07"],
+  "status": "unsigned template",
+  "approval": null,
+  "operations": {},
+  "estimand": "STRICT-REUSE-DELIVERY-v1",
+  "arms": ["fixed32 optimized restart", "fixed32 independent-v2", "fixed32 reader-only-v2", "fixed32 coupled", "fixed32 retrieval-only-v2"],
+  "robustness": ["full100 optimized restart", "full100 independent-v2"],
+  "independent_unit": "connected components of paired streams including repeated offers and shared source histories",
+  "seed": 17,
+  "analysis_seed": 20261201,
+  "deadline_ns": 59041512225,
+  "deadline_multiples": [0.5, 1, 2],
+  "load_multiples": [0.3, 0.7, 1.2],
+  "required_before_freeze": ["authenticated complete exposure history", "independent labels", "opaque demand identities", "predeclared group count and mixture", "bounded open-loop schedules", "scope and exact execution bytes"],
+  "missingness": "bounds over all prescheduled offers",
+  "stopping": "fixed independent-unit and wall budgets approved before observations",
+  "superiority_margin": null
+}

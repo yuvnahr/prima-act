@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from ..wire import digest, encode, read_json, require
-from .data import file_hash
+from .data import file_hash, valid_citation
 from .datasets import VERSIONQA, checksum, parquet_records, sources
 from .quick_process import atomic_json
 
@@ -190,6 +190,71 @@ def verify_saved(folder, root):
                 coverage=actual["chunk_counts"], sha256=file_hash(root / "original-coordinates.json"))
 
 
+def project_span(span, chunk_id, mapping, originals, source_record):
+    key = source_record["source_id"], source_record["revision"]
+    require(valid_citation(span, {key: source_record}), "published chunk subspan does not match its immutable source")
+    entry = mapping["chunks"].get(chunk_id, {"status": "missing"})
+    if entry["status"] != "exact":
+        return dict(chunk_id=chunk_id, status="UNKNOWN", reason=entry["status"])
+    require(entry["version"] == span["revision"], "original-coordinate map has a different revision")
+    name = entry["path"]
+    path = originals / name
+    require(path.resolve().is_relative_to(originals.resolve()) and not path.is_symlink(), "unsafe VersionQA original path")
+    raw = path.read_bytes()
+    text = raw.decode("utf-8")
+    original = mapping["documents"][name]
+    require(digest(raw) == original["sha256"], "VersionQA original bytes changed")
+    lower, upper = entry["codepoints"]
+    byte_lower, byte_upper = entry["bytes"]
+    chunk = text[lower:upper]
+    require(chunk == source_record["text"] and raw[byte_lower:byte_upper] == chunk.encode(), "mapped VersionQA chunk differs")
+    start, end = lower + span["start"], lower + span["end"]
+    byte_start = byte_lower + len(chunk[:span["start"]].encode("utf-8"))
+    byte_end = byte_start + len(span["text"].encode("utf-8"))
+    require(text[start:end] == span["text"] and raw[byte_start:byte_end] == span["text"].encode("utf-8"),
+            "VersionQA original subspan failed its codepoint and byte round trip")
+    return dict(status="exact", chunk_id=chunk_id, path=name, release=mapping["revision"], revision=span["revision"],
+                source_sha256=original["sha256"], license=original["license"], source_url=original["url"],
+                codepoints=[start, end], bytes=[byte_start, byte_end])
+
+
+def project_run(folder, root, run):
+    from .transfer import versionqa_corpus
+
+    verified = verify_saved(folder, root)
+    mapping = read_json((root / "original-coordinates.json").read_bytes())
+    corpus, metadata, _ = versionqa_corpus(root, folder.endswith("legal"))
+    require(read_json((run / "sources.json").read_bytes()) == metadata, "retained source identities differ from the pinned release")
+    by_key = {(row["source_id"], row["revision"]): row for row in corpus}
+    identifiers = {(row["source_id"], row["revision"]): chunk_id for chunk_id, row in metadata.items()}
+    require(len(identifiers) == len(metadata) == len(by_key), "ambiguous VersionQA chunk identity")
+    receipt = read_json((run / "receipt.json").read_bytes())
+    releases = []
+    for row in receipt["rows"]:
+        path = run / row["trace_path"]
+        require(path.resolve().is_relative_to(run.resolve()) and not path.is_symlink()
+                and file_hash(path) == row["trace_sha256"], "VersionQA retained trace changed")
+        trace = read_json(path.read_bytes())
+        terminal, = trace["rows"]
+        require(terminal["id"] == row["id"] and row["published"] is (terminal["artifact"] is not None),
+                "VersionQA release row differs from its trace")
+        if terminal["artifact"] is None:
+            continue
+        checkout, = [item for item in trace["history"] if item["kind"] == "terminal" and item["demand"] == row["id"]]
+        require(terminal["outcome"] == checkout["outcome"] == "published"
+                and checkout["artifact_sha256"] == digest(terminal["artifact"].encode()),
+                "VersionQA owned publication bytes differ from the terminal receipt")
+        artifact = read_json(terminal["artifact"])
+        require(artifact["request"] == row["id"], "VersionQA artifact belongs to a different demand")
+        citations = []
+        for span in artifact["citations"]:
+            key = span["source_id"], span["revision"]
+            citations.append(project_span(span, identifiers[key], mapping, root / "originals", by_key[key]))
+        releases.append(dict(id=row["id"], arm=row["arm"], track=row["track"], trace_sha256=row["trace_sha256"], citations=citations))
+    return dict(schema=1, release=verified["release"], mapping_sha256=verified["sha256"], publications=releases,
+                citation_status=dict(Counter(span["status"] for release in releases for span in release["citations"])))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--domain", choices=("software", "legal"), required=True)
@@ -197,9 +262,18 @@ def main():
     parser.add_argument("--git-cache", type=Path)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--project-run", type=Path)
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     folder = "versionqa-" + args.domain
     root = args.data.resolve() / folder
+    if args.project_run:
+        if not args.out or args.out.exists():
+            parser.error("citation projection needs a new --out file")
+        result = project_run(folder, root, args.project_run)
+        atomic_json(args.out, result)
+        print(result["citation_status"])
+        return
     if args.verify_only:
         print(verify_saved(folder, root))
         return

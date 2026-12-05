@@ -89,12 +89,15 @@ def natural_grid(dataset, labels, registration, public_sha):
                     and key not in all_demands and type(demand["arrival"]) is int and 0 <= demand["arrival"] < window
                     and demand["group"] and demand["question"].strip(), "invalid or duplicate natural demand")
             all_demands.add(key)
+            require(group_blocks.setdefault(demand["group"], name) == name, "natural lineage crosses trace blocks")
+            if labels is None:
+                continue
             oracle = labels[key]
             page = oracle["reference_source"]
             annotators = oracle["provenance"]["annotators"]
             require(isinstance(annotators, list) and all(isinstance(a, str) and a.strip() for a in annotators)
                     and len(set(annotators)) >= 2, "natural labels need two distinct annotator IDs")
-            require(page_blocks.setdefault(page, name) == group_blocks.setdefault(demand["group"], name) == name,
+            require(page_blocks.setdefault(page, name) == name,
                     "natural bootstrap page or lineage crosses trace blocks")
             require(page in versions and oracle["by_revision"].keys() == versions[page],
                     "natural labels must cover every replayed revision of the reference page")
@@ -120,7 +123,8 @@ def natural_grid(dataset, labels, registration, public_sha):
                                      arm=arm_spec, demands=demands, events=scheduled_edits, caps=registration["caps"],
                                      corpus_sha256=digest(encode(records)), source_manifest_sha256=public_sha,
                                      source_window_ns=window // scale, registration_sha256=design_hash))
-    require(all_demands == labels.keys() and 0 < len(all_demands) <= 100, "natural cohort and independent labels differ")
+    require(0 < len(all_demands) <= 100 and (labels is None or all_demands == labels.keys()),
+            "natural cohort and independent labels differ")
     return grid, block_records
 
 
@@ -141,12 +145,11 @@ def natural_panel(public, truth, registration, out, serving, *, source_manifest=
     require(registration["status"] == "frozen" and serving.worker.provenance == registration["model"],
             "natural replay needs the frozen model and registration")
     public_path = Path(public)
-    public, truth = public_path.read_bytes(), Path(truth).read_bytes()
-    require(registration.get("natural") == {"public_sha256": digest(public), "truth_sha256": digest(truth)},
-            "natural replay inputs differ from the frozen registration")
-    dataset, labels = read_json(public), read_json(truth)
-    grid, block_records = natural_grid(dataset, labels, registration, digest(public))
-    inputs = {"source-public.json": public, "source-truth.json": truth, "source-registration.json": encode(registration)}
+    public = public_path.read_bytes()
+    require(registration["natural"]["public_sha256"] == digest(public), "natural public inputs differ from the frozen registration")
+    dataset = read_json(public)
+    grid, block_records = natural_grid(dataset, None, registration, digest(public))
+    inputs = {"source-public.json": public, "source-registration.json": encode(registration)}
     if pin := attribution_pin(dataset):
         manifest = Path(source_manifest) if source_manifest else public_path.parent / "capture" / "source-manifest.json"
         attribution = manifest.read_bytes()
@@ -167,13 +170,28 @@ def natural_panel(public, truth, registration, out, serving, *, source_manifest=
     else:
         seal(out, "grid.json", grid)
 
-    cells = []
-    label = natural_label(labels)
     for ordinal, spec in enumerate(grid, 1):
         print(f"Progress {ordinal}/{len(grid)} {spec['key']}", flush=True)
         path = out / spec["key"]
         records = block_records[spec["block"]]
         materialize_cell(path, spec, records, serving)
+    truth = Path(truth).read_bytes()
+    require(registration["natural"]["truth_sha256"] == digest(truth), "natural truth differs from the frozen registration")
+    labels = read_json(truth)
+    natural_grid(dataset, labels, registration, digest(public))
+    truth_path = out / "source-truth.json"
+    if truth_path.exists():
+        require(truth_path.read_bytes() == truth, "natural offline truth changed")
+    else:
+        pending = out / f".source-truth.{uuid4().hex}.partial"
+        pending.write_bytes(truth)
+        pending.replace(truth_path)
+
+    cells = []
+    label = natural_label(labels)
+    for spec in grid:
+        path = out / spec["key"]
+        records = block_records[spec["block"]]
         score = score_cell(path, records, label)
         cells.append(dict(key=spec["key"], track=spec["mode"], arm=spec["arm_name"], seed=spec["seed"], block=spec["block"],
                           offered=score["offered"], successes=score["successes"],

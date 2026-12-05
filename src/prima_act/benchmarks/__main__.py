@@ -4,29 +4,32 @@ from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
+import sys
 from time import process_time_ns
 from uuid import uuid4
 
 from ..native import Native
-from ..wire import digest, read_json, require
+from ..wire import digest, encode, read_json, require
 from .cells import run_primary, score_cell, verify_cell
 from .components import beir_inputs, correction_panel, hotpot_panel, retrieval_panel
-from .data import prepare_wiki
+from .data import file_hash, prepare_wiki
 from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
 from .musique import musique_panel, musique_report, retained_train
 from .packing import ORDERS
+from .paired_study import audit_study, run_study, study_grid, supervise_study
 from .natural import natural_panel
 from .pilot import model_check, pilot, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
 from .provision import acquire_alternate, acquire_models
 from .races import run_races
 from .registration import calibration, calibration_report, freeze
+from .research_assurance import attested_stage, open_attestation
 from .research_reservations import campaign_exclusions
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
-from .transfer import history_panel, versionqa_panel
+from .transfer import history_panel, transfer_schedule, versionqa_panel
 from .wikimedia import collect
 
 
@@ -34,6 +37,75 @@ def add_worker_arguments(parser):
     parser.add_argument("--worker-python", required=True, type=Path)
     parser.add_argument("--models", required=True, type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
+
+
+def add_study_attestation_arguments(parser):
+    parser.add_argument("--study-attestation", type=Path)
+    parser.add_argument("--study-attestation-sha256")
+
+
+def authorize_protected(args):
+    name = args.command
+    cohorts = {"beir": "B04", "hotpot": "B05", "musique": "B05", "primary": "B07", "paired-study": "B07", "freeze": "B07",
+               "versionqa": "B08a", "history": "B08b", "secondary": getattr(args, "card", "B09"),
+               "natural": "B12", "calibrate": "Calibration"}
+    if name not in cohorts or name == "musique" and args.retained_train or name == "paired-study" and args.plan_only:
+        return
+    project = Path(__file__).resolve().parents[3]
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
+    require(not subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=project), "protected work requires clean source")
+    approved, root = open_attestation(args.study_attestation, args.study_attestation_sha256, source)
+    stage = "approval to execute"
+    attested_stage(approved, root, stage, portable_sha256=None)
+    require(cohorts[name] in approved["scope"] and name in approved["plan"]["operations"], "operation is outside the authorized study scope")
+    attested_stage(approved, root, "protected replay and exclusions", portable_sha256=None)
+    if name == "paired-study":
+        require(approved["mode"] == "estimation", "paired-strict study needs its own estimation authorization")
+    if name == "primary":
+        registration = read_json(args.registration.read_bytes())
+        require((registration["inference"] == "estimation_only") == (approved["mode"] == "estimation"),
+                "historical primary registration and authorization modes differ")
+    if name == "freeze":
+        require(args.estimation_only == (approved["mode"] == "estimation"), "freeze and authorization modes differ")
+    if name in {"primary", "paired-study", "versionqa", "history", "natural"}:
+        attested_stage(approved, root, "independent semantic reviews", portable_sha256=None)
+    if name == "primary" and approved["mode"] == "confirmation":
+        portable = file_hash(project / "benchmark-readiness/20261204-acquisition/manifest.json")
+        for key in ("prospective power and design", "independent host replay"):
+            attested_stage(approved, root, key, portable_sha256=portable)
+    action = approved["plan"]["operations"][name]
+    paths = {}
+    parameters = {}
+    for key in ("registration", "dataset", "models", "library", "worker_python", "annotations", "transfer_schedule", "exposure", "oracle", "alternate_models", "versionrag_results",
+                "public", "truth", "source_manifest", "calibration", "race_gate", "natural_public", "natural_truth",
+                "development_reservations", "reservation_lock_identities"):
+        path = getattr(args, key, None)
+        if path is not None:
+            if key == "dataset" and name == "versionqa":
+                paths.update({filename: path / filename for filename in ("evaluation.csv", "chunks.parquet", "final_labels.csv", "audit_sample.csv")})
+            else:
+                paths[key] = path
+    if hasattr(args, "prepared"):
+        required = ["census.json", "corpus.public.json"]
+        if name in {"primary", "secondary", "freeze"}:
+            required.extend(("final.public.json", "final.truth.json"))
+        if name in {"calibrate", "freeze"}:
+            required.append("calibration.public.json")
+        paths.update({filename: args.prepared / filename for filename in required})
+    if hasattr(args, "pilot"):
+        paths["pilot_plan"] = args.pilot / "pilot.json"
+    if name in {"hotpot", "musique", "primary", "paired-study", "versionqa", "history", "secondary", "natural"}:
+        require(args.library is not None, "protected serving needs an explicit pinned native library")
+    if name != "freeze":
+        paths["worker_script"] = project / "tools/model_worker.py"
+    if name == "musique":
+        paths["dataset"] = args.dataset_root / "musique/release.zip"
+    for key in ("count", "device", "card", "legal", "name", "matched", "live_stride", "study", "approved_by",
+                "design_effect", "estimation_only", "candidate_order"):
+        if hasattr(args, key):
+            parameters[key] = getattr(args, key)
+    require(action["inputs"] == {key: file_hash(path) for key, path in paths.items()} and action["parameters"] == parameters,
+            "protected input bytes or operation parameters differ from the authorized plan")
 
 
 def serving_worker(args, manifest=None):
@@ -71,10 +143,11 @@ def with_model(commands, name, description):
     command.add_argument("--out", type=Path, required=True)
     command.add_argument("--library", type=Path)
     add_worker_arguments(command)
+    add_study_attestation_arguments(command)
     return command
 
 
-def main():
+def main(*, paired_session=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     cache = commands.add_parser("datasets", help="acquire or verify the shared public dataset cache")
@@ -138,6 +211,14 @@ def main():
     primary = with_model(commands, "primary", "run and score B07 registered primary replay")
     primary.add_argument("--prepared", type=Path, required=True)
     primary.add_argument("--registration", type=Path, required=True)
+    paired = with_model(commands, "paired-study", "run the versioned paired strict-reuse estimation study")
+    paired.add_argument("--public", type=Path, required=True)
+    paired.add_argument("--truth", type=Path, required=True)
+    paired.add_argument("--registration", type=Path, required=True)
+    paired_mode = paired.add_mutually_exclusive_group()
+    paired_mode.add_argument("--plan-only", action="store_true")
+    paired_mode.add_argument("--audit-only", action="store_true")
+    paired_mode.add_argument("--wall-seconds", type=int)
     calibrate = with_model(commands, "calibrate", "check PrefixRisk harm on disjoint calibration groups")
     calibrate.add_argument("--prepared", type=Path, required=True)
     audit_calibration = commands.add_parser("audit-calibration", help="replay PrefixRisk calibration without model inference")
@@ -159,10 +240,12 @@ def main():
     lock.add_argument("--reservation-data", type=Path)
     lock.add_argument("--development-reservations", type=Path)
     lock.add_argument("--reservation-lock-identities", type=Path)
+    add_study_attestation_arguments(lock)
     versionqa = with_model(commands, "versionqa", "run B08a versioned document transfer")
     versionqa.add_argument("--dataset", type=Path, required=True)
     versionqa.add_argument("--legal", action="store_true")
     versionqa.add_argument("--annotations", type=Path)
+    versionqa.add_argument("--transfer-schedule", type=Path, required=True)
     versionqa.add_argument("--versionrag-results", type=Path, help="compare a pinned upstream VersionRAG run offline")
     versionqa.add_argument("--count", type=int)
     versionqa.add_argument("--registration", type=Path, required=True)
@@ -171,6 +254,7 @@ def main():
     history.add_argument("--oracle", type=Path, help="retain the matched offline oracle session bound")
     history.add_argument("--exposure", type=Path)
     history.add_argument("--annotations", type=Path)
+    history.add_argument("--transfer-schedule", type=Path, required=True)
     history.add_argument("--count", type=int, default=200)
     history.add_argument("--registration", type=Path, required=True)
     secondary = with_model(commands, "secondary", "run B09, B10 or B11 paired experiment cells")
@@ -196,6 +280,18 @@ def main():
     score.add_argument("--truth", required=True, type=Path)
     args = parser.parse_args()
     try:
+        authorize_protected(args)
+        schedule = None
+        if args.command in {"versionqa", "history"}:
+            schedule = transfer_schedule(args.transfer_schedule)
+            registration = read_json(args.registration.read_bytes())
+            panel = ("LongMemEval" if args.command == "history" else
+                     "VersionQA Legal" if args.legal else "VersionQA Software")
+            raw = args.dataset if args.command == "history" else args.dataset / "evaluation.csv"
+            excluded = campaign_exclusions(registration, panel, raw)
+            binding = registration.get("transfer_development", {}).get("panels", {}).get(panel)
+            require(binding and schedule.keys() <= set(binding["locked_ids"]) and not schedule.keys() & excluded,
+                    "public transfer offer is outside the independently locked cohort")
         if args.command == "datasets":
             receipt = verify_cache(args.root) if args.verify_only else acquire(args.root)
             result = dict(root=str(args.root.resolve()), files=len(receipt["files"]))
@@ -239,6 +335,21 @@ def main():
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)
+        elif args.command == "paired-study" and args.plan_only:
+            public = read_json(args.public.read_bytes())
+            registration = read_json(args.registration.read_bytes())
+            grid = study_grid(public, registration)
+            result = dict(kind="paired-strict-estimation-plan", schedule=public["schedule"], cells=len(grid),
+                          offers=sum(len(cell["demands"]) for cell in grid), independent_groups=registration["independent_groups"],
+                          grid_sha256=digest(encode(grid)))
+        elif args.command == "paired-study" and paired_session is None:
+            public = read_json(args.public.read_bytes())
+            registration = read_json(args.registration.read_bytes())
+            if args.audit_only:
+                result = audit_study(public, registration, args.truth, args.out)
+            else:
+                result = supervise_study(public, registration, args.out, args.wall_seconds,
+                                         args.study_attestation_sha256, sys.argv[1:])
         else:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
@@ -250,7 +361,12 @@ def main():
                     receipt = calibration(args.prepared, args.out, worker)
                     result = {key: receipt[key] for key in ("groups", "harms", "upper95", "gate_passed")}
                 else:
-                    serving = Serving(worker, Native(args.library))
+                    native = Native(args.library)
+                    if args.command == "paired-study":
+                        registration = read_json(args.registration.read_bytes())
+                        serving = Serving(worker, native, output_cap=registration["reader_output_cap"])
+                    else:
+                        serving = Serving(worker, native)
                     if args.command == "pilot":
                         archive_pilot_inputs(args.prepared, args.out)
                         archive_pilot_library(serving.native.lib._name, args.out)
@@ -281,15 +397,19 @@ def main():
                             raise ValueError("model or registration differs from the frozen campaign")
                         if args.command == "primary":
                             result = run_primary(args.prepared, registration, args.out, serving)
+                        elif args.command == "paired-study":
+                            result = run_study(read_json(args.public.read_bytes()), registration, args.out, serving, paired_session)
                         elif args.command == "versionqa":
                             receipt = versionqa_panel(args.dataset, args.out, serving, registration, legal=args.legal,
                                                       annotations=args.annotations, count=args.count,
-                                                      versionrag_results=args.versionrag_results)
+                                                      versionrag_results=args.versionrag_results,
+                                                      public_schedule=schedule)
                             result = {key: receipt[key] for key in ("domain", "queries", "strict_labeled")}
                         elif args.command == "history":
                             exposure = read_json(args.exposure.read_bytes()) if args.exposure else []
                             receipt = history_panel(args.dataset, args.out, serving, registration, count=args.count,
-                                                    upstream=exposure, annotations=args.annotations, oracle=args.oracle)
+                                                    upstream=exposure, annotations=args.annotations, oracle=args.oracle,
+                                                    public_schedule=schedule)
                             result = {"histories": receipt["histories"]}
                         elif args.command == "natural":
                             result = natural_panel(args.public, args.truth, registration, args.out, serving,

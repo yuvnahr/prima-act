@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "historical-b07-confirmation-template-v1",
+  "mode": "confirmation",
+  "scope": ["B07"],
+  "status": "unsigned historical contrast template",
+  "approval": null,
+  "operations": {},
+  "claim": "B07-C-B-v1",
+  "historical_arms": {"B": "Full100", "C": "historical PrefixRisk with recheck"},
+  "seed": 20261201,
+  "bootstrap_draws": 10000,
+  "required_before_run": ["independent host replay", "verified complete exposure", "protected calibration", "independently reviewed truth", "source and model pins", "full-rule power and coverage", "authenticated run authorization"],
+  "decision_order": ["useful gain", "efficiency", "transfer"],
+  "point_gain_min": 0.03,
+  "two_sided_95_lower_above": 0,
+  "one_sided_efficiency_yield_lower_above": -0.01,
+  "one_sided_efficiency_cuda_ratio_upper_below": 0.85,
+  "failure_policy": "preserve all offers and suppress claims on incompatible, incomplete or unsafe evidence"
+}

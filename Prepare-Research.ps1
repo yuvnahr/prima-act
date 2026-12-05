@@ -12,6 +12,8 @@ param(
     [string]$RunRoot = 'runs',
     [string]$PrivateArchive,
     [string]$PrivateArchiveSha256,
+    [string]$StudyAttestation,
+    [string]$StudyAttestationSha256,
     [ValidateRange(0, 2147483647)][int]$PreparationSeconds = 600,
     [ValidateRange(0, 2147483647)][int]$ModelSeconds = 1500,
     [ValidateRange(0, 2147483647)][int]$WallSeconds = 1800,
@@ -32,6 +34,8 @@ try {
     if ($PublicOnly) { $arguments += '--public-only' }
     if ($PrivateArchive) { $arguments += @('--archive', $PrivateArchive) }
     if ($PrivateArchiveSha256) { $arguments += @('--archive-sha256', $PrivateArchiveSha256) }
+    if ($StudyAttestation) { $arguments += @('--study-attestation', $StudyAttestation) }
+    if ($StudyAttestationSha256) { $arguments += @('--study-attestation-sha256', $StudyAttestationSha256) }
     foreach ($selection in $Card) { $arguments += @('--card', $selection) }
     & $python @arguments
     $result = $LASTEXITCODE

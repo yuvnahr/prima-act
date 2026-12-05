@@ -4,6 +4,8 @@ param(
     [string]$OutputRoot = 'runs/benchmarks',
     [string]$Wheelhouse,
     [string]$Registration,
+    [string]$StudyAttestation,
+    [string]$StudyAttestationSha256,
     [string]$PilotCheckpoint,
     [string]$Study,
     [string]$ApprovedBy,
@@ -316,6 +318,9 @@ try {
     $env:PYTHONPATH = Join-Path $root 'src'
     $env:Path = (Join-Path $root '.venv/Scripts') + [IO.Path]::PathSeparator + $env:Path
     $bench = @('-m', 'prima_act.benchmarks')
+    $studyArgs = @()
+    if ($StudyAttestation) { $studyArgs += @('--study-attestation', [IO.Path]::GetFullPath($StudyAttestation)) }
+    if ($StudyAttestationSha256) { $studyArgs += @('--study-attestation-sha256', $StudyAttestationSha256) }
     $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
     $pipArgs = @('-m', 'pip', 'install', '--constraint', (Join-Path $root 'requirements-dev.txt'))
     if ($Wheelhouse) {
@@ -459,7 +464,7 @@ try {
                     }
                     $native = Join-Path $run 'libprima_act_native.dll'
                     Copy-Item -LiteralPath (Join-Path $fixture 'build-candidate/libprima_act_native.disabled') -Destination $native
-                    $workerArgs = @('--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native)
+                    $workerArgs = @('--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native) + $studyArgs
                     & $WorkerPython -m pip freeze | Set-Content -LiteralPath (Join-Path $run 'worker-lock.txt') -Encoding UTF8
                     if ($preparedOk) {
                         $checkPath = Join-Path $run 'ModelCheck'
@@ -524,6 +529,7 @@ try {
             if ($EstimationOnly) { $freeze += '--estimation-only' }
             if ($AlternateModels) { $freeze += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
             if ($hasNatural) { $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth) }
+            $freeze += $studyArgs
             [void](Invoke-Stage -Id 'Freeze' -Name 'Verify the power calculation and write signed-off registration' -Exe $py `
                 -Arguments $freeze -Estimate 10 -Artifact $Registration)
         }
@@ -579,29 +585,33 @@ try {
             $destination = Join-Path $run "B08a-$domain"
             $folder = 'versionqa-' + $domain.ToLowerInvariant()
             $labels = Join-Path $DatasetRoot "labels/$folder.json"
+            $schedule = Join-Path $DatasetRoot "schedules/$folder.json"
             $transfer = $bench + @('versionqa', '--dataset', (Join-Path $DatasetRoot $folder), '--count', '100',
-                '--registration', $Registration, '--out', $destination)
+                '--registration', $Registration, '--out', $destination, '--transfer-schedule', $schedule)
             if ($domain -eq 'Legal') { $transfer += '--legal' }
             if (Test-Path -LiteralPath $labels) { $transfer += @('--annotations', $labels) }
             $publishedVersionRag = Join-Path $DatasetRoot "labels/versionrag-$($domain.ToLowerInvariant()).json"
             if (Test-Path -LiteralPath $publishedVersionRag -PathType Leaf) {
                 $transfer += @('--versionrag-results', $publishedVersionRag)
             }
+            $missingTransfer = @($needsFreeze) + @(if (!(Test-Path -LiteralPath $schedule -PathType Leaf)) { $schedule })
             [void](Invoke-Stage -Id "B08a-$domain" -Name "VersionQA $domain transfer" -Exe $py -Gpu $gpu -Hardware $modelHardware `
-                -Datasets $dataLabel -Missing $needsFreeze -Estimate 14400 `
+                -Datasets $dataLabel -Missing $missingTransfer -Estimate 14400 `
                 -Arguments ($transfer + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
         }
         $history = Join-Path $run 'B08b'
+        $historySchedule = Join-Path $DatasetRoot 'schedules/longmemeval.json'
         $historyArgs = $bench + @('history', '--dataset', (Join-Path $DatasetRoot 'longmemeval/s.json'),
             '--oracle', (Join-Path $DatasetRoot 'longmemeval/oracle.json'),
-            '--registration', $Registration, '--out', $history)
+            '--registration', $Registration, '--out', $history, '--transfer-schedule', $historySchedule)
         $historyLabels = Join-Path $DatasetRoot 'labels/longmemeval.json'
         $historyExposure = Join-Path $DatasetRoot 'labels/longmemeval-exposure.json'
         $coverage = 'native history track only; independent turn and as-of labels unavailable'
         if (Test-Path -LiteralPath $historyLabels) { $historyArgs += @('--annotations', $historyLabels); $coverage = '' }
         if (Test-Path -LiteralPath $historyExposure) { $historyArgs += @('--exposure', $historyExposure) }
+        $missingHistory = @($needsFreeze) + @(if (!(Test-Path -LiteralPath $historySchedule -PathType Leaf)) { $historySchedule })
         [void](Invoke-Stage -Id 'B08b' -Name 'LongMemEval history transfer' -Exe $py -Gpu $gpu -Hardware $modelHardware `
-            -Datasets $dataLabel -Missing $needsFreeze -Estimate 10800 -Partial $coverage `
+            -Datasets $dataLabel -Missing $missingHistory -Estimate 10800 -Partial $coverage `
             -Arguments ($historyArgs + $workerArgs) -Artifact (Join-Path $history 'receipt.json'))
         $secondary = [ordered]@{ B09 = 'Load and tail latency'; B10 = 'Factorial ablations'; B11 = 'Robustness and model portability' }
         foreach ($card in $secondary.Keys) {

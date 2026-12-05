@@ -40,7 +40,7 @@ def versionqa_audit(root, legal):
     return {int(row["evaluation_set_row"]): row | {"verdict": labels[row["audit_id"]]["final_verdict"]} for row in sample}
 
 
-def versionqa_inputs(root, legal):
+def versionqa_corpus(root, legal):
     root = Path(root)
     chunks = list(parquet_records(root / "chunks.parquet"))
     by_document = defaultdict(list)
@@ -82,6 +82,12 @@ def versionqa_inputs(root, legal):
             metadata[row["chunk_id"]] = dict(source_id=source_id, revision=version, sha256=record["sha256"],
                                                document=document, group=group, file_path=row["file_path"],
                                                native_offsets="released_chunk_codepoints")
+    return corpus, metadata, excluded
+
+
+def versionqa_inputs(root, legal):
+    root = Path(root)
+    corpus, metadata, excluded = versionqa_corpus(root, legal)
     with (root / "evaluation.csv").open(encoding="utf-8-sig", newline="") as stream:
         queries, answers = [], {}
         exact_seen = set()
@@ -242,21 +248,36 @@ def revision_prefix(corpus, through):
     return ordered
 
 
+def transfer_schedule(path):
+    schedule = read_json(path.read_bytes())
+    require(type(schedule.get("schema")) is int and schedule["schema"] == 1 and schedule.keys() == {"schema", "cases"},
+            "unknown public transfer schedule")
+    cases = schedule["cases"]
+    require(isinstance(cases, dict) and cases, "public transfer schedule has no cases")
+    for key, case in cases.items():
+        require(key and isinstance(case, dict) and case.keys() <= {"group", "stream_after", "question"}
+                and all(isinstance(case[k], str) and case[k].strip() for k in {"group", "question"} & case.keys())
+                and ("question" not in case or case.get("stream_after") is not None), "invalid public transfer case")
+    return cases
+
+
 def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, stream=False, annotation=None,
-                  version_filter=False, version_graph=None):
+                  version_filter=False, version_graph=None, public_scope=None):
     records, events = corpus, []
     request = {key: demand[key] for key in ("id", "question", "as_of", "archive") if key in demand}
     request.update(arrival=0, deadline=deadline)
-    through = annotation.get("stream_after") if stream and annotation is not None else None
+    through = (public_scope.get("stream_after") if public_scope is not None else
+               annotation.get("stream_after") if annotation is not None else None) if stream else None
     if stream:
         ordered = revision_prefix(corpus, through)
-        transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in ordered})
+        if public_scope is None:
+            transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in ordered})
         records = []
         for i, record in enumerate(ordered):
             events.append(dict(id=f"revision-{i}", arrival=i * 10_000, record=record))
         arrival = len(events) * 10_000
         request.update(arrival=arrival, deadline=arrival + deadline)
-    elif annotation is not None:
+    elif annotation is not None and public_scope is None:
         transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in corpus})
 
     attempt = serving.attempt
@@ -270,7 +291,8 @@ def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, str
                 result = serving.attempt(demand, selected, snapshot, arm, caps, account, phase)
             return dict(result, version_graph=routing)
     elif version_filter:
-        revisions = version_hints(demand["question"], {record["revision"] for record in corpus})
+        hint_corpus = ordered if stream and public_scope is not None else corpus
+        revisions = version_hints(demand["question"], {record["revision"] for record in hint_corpus})
         if revisions:
             def attempt(demand, visible, snapshot, arm, caps, account, phase):
                 selected = {key: row for key, row in visible.items() if key[1] in revisions}
@@ -285,6 +307,10 @@ def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, str
     assessed = None
     wrong_version = None
     if annotation is not None:
+        if public_scope is not None:
+            require(not stream or annotation.get("stream_after") == through, "offline transfer truth has a different public cutoff")
+            visible = ordered if stream else corpus
+            transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in visible})
         assessed = score_trace(trace, [dict(request, group=demand.get("group", demand["id"]))], events, records,
                                lambda *_: annotation)["rows"][0]
         allowed = defaultdict(set)
@@ -365,7 +391,7 @@ def published_versionrag(raw, data, answers, queries, audited):
 
 
 def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None,
-                    panel_ids=None):
+                    panel_ids=None, public_schedule=None):
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     corpus, queries, answers, metadata, excluded = versionqa_inputs(root, legal)
@@ -388,6 +414,13 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         require(set(panel_ids) <= answers.keys(), "development VersionQA panel contains an ineligible question")
         queries = [query for query in queries if query["id"] in panel_ids]
         provided = {key: label for key, label in provided.items() if key in panel_ids}
+        if public_schedule is None:
+            public_schedule = {key: {} for key in panel_ids}
+    if public_schedule is not None:
+        require(public_schedule.keys() <= {row["id"] for row in queries} and public_schedule
+                and all("question" not in row for row in public_schedule.values()),
+                "public VersionQA schedule contains unreserved questions")
+        queries = [row for row in queries if row["id"] in public_schedule]
     reference = {(row["source_id"], row["revision"]): row for row in corpus}
     for query in queries:
         if query["id"] in provided:
@@ -399,10 +432,16 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
                 require(label["time_semantics"] == "static_and_stream", "stream_after needs a strict stream label")
                 prefix = revision_prefix(corpus, label["stream_after"])
                 transfer_label(label, {(row["source_id"], row["revision"]): row for row in prefix})
-            query["group"] = label["group"]
+            if public_schedule is None:
+                query["group"] = label["group"]
+        if public_schedule is not None:
+            query["group"] = public_schedule[query["id"]].get("group", query["id"])
     if count is not None:
-        require(count > 0 and len(provided) <= count, "question budget would drop preregistered strict questions")
-        queries = sorted(queries, key=lambda row: (row["id"] not in provided,
+        if public_schedule is not None:
+            require(count >= len(queries), "question budget would drop prescheduled VersionQA offers")
+        else:
+            require(count > 0 and len(provided) <= count, "question budget would drop preregistered strict questions")
+        queries = sorted(queries, key=lambda row: (public_schedule is None and row["id"] not in provided,
                          digest(encode([17, row["category"], row["id"]]))))[:count]
     write_json(out / "census.json", dict(source_revisions=len(corpus), offered=len(queries), excluded=excluded,
                                         independent_groups=sorted({row["group"] for row in queries if "group" in row}),
@@ -437,12 +476,15 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         for track in ("static", "stream"):
             for name, arm in arms.items():
                 label = provided.get(query["id"])
+                scope = public_schedule[query["id"]] if public_schedule is not None else None
                 if track == "stream" and label and label.get("time_semantics") != "static_and_stream":
+                    label = None
+                if track == "stream" and label and scope is not None and label.get("stream_after") != scope.get("stream_after"):
                     label = None
                 row = transfer_case(corpus, query, answers[query["id"]], serving, arm, registration["caps"],
                                     registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label,
                                     version_filter=name == "version_hint_hybrid",
-                                    version_graph=graph if name == "local_version_graph" else None)
+                                    version_graph=graph if name == "local_version_graph" else None, public_scope=scope)
                 rows.append(retain_transfer_trace(out, dict(row, track=track, arm=name,
                                                             released_reference_audit=audited.get(query["id"]))))
     receipt = dict(domain="legal" if legal else "software", queries=len(queries), strict_labeled=len(provided), rows=rows,
@@ -478,7 +520,7 @@ def history_oracle(raw, cases):
 
 
 def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None,
-                  panel_ids=None):
+                  panel_ids=None, public_schedule=None):
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     input_rows = read_json(Path(raw).read_bytes())
@@ -496,16 +538,29 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
         require(set(panel_ids) <= set(ids), "development history panel contains an ineligible question")
         input_rows = [item for item in input_rows if item["question_id"] in panel_ids]
         labels = {key: label for key, label in labels.items() if key in panel_ids}
-    require(len(labels) <= count and len({key for key in ids if key in labels}) == len(labels), "invalid history label budget")
+        if public_schedule is None:
+            public_schedule = {key: {} for key in panel_ids}
+    if public_schedule is not None:
+        require(public_schedule and public_schedule.keys() <= {row["question_id"] for row in input_rows}
+                and len(public_schedule) <= count, "invalid or unreserved public history schedule")
+        input_rows = [row for row in input_rows if row["question_id"] in public_schedule]
+        labels = {key: label for key, label in labels.items() if key in public_schedule}
+    else:
+        require(len(labels) <= count and len({key for key in ids if key in labels}) == len(labels), "invalid history label budget")
     require(isinstance(upstream, (list, tuple)) and all(isinstance(key, str) for key in upstream)
             and len(set(upstream)) == len(upstream) and set(upstream) <= set(ids), "invalid LongMemEval replication IDs")
-    grouped = connected_groups(ids, ((item["question_id"], ["q:" + normalize(item["question"]),
-                                 *("s:" + s for s in item["answer_session_ids"])]) for item in input_rows))
-    require(len({grouped[key] for key in labels}) == len(labels), "annotated histories must use independent groups")
+    if public_schedule is None:
+        grouped = connected_groups(ids, ((item["question_id"], ["q:" + normalize(item["question"]),
+                                     *("s:" + s for s in item["answer_session_ids"])]) for item in input_rows))
+        require(len({grouped[key] for key in labels}) == len(labels), "annotated histories must use independent groups")
+    else:
+        grouped = {key: scope.get("group", key) for key, scope in public_schedule.items()}
+        require(len(set(grouped.values())) == len(grouped), "public history schedule has repeated independent groups")
     selected, excluded = {}, Counter()
     if removed:
         excluded["reserved_development"] = len(removed)
-    for item in sorted(input_rows, key=lambda row: (row["question_id"] not in labels, row["question_id"] not in upstream,
+    for item in sorted(input_rows, key=lambda row: (public_schedule is None and row["question_id"] not in labels,
+                                                    public_schedule is None and row["question_id"] not in upstream,
                                                     digest(encode([17, row["question_id"]])))):
         key = item["question_id"]
         try:
@@ -518,6 +573,8 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
         selected.setdefault(grouped[key], (records, question | {"group": grouped[key]}, offline, membership))
     cases = list(selected.values())[:count]
     require(cases, "no eligible history for transfer")
+    if public_schedule is not None:
+        require(len(cases) == len(public_schedule), "a prescheduled public history was ineligible")
     require(labels.keys() <= {demand["id"] for _, demand, _, _ in cases}, "annotated history is ineligible")
     oracle_rows = history_oracle(oracle, cases)
     for records, demand, _, _ in cases:
@@ -534,27 +591,34 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                                         cohort="native LongMemEval-S", strict_labeled=len(labels),
                                         omitted_replication=sorted(set(upstream) - {demand["id"] for _, demand, _, _ in cases})))
     design_key = "development_design_sha256" if registration.get("purpose") == "development_only" else "registration_sha256"
+    retimed = (public_schedule if public_schedule is not None else
+               {key: label["stream"] for key, label in labels.items() if "stream" in label})
     write_json(out / "transfer-plan.json", dict({design_key: digest(encode(registration))},
                raw_sha256=file_hash(raw), annotation_sha256=annotation_sha256,
                oracle_sha256=file_hash(oracle) if oracle is not None else None,
                selected=[question["id"] for _, question, _, _ in cases],
-               retimed={key: {field: label["stream"][field] for field in ("stream_after", "question")
-                              if field in label["stream"]} for key, label in labels.items()
-                        if label.get("stream", {}).get("stream_after") is not None},
+               retimed={key: {field: scope[field] for field in ("stream_after", "question") if field in scope}
+                        for key, scope in retimed.items() if scope.get("stream_after") is not None},
                arms={key: arm_panel(registration)[key] for key in ("B", "C")}))
     rows = []
     for i, (records, demand, offline, membership) in enumerate(cases, 1):
         print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
         for track in ("static", "stream"):
             label = labels.get(demand["id"], {}).get(track)
-            retimed = track == "stream" and label is not None and label.get("stream_after") is not None
+            scope = public_schedule[demand["id"]] if public_schedule is not None else None
+            stream_scope = scope if scope is not None else label or {}
+            retimed = track == "stream" and stream_scope.get("stream_after") is not None
             question = demand
-            if retimed and "question" in label:
-                question = demand | {"question": label["question"]}
+            if retimed and "question" in stream_scope:
+                question = demand | {"question": stream_scope["question"]}
+            if track == "stream" and scope is not None and label is not None and (
+                    label.get("stream_after") != scope.get("stream_after") or label.get("question") != scope.get("question")):
+                label = None
             for name in ("B", "C"):
                 arm = arm_panel(registration)[name]
                 row = transfer_case(records, question, offline["answer"], serving, arm, registration["caps"],
-                                    registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label)
+                                    registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label,
+                                    public_scope=scope)
                 terminal, = row["trace"]["rows"]
                 last = terminal["attempts"][-1] if terminal["attempts"] else {}
                 ranked = {key for key, _ in last.get("ranking", [])}
@@ -565,7 +629,8 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                 retrieval_at = last.get("phase_times", {}).get("post_retrieval")
                 session_recall = len(selected_sessions & supports) / len(supports) if supports else None
                 row.update(track=track, arm=name, replication=demand["id"] in upstream,
-                           answerable=bool(label["aliases"]) if retimed else not offline["abstain"], session_recall=session_recall,
+                           answerable=(bool(label["aliases"]) if label is not None else None) if retimed else not offline["abstain"],
+                           session_recall=session_recall,
                            session_recall_before_deadline=(session_recall if retrieval_at is not None
                                                           and retrieval_at < terminal["deadline"]
                                                           else 0 if supports else None),

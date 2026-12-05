@@ -1,0 +1,80 @@
+import pytest
+
+from prima_act.benchmarks import research_assurance as assurance
+from prima_act.benchmarks import __main__ as benchmark_cli
+from prima_act.wire import digest, encode
+
+
+def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_path):
+    source = "1" * 40
+    plan = {"scope": ["B07"], "mode": "confirmation", "id": "synthetic fixture"}
+    scope_sha = digest(encode(plan))
+    attestation = dict(schema=1, namespace="fixture", scope_sha256=scope_sha, plan=plan,
+                       source_revision=source, mode=plan["mode"], scope=plan["scope"], receipts={})
+    metrics = {
+        "independent semantic reviews": {"unresolved": 0, "independent_coordinator_verified": True},
+        "protected replay and exclusions": {"unresolved_exposures": [], "intersections": [], "identity_frame_sha256": "2" * 64},
+        "independent host replay": {"executing_host_sha256": "3" * 64, "origin_host_sha256": "4" * 64, "portable_sha256": "5" * 64},
+        "prospective power and design": {"minimum_independent_blocks": 120, "available_independent_blocks": 123, "simulation_sha256": "6" * 64},
+        "approval to execute": {"allowed_purpose": "confirmation", "authorized": True},
+        "powered campaign evidence": {"observed_harm": 0, "missing_pairs": 0, "decision": "efficiency", "audited_decision_sha256": "7" * 64},
+    }
+    for index, (stage, fields) in enumerate(metrics.items()):
+        receipt = tmp_path / f"{index}.json"
+        value = dict(schema=1, stage=stage, source_revision=source, scope_sha256=scope_sha, scope=plan["scope"], required=2, observed=2)
+        raw = encode(value | fields)
+        receipt.write_bytes(raw)
+        attestation["receipts"][stage] = dict(path=receipt.name, sha256=digest(raw))
+    receipt = tmp_path / "attestation.json"
+    raw = encode(attestation)
+    receipt.write_bytes(raw)
+    trusted, root = assurance.open_attestation(receipt, digest(raw), source, allow_fixture=True)
+    stages = {name: {"status": "PASS"} for name in ("portable bundle", "prepared WikiFactDiff", "model bytes", "private development kit")}
+    for name in metrics:
+        if name != "powered campaign evidence":
+            stages[name] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)}
+    phases = assurance.study_state(stages, "confirmation")
+    assert phases["approved_to_run"]["status"] == "PASS"
+    assert phases["claim_supported"]["missing"] == ["powered campaign evidence"]
+    name = "powered campaign evidence"
+    stages[name] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)}
+    assert assurance.study_state(stages, "confirmation")["claim_supported"]["status"] == "PASS"
+    assert assurance.study_state(stages, "estimation")["claim_supported"]["status"] == "OUT OF SCOPE"
+    match = root / trusted["receipts"][name]["path"]
+    match.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="receipt changed"):
+        assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)
+    with pytest.raises(ValueError, match="invalid study attestation"):
+        assurance.open_attestation(receipt, digest(raw), source)
+
+
+def test_direct_protected_cli_denies_absent_attestation_before_worker_start(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "untouched"
+    monkeypatch.setattr("sys.argv", ["benchmarks", "primary", "--prepared", str(tmp_path / "protected"),
+                                   "--registration", str(tmp_path / "unsigned"), "--models", str(tmp_path / "manifest"),
+                                   "--worker-python", str(tmp_path / "python"), "--device", "cpu", "--out", str(out)])
+    monkeypatch.setattr(benchmark_cli.subprocess, "check_output", lambda argv, **kwargs: "1" * 40 if "rev-parse" in argv else b"")
+    monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("protected call reached the worker"))
+    with pytest.raises(SystemExit) as exit_info:
+        benchmark_cli.main()
+    assert exit_info.value.code == 1
+    assert "independent authorization" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_transfer_refuses_schedule_outside_the_locked_panel_before_worker(tmp_path, monkeypatch, capsys):
+    raw = tmp_path / "evaluation.csv"
+    raw.write_bytes(b"pinned transfer release")
+    registration = tmp_path / "registration.json"
+    binding = dict(source_sha256=digest(raw.read_bytes()), excluded_ids=["seen"], locked_ids=["authorized"])
+    registration.write_bytes(encode({"transfer_development": {"schema": 2, "panels": {"VersionQA Software": binding}}}))
+    schedule = tmp_path / "schedule.json"
+    schedule.write_bytes(encode({"schema": 1, "cases": {"unregistered": {}}}))
+    monkeypatch.setattr(benchmark_cli, "authorize_protected", lambda _: None)
+    monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("unreserved transfer reached inference"))
+    monkeypatch.setattr("sys.argv", ["benchmarks", "versionqa", "--dataset", str(tmp_path), "--registration", str(registration),
+                                   "--transfer-schedule", str(schedule), "--models", str(tmp_path / "models"),
+                                   "--worker-python", str(tmp_path / "python"), "--device", "cpu", "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit):
+        benchmark_cli.main()
+    assert "outside the independently locked cohort" in capsys.readouterr().err

@@ -622,7 +622,7 @@ def run_primary(prepared, registration, out, serving):
     prepared, out = Path(prepared), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     files = ("corpus.public.json", "final.public.json", "final.truth.json")
-    for name in files:
+    for name in files[:2]:
         require(file_hash(prepared / name) == registration["data"][name], f"frozen held-out bytes changed: {name}")
     require(serving.worker.provenance == registration["model"], "running model differs from registration")
     corpus = read_json((prepared / files[0]).read_bytes())
@@ -630,7 +630,6 @@ def run_primary(prepared, registration, out, serving):
     config = registration["primary"]
     units = select_units(public, config["count"])
     blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=config["count"], block_size=config["block_size"])
-    label = wiki_labels(prepared / files[2])
     arms = {key: ARMS[key] for key in ("A", "B", "C", "D")}
     arms["B"] = arms["B"] | {"retrieval": config["fixed"]}
     if config["fixed"] != "full100":
@@ -662,6 +661,10 @@ def run_primary(prepared, registration, out, serving):
         print(f"Progress {ordinal}/{len(grid)} {spec['key']}", flush=True)
         path = out / spec["key"]
         materialize_cell(path, spec, corpus, serving)
+    require(file_hash(prepared / files[2]) == registration["data"][files[2]], "frozen held-out truth changed")
+    label = wiki_labels(prepared / files[2])
+    for spec in grid:
+        path = out / spec["key"]
         score = score_cell(path, corpus, label)
         rows.append(dict(key=spec["key"], block=spec["block"], seed=spec["seed"], arm=spec["arm_name"],
                          strict_successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],

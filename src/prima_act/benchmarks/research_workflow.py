@@ -14,6 +14,7 @@ from .datasets import WIKI_RELEASE
 from .natural_review import checked_capture
 from .quick_panels import beir_development
 from .research_archive import import_archive
+from .research_assurance import STAGE_REQUIREMENTS, attested_stage, open_attestation, study_state
 from .research_bundle import verify_bundle
 from .research_history import RUN, raw_seals
 from .research_reservations import build as reserve
@@ -130,6 +131,14 @@ def assess(options, rows, project):
 
     stage("B12 prospective capture", ("B12",), natural)
 
+    attestation, authority_dir = open_attestation(getattr(options, "study_attestation", None),
+        getattr(options, "study_attestation_sha256", None), source)
+    scoped_cards = tuple(attestation["scope"]) if attestation else STAGES
+    require(set(scoped_cards) <= set(STAGES), "study attestation names unregistered panels")
+    for evidence in STAGE_REQUIREMENTS:
+        stage(evidence, scoped_cards, lambda evidence=evidence: attested_stage(
+            attestation, authority_dir, evidence, portable_sha256=file_hash(portable / "manifest.json")))
+
     def strict_gate():
         required = {"independent semantic reviews", "protected replay and exclusions", "independent host replay",
                     "powered campaign evidence"}
@@ -140,4 +149,6 @@ def assess(options, rows, project):
 
     stage("strict research readiness", STAGES, strict_gate)
     return dict(schema=1, source_revision=source, device=options.device, stages=results,
+                scoped_study=study_state(results, attestation["mode"] if attestation else "confirmation"),
+                verified_from="fresh verification", attestation_sha256=getattr(options, "study_attestation_sha256", None),
                 public_input_sha256=digest(encode(rows)))

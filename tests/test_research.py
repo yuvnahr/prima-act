@@ -5,6 +5,7 @@ import pytest
 
 from prima_act.wire import digest, encode
 from prima_act.benchmarks import datasets, research, versionqa_sources, wikimedia
+from prima_act.benchmarks.data import citation, source
 
 
 def test_public_verification_continues_after_missing_and_corrupt_files(monkeypatch, tmp_path):
@@ -59,6 +60,26 @@ def test_versionqa_coordinates_round_trip_unicode_and_reject_ambiguity():
     assert versionqa_sources.locate(original, "Unique") == {"status": "no_exact_match"}
     assert versionqa_sources.matching_version("versionqa-software", "corpus/cmdline_39.md", "3.9", "39")
     assert not versionqa_sources.matching_version("versionqa-software", "corpus/cmdline_38.md", "3.9", "39")
+
+
+def test_versionqa_projects_only_the_published_subspan(tmp_path):
+    original = "\u00e9\nword \U0001f4ce tail"
+    chunk = "word \U0001f4ce"
+    raw = original.encode()
+    (tmp_path / "original.md").write_bytes(raw)
+    record = source("doc", "3.9", chunk, "2020-01-01")
+    position = versionqa_sources.locate(original, chunk)
+    mapping = {"revision": "release-pin", "documents": {"original.md": {"sha256": digest(raw),
+                "license": "fixture", "url": "https://example.invalid/original"}},
+               "chunks": {"id": position | {"version": "3.9", "path": "original.md"},
+                          "ambiguous": {"status": "ambiguous"}}}
+    span = citation(record, 5, 6)
+    projected = versionqa_sources.project_span(span, "id", mapping, tmp_path, record)
+    assert projected["codepoints"] == [7, 8] and projected["bytes"] == [8, 12]
+    assert versionqa_sources.project_span(span, "ambiguous", mapping, tmp_path, record)["status"] == "UNKNOWN"
+    (tmp_path / "original.md").write_bytes(raw + b"!")
+    with pytest.raises(ValueError, match="original bytes changed"):
+        versionqa_sources.project_span(span, "id", mapping, tmp_path, record)
 
 
 def test_wikimedia_retries_incomplete_page_as_a_whole(monkeypatch):

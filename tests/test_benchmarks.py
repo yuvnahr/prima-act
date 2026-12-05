@@ -496,6 +496,24 @@ def test_version_graph_routes_visible_changes_without_oracle_fields():
     assert route["intent"] == "versions" and set(selected) == {("docker/compose/0", "2.0")}
 
 
+def test_public_transfer_cutoff_hides_future_version_hints():
+    current = source("doc", "1.0", "Current option.", "2023-01-01")
+    future = source("doc", "2.0", "Future option.", "2023-02-01")
+    seen = []
+
+    def attempt(demand, visible, snapshot, *_):
+        seen.append((demand, sorted(visible)))
+        return dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss")
+
+    args = (dict(id="q", question="Was it available in 2.0?", category="availability", archive=True),
+            None, SimpleNamespace(attempt=attempt), ARMS["B"], LIMITS, replay.NS)
+    scope = {"stream_after": ["doc", "1.0"]}
+    for corpus in ([current], [current, future]):
+        result = transfer_case(corpus, *args, stream=True, version_filter=True, public_scope=scope)
+        assert result["version_filter"] == []
+    assert seen[0] == seen[1] and seen[0][1] == [("doc", "1.0")]
+
+
 def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
     raw.mkdir()
@@ -584,6 +602,13 @@ def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(t
     with pytest.raises(ValueError, match="invalid independent transfer label"):
         history_panel(raw, rejected, Engine(), registration, count=1, annotations=invalid)
     assert not tuple((rejected / "traces").glob("*.json"))
+
+    scope = {"abc": {"stream_after": ["old:0", "1"], "question": "Was the new value given?"}}
+    for index, labels in enumerate((annotation, None)):
+        result = history_panel(raw, tmp_path / f"public-history-{index}", Engine(), registration,
+                               count=1, annotations=labels, public_schedule=scope)
+        assert [row["stream_after"] for row in result["rows"]] == [None, None, ["old:0", "1"], ["old:0", "1"]]
+        assert result["strict_offers"]["stream"] == int(labels is not None)
 
 
 def test_paired_bootstrap_and_power_keep_cluster_denominators():
@@ -1183,6 +1208,7 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     invalid = dict(dataset, excluded_revisions={})
     with pytest.raises(ValueError, match="parent is missing"):
         natural_grid(invalid, labels, registration, file_hash(public))
+    assert natural_grid(dataset, None, registration, file_hash(public)) == natural_grid(dataset, labels, registration, file_hash(public))
 
     class Engine:
         worker = SimpleNamespace(provenance=registration["model"])
@@ -1191,6 +1217,7 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
             assert len(records) == 100
 
         def attempt(self, demand, visible, snapshot, *_):
+            assert not (run / "B12" / "source-truth.json").exists()
             assert snapshot == 1 and ("page", "103") in visible
             assert set(demand) == {"id", "group", "question", "arrival", "deadline"}
             return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")

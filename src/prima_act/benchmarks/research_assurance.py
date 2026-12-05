@@ -1,0 +1,97 @@
+"""Validate attested study evidence and derive scope-specific readiness without inference."""
+
+from pathlib import Path
+import re
+
+from ..wire import digest, encode, read_json, require
+from .data import file_hash
+
+
+PIN = re.compile(r"[0-9a-f]{64}")
+STAGE_REQUIREMENTS = {
+    "independent semantic reviews": "Ask the independent review coordinator for an authenticated coverage receipt.",
+    "protected replay and exclusions": "Ask the custodian to recheck the frozen identity frame and the complete exposure history.",
+    "independent host replay": "Regenerate the sealed exhibits and run the fixture paths on a second authorized host.",
+    "prospective power and design": "Run the prespecified simulation and bind its verified prospective design.",
+    "approval to execute": "Obtain an independent authorization for this exact study plan and source.",
+    "powered campaign evidence": "Regenerate audited campaign decisions after a separately authorized run.",
+}
+
+
+def open_attestation(path, expected_sha256, source_revision, *, allow_fixture=False):
+    if path is None:
+        require(expected_sha256 is None, "expected evidence digest needs its attestation file")
+        return None, None
+    require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256), "attestation needs a trusted SHA-256")
+    raw = path.read_bytes()
+    require(digest(raw) == expected_sha256, "study attestation differs from the trusted digest")
+    evidence = read_json(raw)
+    require(type(evidence["schema"]) is int and evidence["schema"] == 1
+            and evidence["namespace"] == ("fixture" if allow_fixture else "production")
+            and evidence["source_revision"] == source_revision and PIN.fullmatch(evidence["scope_sha256"])
+            and evidence["mode"] in {"estimation", "confirmation"} and type(evidence["scope"]) is list
+            and evidence["scope"] and len(set(evidence["scope"])) == len(evidence["scope"])
+            and evidence["scope_sha256"] == digest(encode(evidence["plan"]))
+            and evidence["plan"]["scope"] == evidence["scope"] and evidence["plan"]["mode"] == evidence["mode"]
+            and evidence["receipts"].keys() <= STAGE_REQUIREMENTS.keys(), "invalid study attestation and scope")
+    return evidence, path.absolute().parent
+
+
+def attested_stage(attestation, directory, name, *, portable_sha256):
+    if attestation is None or name not in attestation["receipts"]:
+        raise FileNotFoundError(STAGE_REQUIREMENTS[name])
+    link = attestation["receipts"][name]
+    relative = Path(link["path"])
+    target = directory / relative
+    require(not relative.is_absolute() and not target.is_symlink() and target.resolve().is_relative_to(directory.resolve())
+            and PIN.fullmatch(link["sha256"]) and file_hash(target) == link["sha256"], "attested study receipt changed")
+    row = read_json(target.read_bytes())
+    require(type(row["schema"]) is int and row["schema"] == 1 and row["stage"] == name
+            and row["source_revision"] == attestation["source_revision"] and row["scope_sha256"] == attestation["scope_sha256"]
+            and row["scope"] == attestation["scope"], "stage receipt is from a different study scope")
+    observed, required = row["observed"], row["required"]
+    require(type(observed) is int and type(required) is int and required > 0 and observed == required,
+            "incomplete evidence at the attested stage")
+    if name == "independent semantic reviews":
+        require(type(row["unresolved"]) is int and row["unresolved"] == 0 and row["independent_coordinator_verified"] is True,
+                "semantic review independence or coverage is unresolved")
+    elif name == "protected replay and exclusions":
+        require(row["unresolved_exposures"] == [] and row["intersections"] == [] and PIN.fullmatch(row["identity_frame_sha256"]),
+                "protected exposure verification is incomplete")
+    elif name == "independent host replay":
+        require(row["executing_host_sha256"] != row["origin_host_sha256"] and PIN.fullmatch(row["executing_host_sha256"])
+                and PIN.fullmatch(row["origin_host_sha256"]) and row["portable_sha256"] == portable_sha256,
+                "distinct independent host replay or exact portable digest missing")
+    elif name == "prospective power and design":
+        require(type(row["minimum_independent_blocks"]) is int and row["minimum_independent_blocks"] >= 3
+                and type(row["available_independent_blocks"]) is int and row["available_independent_blocks"] >= row["minimum_independent_blocks"]
+                and PIN.fullmatch(row["simulation_sha256"]),
+                "prospective power and realized independent group availability are insufficient")
+    elif name == "approval to execute":
+        require(row["allowed_purpose"] == attestation["mode"] and row["authorized"] is True,
+                "study execution authorization is missing")
+    elif name == "powered campaign evidence":
+        require(type(row["observed_harm"]) is int and row["observed_harm"] == 0 and type(row["missing_pairs"]) is int
+                and row["missing_pairs"] == 0 and row["decision"] in {"gain", "efficiency"}
+                and PIN.fullmatch(row["audited_decision_sha256"]), "audited campaign does not support the registered claim")
+    return dict(receipt_sha256=link["sha256"], scope=attestation["scope"], observed=observed, required=required,
+                evidence="authenticated independent attestation")
+
+
+def study_state(stages, mode):
+    require(mode in {"estimation", "confirmation"}, "invalid study readiness mode")
+
+    def state(names):
+        missing = [name for name in names if stages.get(name, {}).get("status") != "PASS"]
+        failed = [name for name in missing if stages.get(name, {}).get("status") == "FAIL"]
+        return dict(status="FAIL" if failed else "BLOCKED" if missing else "PASS", required=list(names), missing=missing)
+
+    inputs = ("portable bundle", "prepared WikiFactDiff", "model bytes")
+    development = (*inputs, "private development kit")
+    freeze = (*development, "protected replay and exclusions", "independent semantic reviews")
+    approval = (*freeze, "approval to execute")
+    if mode == "confirmation":
+        approval += ("prospective power and design", "independent host replay")
+    return dict(inputs_verified=state(inputs), development_available=state(development), eligible_to_freeze=state(freeze),
+                approved_to_run=state(approval), claim_supported=(state((*approval, "powered campaign evidence"))
+                    if mode == "confirmation" else {"status": "OUT OF SCOPE", "required": [], "missing": []}))
