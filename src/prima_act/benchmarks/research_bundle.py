@@ -147,6 +147,20 @@ def verify_bundle(bundle, plan, historical):
         require(cards.keys() == {"B09", "B10", "B11"}
                 and all(summarize(card, row["cells"]) == row["summary"] for card, row in cards.items()),
                 "portable secondary results do not regenerate")
+    if "extensions" in checks:
+        extensions = checks["extensions"]
+        stress = extensions["completed"].get("stress") or extensions.get("stress_partial")
+        if stress:
+            for cell in stress["cells"]:
+                if cell["status"] != "complete/audited":
+                    continue
+                offers = cell["offers"]
+                require(len(offers) == cell["planned"] == len({row["offer_sha256"] for row in offers})
+                        and cell["endpoints"] == {key: sum(row[field] for row in offers) for key, field in
+                            (("global_strict", "strict"), ("validated", "validated"), ("application", "application"))}
+                        and cell["publications"] == sum(row["published"] for row in offers)
+                        and cell["harmful"] == sum(row["harmful"] for row in offers),
+                        "portable edit-active stress aggregates do not regenerate")
     require(checks["run2_portable"] == portable(historical), "Run 2 portable census differs from the research checks")
     assets = load(bundle / "inventory.json")["public_release_files"]
     pins = sources()
