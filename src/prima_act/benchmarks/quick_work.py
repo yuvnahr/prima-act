@@ -92,7 +92,7 @@ def prepare_development(prepared, out, *, v2=False):
     return result
 
 
-def verify_partition(development, partition):
+def verify_partition(development, partition, *, public_only=False):
     manifest = read(development / "manifest.json")
     require(manifest["kind"] == "prima-act-development" and manifest["purpose"] == PURPOSE
             and manifest["schema"] in (1, 2) and manifest["seed"] == SEED, "wrong development manifest")
@@ -100,7 +100,8 @@ def verify_partition(development, partition):
     census = read(root / "census.json")
     names = {"corpus.public.json", "development.public.json", "development.truth.json"}
     require(census["purpose"] == PURPOSE and census["hashes"].keys() == names
-            and all(file_hash(root / name) == pin for name, pin in census["hashes"].items()),
+            and all(file_hash(root / name) == pin for name, pin in census["hashes"].items()
+                    if not public_only or not name.endswith("truth.json")),
             "archived development partition differs from its pins")
     if manifest["schema"] == 2:
         groups = manifest["groups"]

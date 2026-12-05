@@ -1,5 +1,7 @@
 # PRIMA-ACT
 
+Start with the [research verification and benchmark handoff](docs/final-benchmark-runbook.md) for historical reproduction, bounded development, independent estimation and authorized confirmation. The [claims register](docs/research-question-and-claims.md) defines each endpoint and its evidence requirements.
+
 For a fresh Windows development setup or a collaborator's overnight run,
 use the [Windows collaborator guide](docs/windows-collaborator.md).
 

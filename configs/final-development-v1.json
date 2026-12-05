@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "final-development-v1",
+  "purpose": "development_only",
+  "eligibility": "authorized previously exposed comparison lineages; controlled interventions",
+  "development_sha256": "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973",
+  "models_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+  "device": "cuda",
+  "reference": "fixed32",
+  "selection_seed": 17,
+  "warmup_seed": 17,
+  "model_wall_seconds": 3450,
+  "finalization_reserve_seconds": 150,
+  "seconds_per_cell_setup_forecast": 45,
+  "warmup_seconds_forecast": 220,
+  "minimum_output_free_bytes": 536870912,
+  "separating_edit": "replace the last distinct non-own source in the frozen dense ranks 11-32 with the same text under a new revision",
+  "missingness": "retain prescheduled arms and offers, report worst and best paired bounds for incomplete observations",
+  "blocks": [
+    {"id": "separating", "group_sha256": "60b7f463f4c83fc761077c7716e69e8cf29a9779a473c6f3c1f5da8b091db3a1", "seed": 17, "deadline_seconds": 135, "order": ["restart", "coupled", "independent", "reader", "retrieval"]},
+    {"id": "unrelated", "group_sha256": "905b140e780395dccbca05aacb7649e7b3ea90293ee45a5983a827de988ca574", "seed": 18, "deadline_seconds": 135, "order": ["retrieval", "reader", "independent", "coupled", "restart"]},
+    {"id": "changing", "group_sha256": "5f8f152d25fa8e6f51e603631304c226dd047ae25061240a99fad615828a016e", "seed": 19, "deadline_seconds": 135, "order": ["independent", "restart", "retrieval", "reader", "coupled"]}
+  ]
+}
