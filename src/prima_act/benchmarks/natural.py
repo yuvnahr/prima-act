@@ -185,7 +185,7 @@ def natural_panel(public, truth, registration, out, serving, *, source_manifest=
     return dict(cells=len(cells), offered=sum(cell["offered"] for cell in cells))
 
 
-def natural_tables(directory, cells, verified, registration):
+def natural_tables(directory, cells, verified, registration, *, historical_analysis=False):
     public, truth = (directory / f"source-{kind}.json" for kind in ("public", "truth"))
     frozen = read_json((directory / "source-registration.json").read_bytes())
     publication = read_json((directory / "receipt.json").read_bytes())
@@ -253,9 +253,11 @@ def natural_tables(directory, cells, verified, registration):
     settings = frozen["primary"]
     for mode, matches in sorted(paired.items()):
         stats = paired_primary(matches, draws=settings.get("bootstrap_draws", 10_000),
-                               seed=settings.get("bootstrap_seed", 20261201), claim_resolution=False)
+                               seed=settings.get("bootstrap_seed", 20261201), claim_resolution=False,
+                               analysis="historical-v1" if historical_analysis else "guarded-v2")
         interval = stats["contrast"]
-        contrasts.append(dict(track=mode, strict_yield_delta=interval["point"], ci95_lower=interval["ci95"][0],
-                              ci95_upper=interval["ci95"][1], independent_blocks=interval["clusters"],
+        lower, upper = interval["ci95"] or (None, None)
+        contrasts.append(dict(track=mode, strict_yield_delta=interval["point"], ci95_lower=lower,
+                              ci95_upper=upper, independent_blocks=interval["clusters"],
                               wins=stats["wins"], losses=stats["losses"], ties=stats["ties"]))
     return rows, contrasts

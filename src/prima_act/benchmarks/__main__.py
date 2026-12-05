@@ -87,6 +87,7 @@ def main():
     report.add_argument("--run", type=Path, required=True)
     report.add_argument("--out", type=Path, required=True)
     report.add_argument("--registration", type=Path)
+    report.add_argument("--historical-analysis", action="store_true", help="regenerate the preserved v1 decision rule")
     prepare = commands.add_parser("prepare-wiki", help="census and split pinned WikiFactDiff Parquet or JSONL")
     prepare.add_argument("--raw", type=Path, required=True)
     prepare.add_argument("--out", type=Path, required=True)
@@ -197,7 +198,7 @@ def main():
             acquire_model_profile = acquire_alternate if args.alternate else acquire_models
             result = {"manifest": str(acquire_model_profile(args.root, args.device).resolve())}
         elif args.command == "report":
-            result = campaign_report(args.run, args.out, args.registration)
+            result = campaign_report(args.run, args.out, args.registration, historical_analysis=args.historical_analysis)
         elif args.command == "audit-calibration":
             result = calibration_report(args.run)
         elif args.command == "audit-pilot":

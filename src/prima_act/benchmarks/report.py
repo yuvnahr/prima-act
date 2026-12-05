@@ -139,7 +139,7 @@ def verify_primary_grid(grid, design):
             "primary offers differ from the frozen denominator")
 
 
-def campaign_report(run, out, registration=None):
+def campaign_report(run, out, registration=None, *, historical_analysis=False):
     run, out = Path(run), Path(out)
     quick_plan = run / "plan.json"
     if quick_plan.is_file():
@@ -266,18 +266,24 @@ def campaign_report(run, out, registration=None):
                 terminal = terminals[scored["id"]]
                 require(scored["group"] == demand["group"], "scored lineage differs from primary grid")
                 reader_calls = [reply for attempt in terminal["attempts"] for reply in attempt.get("reader", ())]
+                if not historical_analysis:
+                    reader_calls = [reply for reply in reader_calls if "reused_sha256" not in reply]
                 times = [reply.get("cuda_stream_ns") for reply in reader_calls]
+                if not historical_analysis and any("reader_error" in attempt for attempt in terminal["attempts"]):
+                    times.append(None)
                 measured = sum(times) if measure_cuda and all(type(value) is int and value >= 0 for value in times) else None
                 rows.append(dict(scored, stratum=demand.get("stratum", "all"), reader_cuda_stream_ns=measured))
             enriched.append(dict(cell, rows=rows, window_ns=trace["observation_window_ns"]))
         cells = enriched
+        eligible = (design.get("inference") == "superiority_then_efficiency_then_transfer" and
+                    (design.get("power", {}).get("status") != "inconclusive" if historical_analysis else
+                     design.get("power", {}).get("powered") is True and design.get("unknown_overlap") == []))
         summary["primary"] = paired_primary(cells, draws=primary_spec.get("bootstrap_draws", 10_000),
                                            seed=primary_spec.get("bootstrap_seed", 20261201),
                                            mixture=primary_spec.get("mixture"), point_gain=primary_spec.get("point_gain", 0.03),
                                            efficiency=primary_spec.get("efficiency"),
-                                           claim_resolution=design.get("inference") ==
-                                           "superiority_then_efficiency_then_transfer" and
-                                           design.get("power", {}).get("status") != "inconclusive")
+                                           analysis="historical-v1" if historical_analysis else "guarded-v2",
+                                           decision_support=primary_spec.get("decision_support"), claim_resolution=eligible)
         rows = []
         for arm, values in summary["primary"]["arms"].items():
             matching = [cell for cell in cells if cell["arm"] == arm]
@@ -417,7 +423,8 @@ def campaign_report(run, out, registration=None):
                 for cap, tokens in sorted(by_cap.items())]
     natural = run / "B12" / "receipt.json"
     if natural.is_file():
-        rows, contrasts = natural_tables(natural.parent, scored_receipt(natural, verified["B12"]), verified["B12"], design)
+        rows, contrasts = natural_tables(natural.parent, scored_receipt(natural, verified["B12"]), verified["B12"], design,
+                                         historical_analysis=historical_analysis)
         summary["tables"]["natural_replay"] = rows
         summary["tables"]["natural_contrast"] = contrasts
     retrieval, retrieval_slices = [], []

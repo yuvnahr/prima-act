@@ -827,9 +827,33 @@ def test_primary_report_uses_paid_cuda_intervals_and_frozen_decision(tmp_path):
     result = json.loads((report_path / "summary.json").read_bytes())
     primary = result["primary"]
     assert primary["contrast"]["draws"] == 32 and primary["contrast"]["seed"] == 9
-    assert primary["efficiency"]["cost_ratio"]["upper95"] == pytest.approx(0.7)
-    assert primary["efficiency"]["supported"] and not primary["useful_gain"]
+    assert primary["efficiency"]["cost_ratio"]["point"] == pytest.approx(0.7)
+    assert primary["contrast"]["ci95"] is None
+    assert not primary["efficiency"]["supported"] and not primary["useful_gain"]
     assert all(row["goodput_per_second"] == pytest.approx(2 / 3) for row in result["tables"]["primary"])
+    historical = tmp_path / "historical"
+    campaign_report(run, historical, registration, historical_analysis=True)
+    assert json.loads((historical / "summary.json").read_bytes())["primary"]["efficiency"]["supported"]
+
+
+def test_two_blocks_and_semantic_harm_cannot_support_a_primary_claim():
+    ties = []
+    wins = []
+    for i in range(2):
+        for arm, cost in (("B", 100), ("C", 80)):
+            success = dict(id=str(i), group=str(i), published=True, fresh=True, timely=True, success=True,
+                           complete=True, correct=True, reader_cuda_stream_ns=cost)
+            miss = dict(success, published=False, fresh=None, timely=None, success=False, complete=None, correct=None)
+            ties.append(dict(arm=arm, block=str(i), seed=17, rows=[success]))
+            wins.append(dict(arm=arm, block=str(i), seed=17, rows=[success if arm == "C" else miss]))
+    assert paired_primary(wins, draws=40, analysis="historical-v1")["useful_gain"]
+    assert not paired_primary(wins, draws=40)["useful_gain"]
+    efficiency = dict(measure="reader_cuda_stream_ns", yield_margin=-0.01, ratio_ceiling=0.85)
+    assert paired_primary(ties, draws=40, efficiency=efficiency, analysis="historical-v1")["efficiency"]["supported"]
+    assert not paired_primary(ties, draws=40, efficiency=efficiency)["efficiency"]["supported"]
+    ties[1]["rows"][0].update(success=False, correct=False)
+    harmful = paired_primary(ties, draws=40)
+    assert harmful["invalid_strict_certifications"] == 0 and harmful["semantic_harm"] == 1
 
 
 def test_secondary_grids_reconcile_the_registered_offers():

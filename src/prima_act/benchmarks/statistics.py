@@ -1,6 +1,6 @@
 """Predeclared paired cluster inference and decision receipts."""
 from collections import Counter, defaultdict
-from math import ceil, comb, sqrt
+from math import ceil, comb, isfinite, sqrt
 from random import Random
 
 from ..wire import require
@@ -87,9 +87,45 @@ def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
                 draws=draws, seed=seed, undefined_draws=undefined)
 
 
+def fixed_mixture_bootstrap(rows, mixture, *, draws, seed):
+    """Preserve each stratum's population share even when block composition varies."""
+    clusters = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0]))
+    for row in rows:
+        bucket = clusters[row["block"]][row["stratum"]]
+        bucket[0] += row["delta"]
+        bucket[1] += row.get("denominator", 1)
+        bucket[2] += 1
+    blocks = [clusters[key] for key in sorted(clusters)]
+
+    def estimate(sample):
+        counts = {key: [0.0, 0.0, 0] for key in mixture}
+        for block in sample:
+            for key, (numerator, denominator, n) in block.items():
+                counts[key][0] += numerator
+                counts[key][1] += denominator
+                counts[key][2] += n
+        if any(not n for _, _, n in counts.values()):
+            return None
+        numerator = sum(mixture[key] * x / n for key, (x, _, n) in counts.items())
+        denominator = sum(mixture[key] * y / n for key, (_, y, n) in counts.items())
+        return numerator / denominator if denominator else None
+
+    rng = Random(seed)
+    samples = [estimate(rng.choices(blocks, k=len(blocks))) for _ in range(draws)]
+    missing = samples.count(None)
+    leave_out = [point for i in range(len(blocks)) if (point := estimate(blocks[:i] + blocks[i + 1:])) is not None]
+    return dict(point=estimate(blocks), ci95=None if missing else [quantile(samples, 0.025), quantile(samples, 0.975)],
+                lower95=None if missing else quantile(samples, 0.05), upper95=None if missing else quantile(samples, 0.95),
+                clusters=len(blocks), leave_one_out_range=[min(leave_out), max(leave_out)] if leave_out else None,
+                draws=draws, seed=seed, undefined_draws=missing)
+
+
 def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True, mixture=None, point_gain=0.03,
-                   efficiency=None):
+                   efficiency=None, analysis="guarded-v2", decision_support=None):
+    require(analysis in {"historical-v1", "guarded-v2"} and type(draws) is int and draws > 0, "invalid primary analysis")
+    historical = analysis == "historical-v1"
     indexed, counts, lineage_blocks, bad = {}, defaultdict(Counter), {}, 0
+    semantic_harm = ambiguous_publications = 0
     strata = defaultdict(lambda: defaultdict(Counter))
     for cell in cells:
         arm = cell["arm"]
@@ -103,6 +139,17 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                                unsafe=row["published"] and not row["success"])
             strata[row.get("stratum", "all")][arm].update(offered=1, success=row["success"])
             bad += arm != "A" and row["published"] and (row["fresh"] is not True or row["timely"] is not True)
+            if not historical:
+                require(type(row["published"]) is bool and type(row["success"]) is bool and
+                        (not row["success"] or row["published"] and row["fresh"] is True and row["timely"] is True),
+                        "strict success contradicts its operational endpoint")
+                if arm != "A" and row["published"]:
+                    unknown = row.get("ambiguous") is True
+                    ambiguous_publications += unknown
+                    harm = bool(row.get("harmful") or row.get("correct") is False or row.get("complete") is False
+                                or (row["fresh"] is True and row["timely"] is True and not row["success"] and not unknown))
+                    semantic_harm += harm
+                    counts[arm].update(semantic_harm=harm, ambiguous_publications=unknown)
     require("B" in counts and "C" in counts, "both primary arms must be present")
     pairs = {(block, repeat, demand) for block, repeat, demand, arm in indexed if arm in ("B", "C")}
     paired = []
@@ -119,13 +166,34 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
         paired.append(dict(block=block, stratum=stratum, delta=delta, base=base, candidate=candidate))
     represented = Counter(row["stratum"] for row in paired)
     if mixture is not None:
-        require(represented.keys() == mixture.keys() and all(value > 0 for value in mixture.values())
+        require(represented.keys() == mixture.keys() and all(type(value) in (int, float) and isfinite(value) and value > 0
+                                                            for value in mixture.values())
                 and abs(sum(mixture.values()) - 1) < 1e-9, "observed strata differ from frozen primary mixture")
     rows = [dict(block=row["block"], delta=row["delta"],
                  weight=mixture[row["stratum"]] / represented[row["stratum"]] if mixture is not None else 1.0)
             for row in paired]
-    contrast = bootstrap_cluster(rows, draws=draws, seed=seed)
-    can_claim = claim_resolution and not bad and contrast["clusters"] > 1
+    if mixture and not historical:
+        rows = [dict(row, stratum=pair["stratum"]) for row, pair in zip(rows, paired, strict=True)]
+        def bootstrap(sample):
+            return fixed_mixture_bootstrap(sample, mixture, draws=draws, seed=seed)
+    else:
+        def bootstrap(sample):
+            return bootstrap_cluster(sample, draws=draws, seed=seed)
+
+    contrast = bootstrap(rows)
+    reasons = []
+    if not historical:
+        if not claim_resolution:
+            reasons.append("ineligible_or_estimation_only")
+        if bad or semantic_harm or ambiguous_publications:
+            reasons.append("release_harm_or_unresolved_truth")
+        minimum = decision_support.get("minimum_independent_blocks") if decision_support else None
+        if type(minimum) is not int or minimum < 3 or contrast["clusters"] < minimum:
+            reasons.append("insufficient_prospectively_justified_independent_blocks")
+        if not transitions[1] + transitions[-1] or not contrast["ci95"] or contrast["ci95"][0] == contrast["ci95"][1]:
+            reasons.append("degenerate_or_undefined_yield_interval")
+            contrast.update(ci95=None, lower95=None, upper95=None)
+    can_claim = (claim_resolution and not bad and contrast["clusters"] > 1) if historical else not reasons
     efficiency_result = None
     if efficiency is not None:
         measure = efficiency["measure"]
@@ -133,18 +201,21 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                 and 0 < efficiency["ratio_ceiling"] <= 1, "invalid frozen efficiency criterion")
         costs = [(row["base"].get(measure), row["candidate"].get(measure)) for row in paired]
         measured = all(type(value) is int and value >= 0 for pair in costs for value in pair)
-        ratio = bootstrap_cluster([dict(row, delta=c, denominator=b) for row, (b, c) in zip(rows, costs, strict=True)],
-                                  draws=draws, seed=seed) if measured else None
-        quality_pass = contrast["lower95"] > efficiency["yield_margin"]
+        ratio = bootstrap([dict(row, delta=c, denominator=b) for row, (b, c) in zip(rows, costs, strict=True)]) if measured else None
+        if ratio and not historical and (not ratio["ci95"] or ratio["ci95"][0] == ratio["ci95"][1]):
+            ratio.update(ci95=None, lower95=None, upper95=None)
+        quality_pass = contrast["lower95"] is not None and contrast["lower95"] > efficiency["yield_margin"]
         cost_pass = bool(ratio is not None and ratio["upper95"] is not None
                          and ratio["upper95"] < efficiency["ratio_ceiling"])
         efficiency_result = dict(criterion=efficiency, quality_lower95=contrast["lower95"], cost_ratio=ratio,
                                  quality_margin_passed=quality_pass, gpu_margin_passed=cost_pass,
                                  supported=can_claim and quality_pass and cost_pass)
     independent_singletons = len({key[0] for key in pairs}) == len(pairs)
+    decision = {} if historical else dict(analysis=analysis, decision_reasons=reasons, semantic_harm=semantic_harm,
+                                          ambiguous_publications=ambiguous_publications)
     return dict(arms={key: dict(value) for key, value in counts.items()}, contrast=contrast,
                 strata={key: {arm: dict(value) for arm, value in group.items()} for key, group in strata.items()},
                 wins=transitions[1], losses=transitions[-1], ties=transitions[0],
                 mcnemar_p=mcnemar(transitions[1], transitions[-1]) if independent_singletons else None,
                 invalid_strict_certifications=bad, useful_gain=can_claim
-                and contrast["point"] >= point_gain and contrast["ci95"][0] > 0, efficiency=efficiency_result)
+                and contrast["point"] >= point_gain and contrast["ci95"][0] > 0, efficiency=efficiency_result, **decision)
