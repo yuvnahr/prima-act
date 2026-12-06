@@ -62,6 +62,19 @@ With verified full indexes and a matching local CUDA Model receipt, run the comm
     --recovered runs/research-beir-live/recovery --out runs/research-beir-live/audited.json
 ```
 
+The separate NFCorpus spot check takes the next two outcome-blind normalized training groups after the eight
+historical groups and the 18 registered timing groups. It uses a previously verified worker and frozen pilot.
+The first query in wire order runs all nine paid arms, including three random-tail seeds. The second query gets
+offline projections. The hard model-job cap is 480 seconds. Coverage, work and rankings are descriptive because
+there is one timed query. Keep this result separate from the 54-offer timing study and retain any partial receipt.
+
+```powershell
+& $python tools/run_beir_research.py --spot-check --timing-profile counterbalanced-v2 --data $data `
+    --out $spot --models $modelManifest --model-check $modelReceipt --historical-worker $pinnedWorker `
+    --worker-python $workerPython --pilot $pinnedPilot
+& $python -m prima_act.benchmarks.beir_audit --data $data --run $spot --out $spotAudit
+```
+
 ## Human review and replay
 
 The pilot frame is in [research-natural-pilot.json](../configs/research-natural-pilot.json). Its four pages per block support annotation practice. The [prospective frame](../configs/research-natural-prospective.json) contains disjoint 110-page lists. Verify baseline coverage, label completeness and the prospective schedule before admitting a natural or accelerated comparison.

@@ -24,6 +24,12 @@ from .transfer import history_panel, versionqa_panel
 from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
 
+BEIR_SPOT = dict(id="nfcorpus-disjoint-spot-v1", corpus="nfcorpus", groups=2, skip=26, live_stride=2,
+                 cap_seconds=480, roster_sha256="71ab33cb687a5423fb0e11af2ec24caae1e8132da2e18eaccbcf4ddfe85ec7c1",
+                 model_check_sha256="d1a58e323a8a7b13ef1dbd230562c81d4e60099966febb34aed309013e2eb91c",
+                 pilot_sha256="7c923ea957a3db646df62699984e62e4c0759f5b851bbd58e833aa3432b21773")
+
+
 def pinned(data, relative):
     path = data / relative
     _, method, expected, _ = sources()[relative]
@@ -189,7 +195,8 @@ def run_panel(args, worker, serving, design):
     if card.startswith("B04-"):
         name = card.split("-", 1)[1]
         profile = getattr(args, "beir_timing_profile", "legacy-v1")
-        skip_groups = 8 if profile == "counterbalanced-v2" else 0
+        spot = getattr(args, "beir_spot_check", False)
+        skip_groups = BEIR_SPOT["skip"] if spot else 8 if profile == "counterbalanced-v2" else 0
         path, split, corpus, queries, qrels = beir_development(data, name, state, count, defer_qrels=True,
                                                               skip_groups=skip_groups)
         pilot = read(args.pilot) if args.pilot.is_file() else {}

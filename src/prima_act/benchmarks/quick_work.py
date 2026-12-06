@@ -255,7 +255,7 @@ def main():
     from contextlib import ExitStack
     from .certificate import PANEL
     from .certificate_panel import UNITS, run_panel as run_certificate_panel
-    from .quick_panels import run_panel
+    from .quick_panels import BEIR_SPOT, run_panel
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("card")
@@ -278,6 +278,7 @@ def main():
     parser.add_argument("--beir-live-stride", type=int, help="time every Nth selected BEIR offer on a prepared index")
     parser.add_argument("--beir-timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--beir-worker-script", type=Path, help="historical B04 worker bound to the existing model check")
+    parser.add_argument("--beir-spot-check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--musique-exclude", type=Path, action="append",
                         help="exclude whole train groups from an audited MuSiQue panel; repeat for each panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
@@ -293,6 +294,9 @@ def main():
         parser.error("BEIR timing options require a B04 corpus")
     if args.beir_live_stride is not None and (args.beir_live_all or args.beir_live_stride < 1):
         parser.error("--beir-live-stride must be positive and cannot be combined with --beir-live-all")
+    if args.beir_spot_check and (args.card != f"B04-{BEIR_SPOT['corpus']}" or args.count != BEIR_SPOT["groups"]
+            or args.beir_timing_profile != "counterbalanced-v2" or args.beir_live_stride != BEIR_SPOT["live_stride"]):
+        parser.error("BEIR spot check requires its exact prespecified card, count and timing")
     if args.musique_exclude and args.card != "B05-MuSiQue":
         parser.error("historical MuSiQue exclusions require B05-MuSiQue")
     anchored = args.card in {"B09", "B10", "B11"} or args.card == PANEL and args.certificate_unit == "stress"

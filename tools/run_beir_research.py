@@ -7,7 +7,7 @@ from time import perf_counter_ns
 
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.quick_panels import beir_development
+from prima_act.benchmarks.quick_panels import BEIR_SPOT, beir_development
 from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
 from prima_act.wire import digest, encode, read_json, require
 
@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--bounded-parity", action="store_true", help="encode the boundary batches of each sampled shard")
     parser.add_argument("--recover-parity-expired", type=Path, help="run one reaped wire-batch expiry under a separate cap")
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
+    parser.add_argument("--spot-check", action="store_true", help="run the separately committed disjoint NFCorpus spot check")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
     if args.index_parity and (counterbalanced or args.retry_expired):
@@ -63,7 +64,14 @@ def main():
                 file_hash(args.models) == check["model"]["manifest_sha256"], "historical B04 model or worker differs")
     if counterbalanced and args.retry_expired:
         parser.error("the bounded counterbalanced plan has no recovery allocation")
-    plan, groups, skip = (COUNTERBALANCED_PLAN, 18, 8) if counterbalanced else (PLAN, 8, 0)
+    spot = BEIR_SPOT if args.spot_check else None
+    if spot:
+        require(counterbalanced and not args.index_parity and args.historical_worker
+                and file_hash(args.model_check) == spot["model_check_sha256"] and file_hash(args.pilot) == spot["pilot_sha256"],
+                "spot check needs its committed timing profile, pilot and verified worker")
+        plan, groups, skip = {spot["corpus"]: (spot["groups"], spot["roster_sha256"])}, spot["groups"], spot["skip"]
+    else:
+        plan, groups, skip = (COUNTERBALANCED_PLAN, 18, 8) if counterbalanced else (PLAN, 8, 0)
     selected = list(plan)
     if args.recover_parity_expired:
         prior = read_json(args.recover_parity_expired.read_bytes())
@@ -86,7 +94,8 @@ def main():
     require(not subprocess.check_output(["git", "status", "--porcelain"]), "execute the plan from a clean commit")
     args.out.mkdir(parents=True, exist_ok=False)
     preflight = args.out / "preflight.json"
-    atomic_json(preflight, {"data": str(args.data.resolve()), "panels": None})
+    atomic_json(preflight, {"data": str(args.data.resolve()), "panels": None,
+                            "development_use_journal": str(args.out.resolve() / "development-use")})
     results = {}
     earlier = args.retry_expired or args.recover_parity_expired
     execution = dict(source_revision=revision, timing_profile=args.timing_profile, stages=results,
@@ -99,6 +108,8 @@ def main():
     if counterbalanced:
         execution["offers"] = {name: dict(projected=plan[name][0], timed=plan[name][0] // 2, roster_sha256=plan[name][1])
                                for name in selected}
+    if spot:
+        execution["spot_check"] = spot["id"]
     if counterbalanced or args.index_parity:
         atomic_json(args.out / "execution.json", execution)
     stop_requested = (args.out / "stop-requested").is_file
@@ -111,7 +122,7 @@ def main():
         started = perf_counter_ns()
         usage = {}
         seconds = (360 if args.recover_parity_expired else 200 if args.bounded_parity else 300) if args.index_parity else (
-                  800 if counterbalanced else 1440 if args.retry_expired else 480)
+                  spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
         if counterbalanced or args.index_parity:
             results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
             atomic_json(args.out / "execution.json", execution)
@@ -129,6 +140,8 @@ def main():
                      "--model-check", args.model_check]
             if args.historical_worker:
                 stage.extend(["--beir-worker-script", args.historical_worker])
+            if spot:
+                stage.append("--beir-spot-check")
         code = run_owned([sys.executable, "-B", "-m", *stage, "--models", args.models,
                           "--worker-python", args.worker_python, "--device", "cuda"], started + seconds * NS,
                          args.out / f"{name}.log", usage=usage, cancelled=stop_requested)
