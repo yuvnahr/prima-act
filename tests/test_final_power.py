@@ -87,12 +87,16 @@ def test_shared_simulation_does_not_replace_missing_histories_with_arm_repeats()
 def test_final_release_rejects_a_resealed_unreaped_simulation(tmp_path, monkeypatch):
     project = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(project / "tools"))
-    from verify_final_release import SHARED_EXECUTION, verify
+    from verify_final_release import SHARED_EXECUTION, verify, verify_private_replay
 
     release = tmp_path / "release"
     copytree(project / "benchmark-readiness/20261205-final-engineering", release)
     manifest_path = release / "manifest.json"
     assert verify(release, project, digest(manifest_path.read_bytes()))["outer_digest"] == "PASS"
+    bad_archive = tmp_path / "untrusted.zip"
+    bad_archive.write_bytes(b"untrusted transport")
+    with pytest.raises(ValueError, match="archive SHA-256 differs"):
+        verify_private_replay(release, bad_archive, tmp_path / "absent-development")
     execution_path = release / SHARED_EXECUTION
     altered = encode(read_json(execution_path.read_bytes()) | {"remaining_job_processes": 1})
     execution_path.write_bytes(altered)

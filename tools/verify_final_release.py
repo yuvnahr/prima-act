@@ -4,15 +4,18 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo
 from prima_act.benchmarks.planning_family import verify_family_result
+from prima_act.benchmarks.research_archive import import_archive
 from prima_act.benchmarks.research_history import portable
 from prima_act.wire import digest, encode, read_json, require
 
 from beir_evidence import verify_evidence as verify_beir
-from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, verify as verify_development
+from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, project as project_development, verify as verify_development
+from final_packing_evidence import export as project_packing
 
 
 MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observations.json", "power-simulation.json",
@@ -175,12 +178,33 @@ def verify(root, project, expected=None):
                 independent_human_truth="UNVERIFIABLE", confirmatory_inference="NOT RUN")
 
 
+def verify_private_replay(release, archive, development, expected_archive=None):
+    inventory = read(release / "inventory.json")["private_archive"]
+    with TemporaryDirectory(prefix="prima-private-replay-") as scratch:
+        raw, count = import_archive(archive, expected_archive or inventory["sha256"], Path(scratch), 512 * 1024**2)
+        require(count == inventory["members"], "private archive member count differs from the release")
+        reuse = project_development(raw / "reuse", development, release / "execution-plan.json")
+        packing = project_packing(raw / "packing", release / "packing-execution-plan.json")
+        require(reuse == read(release / "development/observations.json")
+                and packing == read(release / "packing-observations.json"), "private replay differs from the published observations")
+    return dict(requirements="verified compact and scoped private replay", private_raw_replay="PASS", verified_private_members=count,
+                private_replay_scope=["strict retry development", "MuSiQue packing development"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--expected-sha256")
     parser.add_argument("--seal", action="store_true")
+    parser.add_argument("--restricted-archive", type=Path)
+    parser.add_argument("--restricted-archive-sha256")
+    parser.add_argument("--development", type=Path)
     args = parser.parse_args()
+    if args.restricted_archive:
+        if args.seal or not args.expected_sha256 or not args.development:
+            parser.error("private replay requires the trusted release digest, archive and authorized development kit")
+    elif args.restricted_archive_sha256 or args.development:
+        parser.error("private replay inputs require --restricted-archive")
     root = args.release
     project = Path(__file__).resolve().parents[1]
     if args.seal:
@@ -194,7 +218,10 @@ def main():
         members = release_members(version)
         files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in members}
         (root / "manifest.json").write_bytes(encode(dict(schema=version, files=files)))
-    print(json.dumps(verify(root, project, args.expected_sha256), indent=2))
+    result = verify(root, project, args.expected_sha256)
+    if args.restricted_archive:
+        result.update(verify_private_replay(root, args.restricted_archive, args.development, args.restricted_archive_sha256))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

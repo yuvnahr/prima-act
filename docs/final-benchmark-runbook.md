@@ -75,6 +75,14 @@ The top-level package also verifies its source commitments, restricted archive l
 
 The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. The exporter verifies each archived member before publishing the ZIP to a new path. The verified local rebuild and import matched all 135 entries and the original inventory byte for byte. A second-machine check can use the same profile, hashes and offline commands while recording its own host identity. CPU and CUDA execution times need separate reports.
 
+From a full clone, verify the compact release and replay both restricted development diagnostics in one command. The verifier authenticates the ZIP, extracts into temporary storage and compares the reproduced strict-retry and packing observations with the published package. It starts no model. Use `--restricted-archive-sha256` with the separately trusted digest of a rebuilt ZIP.
+
+```powershell
+& $controller tools/verify_final_release.py --release 'benchmark-readiness/20261205-final-engineering' `
+    --expected-sha256 '<trusted release manifest SHA-256>' `
+    --restricted-archive '<restricted archive.zip>' --development $development
+```
+
 ## Independent correction reviews
 
 Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the original authorized raw root, pinned dataset root, reservation candidate file and a new private output directory. Give each reviewer the selected occurrence rows in `correction-form.csv` plus the corresponding evidence and proposals in `correction.json`. A case ID identifies the actual demand, snapshot and seal. The packet omits arm labels and observed outcomes. A reviewer copies their assigned pseudonym and UTC timestamp into the form and records `correct`, `incorrect` or a blank if unresolved.
