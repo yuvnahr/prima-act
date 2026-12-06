@@ -138,6 +138,17 @@ def test_direct_protected_cli_denies_absent_attestation_before_worker_start(tmp_
     assert not out.exists()
 
 
+def test_reviewed_correction_requires_a_separate_import_pin_before_worker(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "untouched"
+    monkeypatch.setattr("sys.argv", ["benchmarks", "correction", "--prepared", str(tmp_path),
+        "--natural", str(tmp_path / "unverified"), "--models", "fixture-model", "--worker-python", "fixture-python",
+        "--device", "cpu", "--out", str(out)])
+    monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("untrusted B06 import reached the worker"))
+    with pytest.raises(SystemExit):
+        benchmark_cli.main()
+    assert "separately trusted digest" in capsys.readouterr().err and not out.exists()
+
+
 def test_transfer_refuses_schedule_outside_the_locked_panel_before_worker(tmp_path, monkeypatch, capsys):
     raw = tmp_path / "evaluation.csv"
     raw.write_bytes(b"pinned transfer release")

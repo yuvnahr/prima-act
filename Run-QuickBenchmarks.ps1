@@ -23,6 +23,8 @@ param(
     [string]$ProtectedRegistration,
     [string]$DevelopmentUseJournal,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$NaturalReviewManifestSha256,
+    [string]$CorrectionImport,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$CorrectionImportSha256,
     [string]$AlternateModels,
     [ValidateSet('legacy-v1', 'development-v2')][string]$Profile = 'legacy-v1',
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$')][string]$RunId,
@@ -67,11 +69,12 @@ $arguments = @('-B', '-m', 'prima_act.benchmarks.quick_process', '--entered', "$
 foreach ($item in @(@('prepared', $Prepared), @('worker-python', $WorkerPython), @('wheelhouse', $Wheelhouse),
                     @('library', $Library), @('panels', $DevelopmentPanels), @('alternate-models', $AlternateModels),
                     @('development-approval', $DevelopmentApproval), @('protected-registration', $ProtectedRegistration),
-                    @('development-use-journal', $DevelopmentUseJournal))) {
+                    @('development-use-journal', $DevelopmentUseJournal), @('correction-import', $CorrectionImport))) {
     if ($item[1]) { $arguments += @(('--' + $item[0]), (Resolve-QuickPath $item[1])) }
 }
 if ($DevelopmentApprovalSha256) { $arguments += @('--development-approval-sha256', $DevelopmentApprovalSha256) }
 if ($NaturalReviewManifestSha256) { $arguments += @('--natural-review-manifest-sha256', $NaturalReviewManifestSha256) }
+if ($CorrectionImportSha256) { $arguments += @('--correction-import-sha256', $CorrectionImportSha256) }
 if ($PlanOnly) { $arguments += '--plan-only' }
 if ($IncludeCertificates) { $arguments += '--include-certificates' }
 

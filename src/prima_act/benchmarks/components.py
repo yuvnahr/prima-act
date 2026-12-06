@@ -404,12 +404,9 @@ def exact_packing(question, sources, atoms, graph, utilities, count, cap, requir
                 atom_coordinates=atom_coordinates, reader=results["reader"][str(cap)], flan=results["flan"])
 
 
-def verifier_case(case, serving, caps, out, *, question, records, labels):
-    """Replay fixed proposals. Offline labels only join the recorded decisions."""
+def capture_verifier(case, serving, caps, *, question, records):
     candidates = case["candidates"]
-    require(len(candidates) == len(labels) == 2 and all(type(value) is bool for value in labels),
-            "verifier mechanism needs a pair of independently labeled proposals")
-    require(candidates[0] != candidates[1] or labels[0] == labels[1], "identical proposals have conflicting labels")
+    require(1 <= len(candidates) <= 2, "verifier mechanism needs one or two fixed proposals")
     runs = {}
     for name, chosen, recheck in (("ordinary", candidates, False), ("incumbent", candidates[:1], False),
                                   ("recheck", candidates, True), ("sham", candidates, True)):
@@ -418,11 +415,31 @@ def verifier_case(case, serving, caps, out, *, question, records, labels):
         elapsed = perf_counter_ns() - start
         if name == "sham":
             final = runs["ordinary"]["artifact"]
-        final_correct = labels[candidates.index(final)] if final in candidates else None
-        runs[name] = dict(artifact=final, confirmation=receipt, elapsed_ns=elapsed,
-                          incumbent_correct=labels[0], final_correct=final_correct,
+        require(final is None or final in chosen, "confirmation released a proposal outside its offered candidates")
+        runs[name] = dict(artifact=final, confirmation=receipt, elapsed_ns=elapsed)
+    return runs
+
+
+def score_verifier(candidates, capture, labels):
+    require(capture.keys() == {"ordinary", "incumbent", "recheck", "sham"}
+            and 1 <= len(candidates) == len(labels) <= 2 and all(type(value) is bool for value in labels),
+            "verifier mechanism needs independently labeled proposals")
+    require(len(candidates) == 1 or candidates[0] != candidates[1] or labels[0] == labels[1],
+            "identical proposals have conflicting labels")
+    runs = {}
+    for name, row in capture.items():
+        final = row["artifact"]
+        final_correct = labels[candidates.index(final)] if final is not None else None
+        runs[name] = dict(row, incumbent_correct=labels[0], final_correct=final_correct,
                           transition=f"{'correct' if labels[0] else 'faulty'}_to_"
                                      f"{'unpublished' if final_correct is None else 'correct' if final_correct else 'wrong'}")
+    return runs
+
+
+def verifier_case(case, serving, caps, out, *, question, records, labels):
+    """Run the known controlled perturbations and score after capturing their work."""
+    capture = capture_verifier(case, serving, caps, question=question, records=records)
+    runs = score_verifier(case["candidates"], capture, labels)
     if out:
         write_json(out, runs)
     return runs
@@ -650,7 +667,7 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
     return receipt
 
 
-def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
+def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None):
     out.mkdir(parents=True)
     public_path, truth_path = (prepared / f"development.{kind}.json" for kind in ("public", "truth"))
     cases = read_json(public_path.read_bytes())["units"]
@@ -658,14 +675,17 @@ def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
     deduplicated = {case["group"]: case for case in sorted(cases, key=lambda item: digest(encode(item["id"])), reverse=True)}
     controlled = list(deduplicated.values())[:count]
     require(count > 0 and controlled, "controlled correction needs development lineages")
-    natural_raw = Path(natural_path).read_bytes() if natural_path else None
-    natural = read_json(natural_raw) if natural_raw is not None else []
-    if natural_path:
-        require(natural and len({row["id"] for row in natural}) == len(natural), "empty or duplicate adjudicated natural candidate set")
-        deadline = natural[0]["deadline_ns"]
-        require(type(deadline) is int and deadline > 0 and all(case["deadline_ns"] == deadline for case in natural),
-                "natural correction cases need one frozen deadline")
-        (out / "timed-traces").mkdir()
+    natural, judgments, review_scope = reviewed_natural if reviewed_natural else ([], None, None)
+    timed_directory = out / "timed-traces"
+    natural_directory = out / "natural-captures"
+    if reviewed_natural:
+        require(natural and len({case["deadline_ns"] for case in natural}) == 1, "B06 review needs a nonempty roster with one deadline")
+        timed_directory.mkdir()
+        natural_directory.mkdir()
+        seal(out, "natural-public.json", dict(schema=1, cases=natural))
+        require(file_hash(out / "natural-public.json") == review_scope["public_sha256"],
+                "B06 public roster differs from the approved bytes")
+        seal(out, "natural-plan.json", dict(schema=1, review=review_scope, offered=[case["id"] for case in natural]))
     planned = len(controlled) + len(natural)
     rows = []
     confirm_caps = {key: LIMITS[key] for key in ("work", "applications", "verifications", "primitives", "bytes")}
@@ -694,20 +714,49 @@ def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
                                  labels=proposal_labels)
             rows.append(dict(id=unit["id"], group=unit["group"], track="controlled", perturbation=name,
                              **case, proposal_labels=proposal_labels, runs=runs))
+    natural_captures = {}
     for i, case in enumerate(natural, len(controlled) + 1):
         print(f"Progress {i}/{planned} {case['id']}", flush=True)
-        require(case.get("provenance"), "natural candidates need frozen blinded label provenance")
         records = {(row["source_id"], row["revision"]): row for row in case["records"]}
         require(len(records) == len(case["records"]) and case["group"], "duplicate natural evidence or missing group")
         for record in records.values():
             validate_source(record)
-        result = verifier_case(case, serving, confirm_caps, None, question=case["question"], records=records,
-                               labels=case["correct"])
-        rows.append(dict(id=case["id"], group=case["group"], track="natural", perturbation="natural",
-                         candidates=case["candidates"], proposal_labels=case["correct"],
-                         diagnostic_tape=case.get("diagnostic_tape", []), runs=result,
-                         timed=timed_correction(case, serving, list(records.values()), out / "timed-traces")))
-    by_track = {track: confirmation_totals([row for row in rows if row["track"] == track])
+        result = capture_verifier(case, serving, confirm_caps, question=case["question"], records=records)
+        timed = timed_correction(case, serving, list(records.values()), timed_directory)
+        capture = digest(encode(case["id"])) + ".json"
+        seal(natural_directory, capture, dict(case=case["id"], candidates_sha256=digest(encode(case["candidates"])),
+                                              runs=result, timed=timed))
+        natural_captures[capture] = file_hash(natural_directory / capture)
+    scope = {}
+    if reviewed_natural:
+        plan_sha = file_hash(out / "natural-plan.json")
+        seal(out, "natural-inference.json", dict(schema=1, plan_sha256=plan_sha, captures=natural_captures))
+        scope = dict(natural_inference_sha256=file_hash(out / "natural-inference.json"))
+        truth = judgments()
+        require(file_hash(out / "natural-plan.json") == plan_sha
+                and file_hash(out / "natural-inference.json") == scope["natural_inference_sha256"],
+                "B06 natural inference seal changed")
+        seal(out, "natural-judgments.json", dict(schema=1, public_sha256=review_scope["public_sha256"], cases=truth))
+        require(file_hash(out / "natural-judgments.json") == review_scope["truth_sha256"],
+                "B06 sealed judgments differ from the approved bytes")
+        for case in natural:
+            id = case["id"]
+            filename = digest(encode(id)) + ".json"
+            raw = (natural_directory / filename).read_bytes()
+            require(digest(raw) == natural_captures[filename], "sealed B06 confirmation capture changed")
+            captured = read_json(raw)
+            labels = truth[id]["correct"]
+            candidates = case["candidates"]
+            label_map = {encode(item): correct for item, correct in zip(candidates, labels, strict=True)}
+            runs = score_verifier(candidates, captured["runs"], labels)
+            timed = []
+            for item in captured["timed"]:
+                raw_trace = (timed_directory / item["trace"]).read_bytes()
+                require(digest(raw_trace) == item["sha256"], "sealed timed B06 trace changed")
+                timed.append(item | timed_decision(read_json(raw_trace)["trace"], label_map))
+            rows.append(dict(id=id, group=case["group"], track="natural", perturbation="natural",
+                             candidates=candidates, proposal_labels=labels, diagnostic_tape=[], runs=runs, timed=timed))
+    by_track = {track: confirmation_totals([row for row in rows if row["track"] == track], reviewed=bool(scope))
                 for track in sorted({row["track"] for row in rows})}
     natural_rows = [row for row in rows if row["track"] == "natural"]
     natural_groups = len({row["group"] for row in natural_rows})
@@ -720,8 +769,8 @@ def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
     receipt = dict(cases=len(rows), natural_cases=len(natural_rows), natural_groups=natural_groups,
                    coverage_reason=" / ".join(coverage) if coverage else None,
                    controlled_public_sha256=file_hash(public_path), controlled_truth_sha256=file_hash(truth_path),
-                   natural_input_sha256=digest(natural_raw) if natural_raw is not None else None,
-                   totals=confirmation_totals(rows), by_track=by_track, rows=rows)
+                   natural_input_sha256=review_scope["import_sha256"] if scope else None,
+                   totals=confirmation_totals(rows, reviewed=bool(scope)), by_track=by_track, rows=rows, **scope)
     write_json(out / "receipt.json", receipt)
     return receipt
 
@@ -729,7 +778,6 @@ def correction_panel(prepared, out, serving, *, count=200, natural_path=None):
 def timed_correction(case, serving, records, directory):
     identity = case["id"]
     demand = dict(id=identity, group=case["group"], question=case["question"], arrival=0, deadline=case["deadline_ns"])
-    labels = {encode(item): correct for item, correct in zip(case["candidates"], case["correct"], strict=True)}
     seal(directory, digest(encode(identity)) + ".public.json", records)
     outcomes = []
     for name, recheck in (("ordinary", False), ("recheck", True)):
@@ -741,7 +789,7 @@ def timed_correction(case, serving, records, directory):
         audit_inference(trace, spec, records)
         filename = digest(encode([identity, name])) + ".json"
         seal(directory, filename, dict(inputs=spec, trace=trace, audit=audit))
-        outcomes.append(dict(arm=name, trace=filename, sha256=file_hash(directory / filename), **timed_decision(trace, labels)))
+        outcomes.append(dict(arm=name, trace=filename, sha256=file_hash(directory / filename)))
     return outcomes
 
 
@@ -756,7 +804,42 @@ def timed_decision(trace, labels):
                 needs_adjudication=(bool(candidates) and initial is None) or (published and final is None))
 
 
-def confirmation_totals(rows):
+def verify_reviewed_correction(directory, receipt):
+    raw = (directory / "natural-inference.json").read_bytes()
+    inference = read_json(raw)
+    plan_raw = (directory / "natural-plan.json").read_bytes()
+    plan = read_json(plan_raw)
+    review = plan["review"]
+    rows = [row for row in receipt["rows"] if row["track"] == "natural"]
+    public_raw = (directory / "natural-public.json").read_bytes()
+    score_raw = (directory / "natural-judgments.json").read_bytes()
+    public = read_json(public_raw)
+    judgments = read_json(score_raw)
+    require(digest(raw) == receipt["natural_inference_sha256"] and inference["plan_sha256"] == digest(plan_raw)
+            and inference["schema"] == plan["schema"] == 1
+            and plan["offered"] == [row["id"] for row in rows]
+            and receipt["natural_cases"] == len(rows) == len(set(plan["offered"]))
+            and review["import_sha256"] == receipt["natural_input_sha256"]
+            and digest(public_raw) == review["public_sha256"] and digest(score_raw) == review["truth_sha256"]
+            and [case["id"] for case in public["cases"]] == plan["offered"]
+            and judgments["cases"].keys() == set(plan["offered"]),
+            "B06 natural inference scope changed")
+    filenames = {digest(encode(row["id"])) + ".json": (row, case)
+                 for row, case in zip(rows, public["cases"], strict=True)}
+    require(inference["captures"].keys() == filenames.keys(), "B06 natural inference capture coverage differs")
+    for filename, (row, case) in filenames.items():
+        captured = (directory / "natural-captures" / filename).read_bytes()
+        require(digest(captured) == inference["captures"][filename], "B06 natural inference capture changed")
+        saved = read_json(captured)
+        require(saved["case"] == row["id"] and row["group"] == case["group"]
+                and row["candidates"] == case["candidates"] and row["proposal_labels"] == judgments["cases"][row["id"]]["correct"]
+                and saved["candidates_sha256"] == digest(encode(row["candidates"]))
+                and score_verifier(row["candidates"], saved["runs"], row["proposal_labels"]) == row["runs"]
+                and saved["timed"] == [{key: item[key] for key in ("arm", "trace", "sha256")} for item in row["timed"]],
+                "B06 natural result differs from its fixed proposal or timed capture")
+
+
+def confirmation_totals(rows, *, reviewed=False):
     totals = {}
     for arm in ("ordinary", "incumbent", "recheck", "sham"):
         result = [row["runs"][arm] for row in rows]
@@ -789,4 +872,9 @@ def confirmation_totals(rows):
                            elapsed_ns=sum(row["elapsed_ns"] for row in result), false_approvals_by_perturbation=dict(faults),
                            semantic_confusion=dict(confusion), threshold_risk=curve, used=dict(resources),
                            work_per_repair=resources["work"] / repairs if repairs else None)
+        if reviewed:
+            item = totals[arm]
+            publications = item["correct_publications"] + item["wrong_publications"]
+            item.update(refusals=len(result) - publications,
+                        precision=item["correct_publications"] / publications if publications else None)
     return totals

@@ -145,15 +145,18 @@ The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb
 & $python -m prima_act.benchmarks.research_history --raw runs/private-check/20261204-031138-d31a4b79
 ```
 
-To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
+To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --correction-v2 --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels-v2`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
 
-For B06, give independent reviewers `correction.json` and separate copies of `correction-form.json`. Each person records an attributable ID, UTC date and one Boolean judgment per proposal. A null judgment remains pending. Import with the approved deadline and both forms. The importer checks the exact proposals and spans against the original sealed traces, rebuilds the cited snapshots and writes the agreed rows plus a private pending census.
+For B06, give each reviewer the blinded `correction.json` and a separate copy of `correction-form.csv` or `correction-form.json`. The independent coordinator assigns two different people to each occurrence. In the CSV, use the assigned reviewer ID, an explicit UTC date such as `2026-01-02T10:00:00Z`, and `correct` or `incorrect` in each assigned proposal row. A blank stays pending. For example, a proposal naming “First” with the visible evidence “Object | Role | First” can receive `correct` when the citation covers the fact. A proposal naming “Second” from that same snapshot receives `incorrect`. Do not fill your copy with the other reviewer's answers. The coordinator binds the completed response digests and may authorize a distinct adjudicator on disagreements. The importer checks exact proposal occurrences and cited snapshots against the original seals.
 
 ```powershell
 & $python -m prima_act.benchmarks.research_review --raw runs/quick-benchmarks/20261204-031138-d31a4b79 `
-    --correction-packet runs/research-review-panels/correction.json --review private/b06-a.json `
-    --review private/b06-b.json --deadline-ns 59041512225 --out private/approved-correction
+    --correction-packet runs/research-review-panels-v2/correction.json --review private/b06-a.csv `
+    --review private/b06-b.csv --deadline-ns 59041512225 --review-approval $reviewApproval `
+    --review-approval-sha256 $trustedReviewApprovalSha256 --out private/approved-correction
 ```
+
+The importer writes separate public proposals, offline judgments, a pending census and a final import receipt. The coordinator supplies the trusted SHA-256 of that receipt separately from the input directory. Pass the directory and digest to `Run-QuickBenchmarks.ps1` or `Run-Benchmarks.ps1` as `-CorrectionImport` and `-CorrectionImportSha256`. The direct `correction` command uses `--natural` and `--natural-import-sha256`. The natural arm captures are sealed before opening the judgments. It reports ordinary, incumbent-only, recheck and sham transitions for reviewed fixed proposals. The separate timed fresh attempts keep unknown outcomes pending. The older joined JSON remains historical evidence.
 
 For an authorized upstream VersionRAG run, retain the pinned service revision, dataset hashes, configured generation and embedding model IDs, and measured indexing nanoseconds. Execute each approved query alone on the service. Retain the raw query response, measured wall time in nanoseconds and the upstream usage log entries for that request. The private receipt has `revision`, `data`, `models`, `index_ns` and `queries`. Each query entry has its reserved `id`, `response`, `wall_ns` and the array of `usage` entries with integer prompt and completion token counts. The offline bridge validates the exact reservation against its bound prospective exclusion record and emits the real scorer's import format.
 

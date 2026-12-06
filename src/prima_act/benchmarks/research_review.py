@@ -2,11 +2,13 @@
 import argparse
 from collections import defaultdict
 import csv
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 
 from ..wire import digest, encode, read_json, require
 from .components import hotpot_context
+from .correction_io import CORRECTION_RECEIPT, write_correction_import
 from .data import file_hash, normalize, valid_citation
 from .quick_process import atomic_json
 from .quick_work import verify_partition
@@ -143,7 +145,9 @@ def correction_adjudication(packet, packet_sha, review_paths, approval_path, exp
         review = correction_response(path)
         name = review["reviewer"]
         expected = reviewers.get(name, {})
-        require(name not in receipts and review["packet_sha256"] == packet_sha and review["reviewed_utc"]
+        checked = datetime.fromisoformat(review["reviewed_utc"]) if type(review["reviewed_utc"]) is str else None
+        require(name not in receipts and review["packet_sha256"] == packet_sha
+                and checked is not None and checked.utcoffset() == timezone.utc.utcoffset(None)
                 and expected.get("response_sha256") == file_hash(path), "duplicate or unauthenticated reviewer response")
         for case_id, decisions in review["decisions"].items():
             require(case_id in by_id and (name in declared[case_id] or name == adjudicators.get(case_id))
@@ -269,7 +273,10 @@ def main():
                                                  args.deadline_ns, {case["proposal_sha256"]: records for case, records in retained})
         args.out.mkdir(parents=True, exist_ok=False)
         atomic_json(args.out / "correction-review-census.json", {"approved": len(rows), "pending": pending} | metrics)
-        if rows:
+        if version == 2:
+            write_correction_import(args.out, rows, file_hash(args.correction_packet), args.review_approval_sha256)
+            print(f"Correction import SHA-256 {file_hash(args.out / CORRECTION_RECEIPT)}")
+        elif rows:
             atomic_json(args.out / "development-correction-natural.json", rows)
         print(f"Verified {len(rows)} correction cases, with {len(pending)} pending")
         return

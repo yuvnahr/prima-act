@@ -7,7 +7,8 @@ import re
 
 from ..wire import digest, encode, read_json, require
 from .cells import audit_inference
-from .components import confirmation_totals, evidence_outcome, hotpot_inputs, hotpot_serving_id, timed_decision
+from .components import (confirmation_totals, evidence_outcome, hotpot_inputs, hotpot_serving_id, timed_decision,
+                         verify_reviewed_correction)
 from .data import file_hash, write_json
 from .musique import musique_report
 from .natural import natural_tables
@@ -604,6 +605,9 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
     verification = run / "B06" / "receipt.json"
     if verification.is_file():
         receipt = read(verification)
+        reviewed = "natural_inference_sha256" in receipt
+        if reviewed:
+            verify_reviewed_correction(verification.parent, receipt)
         confirmation, risk = [], []
         if "by_track" in receipt:
             require(receipt["cases"] == len(receipt["rows"])
@@ -611,13 +615,15 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     "confirmation coverage differs from retained proposals")
         for track, arms in receipt.get("by_track", {"combined": receipt["totals"]}).items():
             if "by_track" in receipt:
-                require(arms == confirmation_totals([row for row in receipt["rows"] if row["track"] == track]),
+                require(arms == confirmation_totals([row for row in receipt["rows"] if row["track"] == track],
+                                                    reviewed=reviewed),
                         "confirmation totals differ from retained proposals and decisions")
             for arm, item in arms.items():
                 confirmation.append(dict(track=track, arm=arm, harm=item["harm"], repair=item["repair"],
                     correct_starts=item["correct_starts"], faulty_starts=item["faulty_starts"], offered=item.get("offered"),
                     correct_publications=item.get("correct_publications"), wrong_publications=item.get("wrong_publications"),
                     work_per_repair=item.get("work_per_repair"), elapsed_ns=item.get("elapsed_ns"),
+                    **{key: item[key] for key in ("precision", "refusals") if key in item},
                     **{f"count_{key}": value for key, value in item["transitions"].items()},
                     **{f"false_approval_{key}": value for key, value in item.get("false_approvals_by_perturbation", {}).items()},
                     **{f"semantic_{key}": value for key, value in item.get("semantic_confusion", {}).items()},

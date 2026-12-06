@@ -8,6 +8,8 @@ param(
     [string]$StudyAttestationSha256,
     [string]$TransferExposureRegistry,
     [string]$DevelopmentUseJournal,
+    [string]$CorrectionImport,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$CorrectionImportSha256,
     [string]$PilotCheckpoint,
     [string]$Study,
     [string]$ApprovedBy,
@@ -590,11 +592,16 @@ try {
             -Artifact (Join-Path $musiquePath 'receipt.json'))
         $correctionPath = Join-Path $run 'B06'
         $correctionArgs = $bench + @('correction', '--prepared', $prepared, '--out', $correctionPath)
-        $naturalLabels = Join-Path $DatasetRoot 'labels/correction-natural.json'
         $coverage = 'controlled proposals only; blinded natural proposals unavailable'
-        if (Test-Path -LiteralPath $naturalLabels) { $correctionArgs += @('--natural', $naturalLabels); $coverage = '' }
+        if ($CorrectionImport -and $CorrectionImportSha256) {
+            $correctionArgs += @('--natural', [IO.Path]::GetFullPath($CorrectionImport), '--natural-import-sha256', $CorrectionImportSha256)
+            $coverage = ''
+        }
+        $missingCorrection = if ($needsData) { $needsData } elseif ([bool]$CorrectionImport -ne [bool]$CorrectionImportSha256) {
+            'needs both the reviewed correction import and its trusted SHA-256'
+        }
         [void](Invoke-Stage -Id 'B06' -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
-            -Datasets $dataLabel -Missing $needsData -Estimate 10800 -Partial $coverage `
+            -Datasets $dataLabel -Missing $missingCorrection -Estimate 10800 -Partial $coverage `
             -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json'))
         $primaryPath = Join-Path $run 'B07'
         [void](Invoke-Stage -Id 'B07' -Name 'Primary WikiFactDiff paired replay' -Exe $py -Gpu $gpu -Hardware $modelHardware `

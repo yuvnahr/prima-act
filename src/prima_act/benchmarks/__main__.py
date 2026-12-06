@@ -12,6 +12,7 @@ from ..native import Native
 from ..wire import digest, encode, read_json, require
 from .cells import run_primary, score_cell, seal, verify_cell
 from .components import BEIR_PROFILES, beir_inputs, correction_panel, hotpot_panel, retrieval_panel
+from .correction_io import open_correction_import
 from .data import file_hash, prepare_wiki
 from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
@@ -320,7 +321,8 @@ def main(*, paired_session=None):
     correction = with_model(commands, "correction", "run B06 paired confirmation experiments")
     correction.add_argument("--prepared", type=Path, required=True)
     correction.add_argument("--count", type=int, default=200)
-    correction.add_argument("--natural", type=Path)
+    correction.add_argument("--natural", type=Path, help="authenticated B06 review import directory")
+    correction.add_argument("--natural-import-sha256")
     primary = with_model(commands, "primary", "run and score B07 registered primary replay")
     primary.add_argument("--prepared", type=Path, required=True)
     primary.add_argument("--registration", type=Path, required=True)
@@ -401,6 +403,10 @@ def main(*, paired_session=None):
     try:
         authorization = authorize_protected(args)
         transfer_binding, schedule = protected_transfer(args, authorization)
+        reviewed_correction = None
+        if args.command == "correction" and (args.natural or args.natural_import_sha256):
+            reviewed_correction = open_correction_import(args.natural, args.natural_import_sha256)
+            require(reviewed_correction[0], "B06 review import contains no adjudicated proposals")
         if args.command == "datasets":
             receipt = verify_cache(args.root) if args.verify_only else acquire(args.root)
             result = dict(root=str(args.root.resolve()), files=len(receipt["files"]))
@@ -502,7 +508,8 @@ def main(*, paired_session=None):
                                                development_rows=retained, candidate_order=args.candidate_order, locked_ids=schedule,
                                                protected_scope=inference_scope(args, transfer_binding, MUSIQUE_PANEL) if transfer_binding else None)
                     elif args.command == "correction":
-                        receipt = correction_panel(args.prepared, args.out, serving, count=args.count, natural_path=args.natural)
+                        receipt = correction_panel(args.prepared, args.out, serving, count=args.count,
+                                                   reviewed_natural=reviewed_correction)
                         result = {key: receipt[key] for key in ("cases", "natural_cases", "totals")}
                     else:
                         registration = read_json(args.registration.read_bytes())

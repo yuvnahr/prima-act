@@ -11,9 +11,10 @@ import subprocess
 
 from .quick_process import atomic_json
 from .quick_plan import SEED
+from .correction_io import open_correction_import
 from .natural_review import verify_natural_inputs
 from .research_reservations import require_development_approval
-from ..wire import read_json
+from ..wire import read_json, require
 
 
 FILES = {
@@ -156,11 +157,17 @@ def inventory(args):
         except (OSError, ValueError, TypeError, KeyError) as exc:
             available["Natural"] = f"development source metadata unavailable: {exc}"
     known_data = args.data / "datasets.json"
-    natural_labels = args.data / "labels/development-correction-natural.json"
+    correction_import = getattr(args, "correction_import", None)
+    correction_sha = getattr(args, "correction_import_sha256", None)
+    if correction_import or correction_sha:
+        cases, _, _ = open_correction_import(correction_import, correction_sha)
+        require(cases, "B06 review import contains no adjudicated proposals")
     cache_pins = {name: sha(path) if path.is_file() else None for name, path in
                   {"datasets": known_data, "census": prepared / "census.json", "model": model,
                    "library": library, "panels": reservations, "panel_approval": approval_path, "alternate": alternate,
-                   "development_correction": natural_labels, "protected_registration": registration if locked else None}.items() if path}
+                   "protected_registration": registration if locked else None}.items() if path}
+    if correction_import:
+        cache_pins["development_correction"] = correction_sha
     if available["Natural"] is None:
         cache_pins["natural_review_manifest"] = natural_pin
     host_identity = dict(host)
@@ -177,7 +184,7 @@ def inventory(args):
                 development_approval=str(approval_path) if approval_path else None,
                 development_approval_sha256=approval_sha, development_use_journal=str(journal or args.run / "development-use"),
                 shared_use_journal=bool(journal),
-                natural_correction=str(natural_labels) if natural_labels.is_file() else None,
+                correction_import=str(correction_import) if correction_import else None, correction_import_sha256=correction_sha,
                 model_available=model.is_file() and worker_python.is_file()
                 and host["ram_available_bytes"] >= 4 * 1024**3
                 and (device == "cpu" or host["gpu"] and host["gpu"][0]["free_mib"] >= 3072),

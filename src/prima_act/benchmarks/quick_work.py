@@ -10,6 +10,7 @@ from ..wire import digest, encode, require
 from .__main__ import add_worker_arguments, serving_worker
 from .cells import materialize_cell, primary_blocks, score_cell, seal
 from .components import BEIR_PROFILES, correction_panel
+from .correction_io import open_correction_import
 from .data import file_hash, write_json
 from .models import record_stage_resources
 from .pilot import model_check, pilot, select_units, wiki_labels
@@ -266,6 +267,7 @@ def main():
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
     parser.add_argument("--development-approval-sha256")
     parser.add_argument("--natural-review-manifest-sha256")
+    parser.add_argument("--correction-import-sha256")
     parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
     parser.add_argument("--embedding-cache", type=Path)
     parser.add_argument("--cpu-readiness", action="store_true", help=argparse.SUPPRESS)
@@ -304,6 +306,15 @@ def main():
         expected = getattr(args, approval_field)
         if not args.preflight or not expected or read(args.preflight).get(approval_field) != expected:
             parser.error("scoped development work requires the trusted approval digest separately from preflight")
+    reviewed_correction = None
+    if args.card == "B06":
+        plan = read(args.preflight)
+        natural = plan.get("correction_import")
+        if natural or args.correction_import_sha256:
+            require(plan.get("correction_import_sha256") == args.correction_import_sha256,
+                    "B06 needs the trusted import digest separately from preflight")
+            reviewed_correction = open_correction_import(natural, args.correction_import_sha256)
+            require(reviewed_correction[0], "B06 review import contains no adjudicated proposals")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     if args.beir_worker_script:
@@ -333,15 +344,10 @@ def main():
                 result = pilot(base, args.out, serving, count=args.count)
                 write_json(args.out / "quick-audit.json", audit_pilot(base, args.out))
             elif args.card == "B06":
-                plan = read(args.preflight)
-                natural = plan.get("natural_correction")
-                if natural:
-                    require(file_hash(natural) == plan["fingerprint"]["caches"]["development_correction"],
-                            "development correction labels changed after preflight")
                 receipt = correction_panel(verify_partition(args.development, "diagnostic"), args.out, serving,
-                                           count=args.count, natural_path=natural)
+                                           count=args.count, reviewed_natural=reviewed_correction)
                 result = dict(cases=receipt["cases"], natural_cases=receipt["natural_cases"],
-                              blinded_reference="supplied" if plan.get("natural_correction") else "unavailable")
+                              blinded_reference="supplied" if reviewed_correction else "unavailable")
             else:
                 seconds = sum(check["attempts"][0]["stages_ns"].values()) / NS
                 draft = read(args.pilot) if args.pilot and args.pilot.is_file() else {}

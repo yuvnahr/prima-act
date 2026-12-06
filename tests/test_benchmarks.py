@@ -465,6 +465,68 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
         musique.musique_report(out)
 
 
+def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeypatch):
+    from prima_act.benchmarks import components, correction_io
+
+    initial = source("Q1/P1", "1", "Object | Role | First", "2021-01-04")
+    edit = source("Q1/P1", "2", "Object | Role | Second", "2023-02-27")
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    write_json(prepared / "development.public.json", {"units": [
+        dict(id="Q1/P1", group="Q1", question="Controlled question", initial=initial, edit=edit)]})
+    write_json(prepared / "development.truth.json", {"units": [dict(id="Q1/P1", provenance="fixture", labels=[
+        dict(aliases=["First"], support_sets=[[citation(initial)]]),
+        dict(aliases=["Second"], support_sets=[[citation(edit)]])])]})
+    reviewed = tmp_path / "reviewed"
+    reviewed.mkdir()
+    write_json(reviewed / correction_io.CENSUS, {"approved": 1, "pending": {}})
+    candidates = [dict(answer="First", claims=[initial["text"]], citations=[citation(initial)])]
+    provenance = dict(packet_sha256="a" * 64, approval_sha256="b" * 64)
+    case = dict(id="opaque", group="group", question="Blinded question", deadline_ns=10**9,
+                candidates=candidates, records=[initial], correct=[True], provenance=provenance)
+    correction_io.write_correction_import(reviewed, [case], *provenance.values())
+    pin = file_hash(reviewed / correction_io.CORRECTION_RECEIPT)
+    out = tmp_path / "B06"
+    truth_path = reviewed / correction_io.TRUTH
+    read_bytes = Path.read_bytes
+    truth_reads = []
+
+    def read_after_seal(path):
+        if path == truth_path:
+            assert (out / "natural-inference.json").is_file()
+            truth_reads.append(path)
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_after_seal)
+    natural_calls = []
+
+    class Worker:
+        def confirm(self, question, offered, *_args):
+            if question == "Blinded question":
+                assert not truth_reads
+                natural_calls.append(offered)
+            return offered[0], dict(used={}, observations=[])
+
+        def prepare_cell(self, records):
+            assert not truth_reads
+
+        def attempt(self, *_args):
+            pytest.fail("fake trace owns this fixture")
+
+    monkeypatch.setattr(components, "run_trace", lambda *_args, **_kwargs: {"rows": [
+        dict(attempts=[], artifact=None, terminal_at=4, outcome="abstained", used={})]})
+    monkeypatch.setattr(components, "audit_trace", lambda *_: {})
+    monkeypatch.setattr(components, "audit_inference", lambda *_: None)
+    result = components.correction_panel(prepared, out, Worker(), count=1,
+        reviewed_natural=correction_io.open_correction_import(reviewed, pin))
+    assert len(natural_calls) == 4 and len(truth_reads) == 1
+    assert all(row["precision"] == 1 and row["refusals"] == 0 for row in result["by_track"]["natural"].values())
+    components.verify_reviewed_correction(out, result)
+    result["rows"][-1]["candidates"] = [dict(answer="changed")]
+    with pytest.raises(ValueError, match="differs from its fixed proposal"):
+        components.verify_reviewed_correction(out, result)
+
+
 def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monkeypatch):
     records = [source(f"d{i:03d}", "1", "alpha evidence" if i == 0 else "beta evidence" if i == 1 else "Unrelated",
                       "2000-01-01") for i in range(100)]
@@ -1442,6 +1504,8 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
 
 
 def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(tmp_path):
+    from prima_act.benchmarks import correction_io
+
     initial = source("lineage", "1", "Service | profile | a | b", "2022-01-01")
     edit = source("lineage", "2", "Service | profile | P2", "2023-01-01")
     unit = dict(id="lineage", group="source", initial=initial, edit=edit, question="What is the profile?")
@@ -1449,10 +1513,14 @@ def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(t
     write_json(tmp_path / "development.truth.json", {"units": [dict(id="lineage", provenance="source",
         labels=[dict(aliases=[answer], support_sets=[[citation(record)]]) for record, answer in ((initial, "a | b"), (edit, "P2"))])]})
     candidate = dict(request="natural", frontier=0, answer="a | b", claims=[initial["text"]], citations=[citation(initial)])
-    natural = tmp_path / "natural.json"
-    write_json(natural, [dict(id="natural", group="n", provenance="blinded fixture", records=[initial],
-                             question=unit["question"], deadline_ns=250_000_000,
-                             candidates=[candidate, candidate | {"answer": "unknown"}], correct=[True, False])])
+    natural = tmp_path / "reviewed"
+    natural.mkdir()
+    write_json(natural / correction_io.CENSUS, {"approved": 1, "pending": {}})
+    provenance = dict(packet_sha256="a" * 64, approval_sha256="b" * 64)
+    correction_io.write_correction_import(natural, [dict(id="natural", group="n", provenance=provenance, records=[initial],
+        question=unit["question"], deadline_ns=250_000_000, candidates=[candidate, candidate | {"answer": "unknown"}],
+        correct=[True, False])], provenance["packet_sha256"], provenance["approval_sha256"])
+    reviewed = correction_io.open_correction_import(natural, file_hash(natural / correction_io.CORRECTION_RECEIPT))
 
     class Engine:
         def confirm(self, question, candidates, records, arm, caps, tape):
@@ -1467,7 +1535,7 @@ def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(t
             return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")
 
     run = tmp_path / "run"
-    receipt = correction_panel(tmp_path, run / "B06", Engine(), count=1, natural_path=natural)
+    receipt = correction_panel(tmp_path, run / "B06", Engine(), count=1, reviewed_natural=reviewed)
     controlled, native = (receipt["by_track"][track]["ordinary"] for track in ("controlled", "natural"))
     assert controlled["correct_publications"] == native["correct_publications"] == 1
     assert controlled["semantic_confusion"] == {"false_positive": 4, "true_positive": 1}
@@ -1481,6 +1549,7 @@ def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(t
     campaign_report(run, tmp_path / "report")
     table = json.loads((tmp_path / "report/summary.json").read_bytes())["tables"]
     assert len(table["confirmation"]) == 8 and len(table["confirmation_risk"]) == 40
+    assert all(item["refusals"] == 0 for item in table["confirmation"])
     assert {item["arm"] for item in table["confirmation_timed"]} == {"ordinary", "recheck"}
     assert all(item["offered"] == item["outcome_fixture_decline"] == 1 for item in table["confirmation_timed"])
 

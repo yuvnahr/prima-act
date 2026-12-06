@@ -245,6 +245,8 @@ class Scheduler:
             command.extend(("--development-approval-sha256", approval))
         if card == "B12" and (review := getattr(self.args, "natural_review_manifest_sha256", None)):
             command.extend(("--natural-review-manifest-sha256", review))
+        if card == "B06" and (review := getattr(self.args, "correction_import_sha256", None)):
+            command.extend(("--correction-import-sha256", review))
         if self.v2:
             command.extend(("--profile", V2, "--embedding-cache", self.run.parent / ".canonical-embeddings"))
         return command
