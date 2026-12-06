@@ -506,6 +506,8 @@ def main(*, paired_session=None):
                         retained = retained_train(args.retained_train) if args.retained_train else None
                         result = musique_panel(args.dataset_root, args.out, serving, count=args.count,
                                                development_rows=retained, candidate_order=args.candidate_order, locked_ids=schedule,
+                                               use_journal=(args.development_use_journal or args.out / "development-use")
+                                               if retained is not None else None,
                                                protected_scope=inference_scope(args, transfer_binding, MUSIQUE_PANEL) if transfer_binding else None)
                     elif args.command == "correction":
                         receipt = correction_panel(args.prepared, args.out, serving, count=args.count,

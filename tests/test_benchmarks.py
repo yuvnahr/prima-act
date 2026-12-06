@@ -425,7 +425,7 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     from types import SimpleNamespace
     from zipfile import ZipFile
 
-    from prima_act.benchmarks import musique
+    from prima_act.benchmarks import musique, research_reservations
 
     item = dict(id="g", question="Which object?", answer="scoring-only answer", answerable=True,
                 question_decomposition=[{"answer": "scoring-only hop"}, {}],
@@ -437,12 +437,17 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     archive.parent.mkdir(parents=True)
     with ZipFile(archive, "w") as bundle:
         bundle.writestr("data/musique_full_v1.0_train.jsonl", encode(item) + b"\n" + encode(negative) + b"\n")
+        for split in ("dev", "test"):
+            bundle.writestr(f"data/musique_full_v1.0_{split}.jsonl", "")
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: archive)
     monkeypatch.setattr(musique, "sources", lambda: {"musique/release.zip": (None, "sha256", file_hash(archive))})
     monkeypatch.setattr(musique, "MUSIQUE_SCORER", {})
     out = tmp_path / "run"
+    journal = tmp_path / "use"
     offered = []
 
     def record(records, demands, *_args, **_kwargs):
+        assert research_reservations.verified_journal(journal)[1] == {"MuSiQue-Full": {"g"}}
         assert not (out / "gold-subset.jsonl").exists()
         assert all(marker not in (out / "public-inputs.jsonl").read_bytes()
                    for marker in (b"scoring-only", b"is_supporting", b"answerable", b"question_decomposition"))
@@ -457,7 +462,7 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     monkeypatch.setattr(musique, "audit_trace", lambda *_: {})
     monkeypatch.setattr(musique, "audit_inference", lambda *_: None)
     monkeypatch.setattr(musique, "subprocess", SimpleNamespace(run=official))
-    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, split="train")
+    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, split="train", use_journal=journal)
     assert len(offered) == 2
     assert musique.musique_report(out)["false_abstention"] == 1
     (out / "public-inputs.jsonl").write_bytes(b"{}\n")

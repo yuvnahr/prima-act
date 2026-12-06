@@ -283,6 +283,13 @@ def record_observed_use(directory, panel, source_sha256, frame_sha256, ids, reas
     append_use(directory, receipt)
 
 
+def record_training_use(directory, data, panel, source_sha256, ids):
+    source, frame, families = panel_frame(data, panel)
+    require(source == source_sha256 and ids <= {row[0] for family in families.values() for row in family},
+            "training offers differ from their pinned identity frame")
+    record_observed_use(directory, panel, source, frame, ids, "training_run")
+
+
 def append_use(directory, receipt):
     require(directory, "development use requires a private journal directory")
     path = Path(directory)

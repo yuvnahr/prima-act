@@ -12,6 +12,7 @@ from .cells import audit_inference, seal
 from .data import file_hash, source
 from .datasets import MUSIQUE_SCORER, checksum, sources
 from .replay import NS, run_trace
+from .research_reservations import MUSIQUE_PANEL, record_training_use
 from .serve import ARMS, LIMITS
 from .trace_audit import audit_trace
 
@@ -72,7 +73,7 @@ def musique_counts(gold, predictions):
 
 
 def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None, candidate_order=None,
-                  deadline_ns=24 * 3600 * NS, exclude_ids=(), locked_ids=None, protected_scope=None):
+                  deadline_ns=24 * 3600 * NS, exclude_ids=(), locked_ids=None, protected_scope=None, use_journal=None):
     root, out = Path(root), Path(out)
     require(type(deadline_ns) is int and 0 < deadline_ns <= 24 * 3600 * NS, "invalid MuSiQue deadline")
     archive_path = root / "musique/release.zip"
@@ -103,6 +104,9 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
             return selected(read_json(line) for line in stream if line.strip())
 
     public = select(public=True)
+    if use_journal is not None:
+        require(split == "train" or retained is not None, "development journal requires MuSiQue training offers")
+        record_training_use(use_journal, root, MUSIQUE_PANEL, archive_pin, {row["id"] for row in public})
     trace_root = out / "traces"
     trace_root.mkdir(parents=True)
     gold_path, prediction_path = out / "gold-subset.jsonl", out / "predictions.jsonl"

@@ -18,7 +18,8 @@ from .quick_plan import SEED
 from .quick_work import PURPOSE, execute_grid, prepare_development
 from .replay import NS
 from .report import read
-from .research_reservations import (campaign_exclusions, record_development_use, require_development_approval, verify_panel)
+from .research_reservations import (MUSIQUE_PANEL, PANEL_SOURCES, campaign_exclusions, record_development_use,
+                                    record_training_use, require_development_approval, verify_panel)
 from .transfer import history_panel, versionqa_panel
 from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
@@ -102,6 +103,9 @@ def beir_development(data, name, state, count, *, defer_qrels=False, skip_groups
     require(not skip_groups or len(selected_groups) == count, "incomplete disjoint BEIR group selection")
     selected = {id for group in selected_groups for id in groups[group]}
     require(selected, "ineligible BEIR development queries")
+    journal = state.get("development_use_journal")
+    if journal:
+        record_training_use(journal, data, f"BEIR {name}", file_hash(path), selected)
     ids = {record["source_id"] for record in corpus}
     require(len(ids) == len(corpus), "duplicate BEIR corpus identities")
 
@@ -217,10 +221,11 @@ def run_panel(args, worker, serving, design):
         excluded = set()
         for history in getattr(args, "musique_exclude", None) or ():
             excluded.update(row["id"] for row in retained_train(history))
-        result = musique_panel(data, args.out, serving, count=count, split="train", exclude_ids=excluded)
+        result = musique_panel(data, args.out, serving, count=count, split="train", exclude_ids=excluded,
+                               use_journal=state["development_use_journal"])
         if excluded:
             result["excluded_historical_groups"] = len(excluded)
-        return dict(result, split="train", source_sha256=file_hash(path))
+        return dict(result, split="train", source_sha256=file_hash(data / PANEL_SOURCES[MUSIQUE_PANEL]))
     settings = design.settings()
     if card.startswith("B08a-"):
         domain = card.split("-", 1)[1].lower()

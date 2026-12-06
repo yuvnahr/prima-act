@@ -14,7 +14,7 @@ import pytest
 from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.benchmarks.certificate import PANEL
 from prima_act.benchmarks.quick import Scheduler
-from prima_act.benchmarks import quick_panels
+from prima_act.benchmarks import quick_panels, research_reservations
 from prima_act.benchmarks.quick_plan import SEED, STAGES, V2, allocation, choose, compatible_timings, forecast
 from prima_act.benchmarks.quick_process import NS, run_owned
 from prima_act.benchmarks.quick_report import outcomes, retained_jsonl
@@ -166,10 +166,14 @@ def test_development_beir_keeps_groups_and_never_uses_test_grades(tmp_path, monk
         bundle.writestr("scifact/qrels/train.tsv", header + "duplicate\tdoc\t5\na\tdoc\t2\nb\tdoc\t1\n")
         bundle.writestr("scifact/qrels/test.tsv", header + "test\tdoc\tignored-grade\n")
     monkeypatch.setattr(quick_panels, "pinned", lambda *_: archive)
-    _, split, corpus, queries, qrels = quick_panels.beir_development(tmp_path, "scifact", {}, 1)
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: archive)
+    journal = tmp_path / "use"
+    _, split, corpus, queries, qrels = quick_panels.beir_development(
+        tmp_path, "scifact", {"development_use_journal": journal}, 1, defer_qrels=True)
     assert split == "train"
     assert list(queries) == ["a", "b"]
-    assert qrels == {"a": {"doc": 2}, "b": {"doc": 1}}
+    assert research_reservations.verified_journal(journal)[1] == {"BEIR scifact": {"a", "b"}}
+    assert qrels() == {"a": {"doc": 2}, "b": {"doc": 1}}
     assert corpus == [source("doc", "1", "Title Text", "2000-01-01")]
 
 
