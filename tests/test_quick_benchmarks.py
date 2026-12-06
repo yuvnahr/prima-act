@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from time import perf_counter
+from time import perf_counter, perf_counter_ns
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -16,7 +16,7 @@ from prima_act.benchmarks.certificate import PANEL
 from prima_act.benchmarks.quick import Scheduler
 from prima_act.benchmarks import quick_panels
 from prima_act.benchmarks.quick_plan import SEED, STAGES, V2, allocation, choose, compatible_timings, forecast
-from prima_act.benchmarks.quick_process import NS
+from prima_act.benchmarks.quick_process import NS, run_owned
 from prima_act.benchmarks.quick_report import outcomes, retained_jsonl
 from prima_act.benchmarks.quick_work import DevelopmentDesign, matched_specs, prepare_development
 from prima_act.benchmarks.report import campaign_report
@@ -244,6 +244,19 @@ def test_direct_development_cli_cannot_take_approval_only_from_preflight(tmp_pat
     assert stopped.value.code == 2
     assert "trusted approval digest separately from preflight" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object integration")
+def test_owned_process_reaps_the_tree_on_a_stop_request(tmp_path):
+    stop = tmp_path / "stop-requested"
+    deadline = perf_counter_ns() + 15 * NS
+    usage = {}
+    child = ("import sys,time; from pathlib import Path; "
+             "Path(sys.argv[1]).touch(); time.sleep(30)")
+    assert run_owned([sys.executable, "-c", child, stop], deadline, tmp_path / "child.log",
+                     usage=usage, cancelled=stop.is_file) is None
+    assert stop.is_file() and usage["remaining_job_processes"] == 0
+    assert perf_counter_ns() < deadline - NS
 
 
 @pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell integration")

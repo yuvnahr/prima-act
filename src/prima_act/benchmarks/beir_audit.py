@@ -217,10 +217,16 @@ def main():
             missing[name] = execution["stages"].get(name, {"status": "not_started"})
             continue
         result[name] = verify(args.data, directory, name)
+        if counterbalanced:
+            planned = execution["offers"][name]
+            observed = result[name]
+            require(planned == dict(projected=observed["queries"], roster_sha256=observed["query_ids_sha256"],
+                                    timed=observed["metrics"]["full100"]["live_queries"]),
+                    f"{name} audited coverage differs from the committed execution roster")
     audit = {"schema": 1, "scope": "bounded train-only diagnostics", "corpora": result}
     if counterbalanced:
         audit.update(timing_profile="counterbalanced-v2", planned_corpora=len(names), missing_corpora=missing,
-                     execution_sha256=file_hash(execution_path))
+                     planned_offers=execution["offers"], execution_sha256=file_hash(execution_path))
     atomic_json(args.out, audit)
     return 2 if missing else 0
 

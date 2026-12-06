@@ -158,8 +158,10 @@ def ranking_parity(cache, records, questions, worker, receipt, *, bounded_batche
     subsets = []
     for ordinal in chosen:
         shard = unique[ordinal * size:(ordinal + 1) * size]
-        offsets = sorted({0, (len(shard) - 1) // batch_size * batch_size}) if bounded_batches else [0]
-        batches = [(offset, shard[offset:offset + batch_size] if bounded_batches else shard) for offset in offsets]
+        # The canonical JSON request sorts the text dictionary by hash before encoding.
+        ordered = sorted(shard, key=lambda row: row["sha256"]) if bounded_batches else shard
+        offsets = sorted({0, (len(ordered) - 1) // batch_size * batch_size}) if bounded_batches else [0]
+        batches = [(offset, ordered[offset:offset + batch_size] if bounded_batches else ordered) for offset in offsets]
         subsets.append((ordinal, shard, batches))
     selected = [row for _, _, batches in subsets for _, batch in batches for row in batch]
     require(len(selected) >= 100, "BEIR parity sample must support top-100")
@@ -182,6 +184,7 @@ def ranking_parity(cache, records, questions, worker, receipt, *, bounded_batche
         dimension = plan["model"]["encoder"]["dimension"]
         binding = dict(model=plan["model"], dimension=dimension, ids=ids)
         expected = shard_bytes(saved, binding)
+        offsets = {id: i * dimension * 4 for i, id in enumerate(ids)}
         exact = True
         documents = 0
         for offset, batch in batches:
@@ -189,8 +192,7 @@ def ranking_parity(cache, records, questions, worker, receipt, *, bounded_batche
             worker.prepare(batch)
             selected_ids = [row["sha256"] for row in batch]
             actual = b64decode(worker.call("dump_index_vectors", ids=selected_ids, dimension=dimension), validate=True)
-            span = slice(offset * dimension * 4, (offset + len(batch)) * dimension * 4)
-            exact &= actual == expected[span]
+            exact &= actual == b"".join(expected[offsets[id]:offsets[id] + dimension * 4] for id in selected_ids)
             documents += len(batch)
         checks.append(dict(ordinal=ordinal, documents=documents, vectors_exact=exact))
     outcomes = []
@@ -220,7 +222,7 @@ def main():
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--storage-bytes", type=int, default=256 * 1024**2)
     parser.add_argument("--verify-only", action="store_true")
-    parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100", "bounded-batches-top100"),
+    parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100", "wire-batches-top100"),
                         default="legacy-first-shard")
     parser.add_argument("--worker-script", type=Path, help="historical worker for verified index restore")
     parser.add_argument("--model-check", type=Path, help="existing callback receipt for a historical worker")
@@ -246,7 +248,7 @@ def main():
                                build=not args.verify_only, storage_bytes=args.storage_bytes)
         if diverse:
             result["ranking_parity"] = ranking_parity(args.data / "beir/index" / args.name, records, questions, worker, result,
-                                                       bounded_batches=args.parity == "bounded-batches-top100")
+                                                       bounded_batches=args.parity == "wire-batches-top100")
         else:
             profile = worker.call("dense_index_profile")
             unique = {row["sha256"]: row for row in records}

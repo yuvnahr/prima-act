@@ -58,7 +58,7 @@ class JobAccounting(c.Structure):
                 ("active", w.DWORD), ("terminated", w.DWORD)]
 
 
-def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counter_ns):
+def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counter_ns, cancelled=lambda: False):
     """Assign the suspended process before it can spawn a child or load a model."""
     import _winapi as win
     import msvcrt
@@ -80,7 +80,7 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
     try:
         if not kernel.SetInformationJobObject(job, EXTENDED_LIMITS, c.byref(limits), c.sizeof(limits)):
             raise c.WinError(c.get_last_error())
-        if clock() >= stop_work:
+        if clock() >= stop_work or cancelled():
             return None
         with Path(log).open("ab", buffering=0) as sink, open(os.devnull, "rb", buffering=0) as stdin:
             handles = [msvcrt.get_osfhandle(stream.fileno()) for stream in (stdin, sink)]
@@ -97,11 +97,11 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
                     error = c.get_last_error()
                     win.TerminateProcess(process, 1)
                     raise c.WinError(error)
-                if clock() >= stop_work:
+                if clock() >= stop_work or cancelled():
                     return None
                 if kernel.ResumeThread(thread) == 0xFFFFFFFF:
                     raise c.WinError(c.get_last_error())
-                while (remaining := stop_work - clock()) > 0:
+                while (remaining := stop_work - clock()) > 0 and not cancelled():
                     if win.WaitForSingleObject(process, min(100, remaining // 1_000_000)) == win.WAIT_OBJECT_0:
                         return win.GetExitCodeProcess(process)
                 return None

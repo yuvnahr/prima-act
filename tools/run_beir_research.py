@@ -71,7 +71,7 @@ def main():
     execution = dict(source_revision=revision, timing_profile=args.timing_profile, stages=results,
                      prior_execution_sha256=file_hash(args.retry_expired) if args.retry_expired else None)
     if args.index_parity:
-        execution["index_parity"] = "bounded-batches-top100" if args.bounded_parity else "diverse-top100"
+        execution["index_parity"] = "wire-batches-top100" if args.bounded_parity else "diverse-top100"
     if args.historical_worker:
         execution["historical_worker_sha256"] = check["model"]["worker_sha256"]
         execution["model_check_sha256"] = file_hash(args.model_check)
@@ -80,7 +80,12 @@ def main():
                                for name in selected}
     if counterbalanced or args.index_parity:
         atomic_json(args.out / "execution.json", execution)
+    stop_requested = (args.out / "stop-requested").is_file
     for name in selected:
+        if stop_requested():
+            execution["stopped_before"] = name
+            atomic_json(args.out / "execution.json", execution)
+            return 2
         print(f"Starting {name}", flush=True)
         started = perf_counter_ns()
         usage = {}
@@ -105,8 +110,10 @@ def main():
                 stage.extend(["--beir-worker-script", args.historical_worker])
         code = run_owned([sys.executable, "-B", "-m", *stage, "--models", args.models,
                           "--worker-python", args.worker_python, "--device", "cuda"], started + seconds * NS,
-                         args.out / f"{name}.log", usage=usage)
+                         args.out / f"{name}.log", usage=usage, cancelled=stop_requested)
         results[name] = dict(exit_code=code, elapsed_ns=perf_counter_ns() - started, cap_seconds=seconds, **usage)
+        if stop_requested() and code is None:
+            results[name]["status"] = "operator_stop"
         atomic_json(args.out / "execution.json", execution)
     return 0 if all(row["exit_code"] == 0 for row in results.values()) else 2
 

@@ -152,9 +152,12 @@ def test_dense_restore_checks_diverse_shards_and_top100_without_mutating_cache(t
 
         def __init__(self):
             self.indexed = set()
+            self.encoded = []
 
         def prepare(self, rows):
-            self.indexed.update(row["sha256"] for row in rows)
+            hashes = sorted(row["sha256"] for row in rows)
+            self.indexed.update(hashes)
+            self.encoded.append(hashes)
 
         def call(self, operation, **data):
             if operation == "dense_index_profile":
@@ -173,11 +176,16 @@ def test_dense_restore_checks_diverse_shards_and_top100_without_mutating_cache(t
     records = [source(f"d{i}", "1", f"document {i}", "2000-01-01") for i in range(1400)]
     worker = Worker()
     beir_index.install_index(tmp_path, records, worker, "archive", build=True)
+    original = worker.encoded
+    worker.encoded = []
     restored = beir_index.install_index(tmp_path, records, worker, "archive")
     result = beir_index.ranking_parity(tmp_path, records, {"a": "text"}, worker, restored, bounded_batches=bounded)
     assert result["exact"] and not result["full_index_all_vectors_cold"]
     assert [row["ordinal"] for row in result["cold_shards"]] == [0, 3, 5]
     assert result["cold_documents"] == (184 if bounded else 632)
+    if bounded:
+        assert worker.encoded == [batch for shard in (original[0], original[3], original[5])
+                                  for batch in (shard[:32], shard[(len(shard) - 1) // 32 * 32:])]
     assert result["queries"][0]["cold_sample_exact"] and result["queries"][0]["mixed_full_exact"]
     worker.changed = True
     assert not beir_index.ranking_parity(tmp_path, records, {"a": "text"}, worker, restored,
