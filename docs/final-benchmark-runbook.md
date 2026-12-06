@@ -73,7 +73,7 @@ The top-level package also verifies its source commitments, restricted archive l
     --execution-plan 'benchmark-readiness/20261205-final-engineering/packing-execution-plan.json' --out '<new sanitized projection.json>'
 ```
 
-The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. A second-machine check can use the same profile, hashes and offline commands while recording its own host identity. CPU and CUDA execution times need separate reports.
+The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. The exporter verifies each archived member before publishing the ZIP to a new path. The verified local rebuild and import matched all 135 entries and the original inventory byte for byte. A second-machine check can use the same profile, hashes and offline commands while recording its own host identity. CPU and CUDA execution times need separate reports.
 
 ## Independent correction reviews
 

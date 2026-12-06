@@ -454,3 +454,37 @@ def test_raw_archive_import_rejects_traversal_and_checks_digest(tmp_path):
     target, count = research_archive.import_archive(good, file_hash(good), tmp_path / "imports", 1024)
     assert count == 1 and (target / "entry.json").read_bytes() == b"sealed fixture"
     assert research_archive.import_archive(good, file_hash(good), tmp_path / "imports", 1024) == (target, 1)
+
+
+def test_private_diagnostic_archive_validates_before_publishing(tmp_path, monkeypatch):
+    from tools import archive_final_experiments
+
+    reuse, packing = tmp_path / "reuse", tmp_path / "packing"
+    for path in (reuse, packing):
+        path.mkdir()
+        write_json(path / "execution.json", {"remaining_job_processes": 0})
+        write_json(path / "planned.json", {})
+    payload = packing / "retained.json"
+    payload.write_bytes(b"original")
+    blocked = tmp_path / "blocked.zip"
+    identity = "20261204-031138-d31a4b79"
+
+    def mutate_after_hash(path):
+        value = file_hash(path)
+        if path == payload:
+            path.write_bytes(b"modified")
+        return value
+
+    with monkeypatch.context() as patches:
+        patches.setattr(archive_final_experiments, "file_hash", mutate_after_hash)
+        with pytest.raises(ValueError, match="member SHA-256 differs"):
+            archive_final_experiments.archive(blocked, identity, reuse, packing, 1024)
+    assert not blocked.exists()
+    completed = tmp_path / "completed.zip"
+    pin, count = archive_final_experiments.archive(completed, identity, reuse, packing, 1024)
+    assert count == 5
+    target, _ = research_archive.import_archive(completed, pin, tmp_path / "restored", 1024)
+    assert (target / "packing" / payload.name).read_bytes() == b"modified"
+    with pytest.raises(ValueError, match="destination already exists"):
+        archive_final_experiments.archive(completed, identity, reuse, packing, 1024)
+    assert file_hash(completed) == pin
