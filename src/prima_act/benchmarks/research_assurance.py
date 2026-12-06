@@ -7,6 +7,8 @@ from ..wire import digest, encode, read_json, require
 
 
 PIN = re.compile(r"[0-9a-f]{64}")
+PREPARED_WIKI_CARDS = ("B02", "B06", "B07", "B09", "B10", "B11", "Calibration")
+PRIVATE_DEVELOPMENT_CARDS = ("B02", "B07")
 STAGE_REQUIREMENTS = {
     "independent semantic reviews": "Ask the independent review coordinator for an authenticated coverage receipt.",
     "protected replay and exclusions": "Ask the custodian to recheck the frozen identity frame and the complete exposure history.",
@@ -91,7 +93,7 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
     return receipt
 
 
-def study_state(stages, mode):
+def study_state(stages, mode, *, cards=None):
     require(mode in {"estimation", "confirmation"}, "invalid study readiness mode")
 
     def state(names):
@@ -99,8 +101,20 @@ def study_state(stages, mode):
         failed = [name for name in missing if stages.get(name, {}).get("status") == "FAIL"]
         return dict(status="FAIL" if failed else "BLOCKED" if missing else "PASS", required=list(names), missing=missing)
 
-    inputs = ("portable bundle", "prepared WikiFactDiff", "model bytes")
-    development = (*inputs, "private development kit")
+    if cards is None:
+        inputs = ("portable bundle", "prepared WikiFactDiff", "model bytes")
+        development = (*inputs, "private development kit")
+    else:
+        selected = set(cards)
+        require(selected, "scoped readiness requires selected cards")
+        inputs = ("portable bundle",)
+        if selected.intersection(PREPARED_WIKI_CARDS):
+            inputs += ("prepared WikiFactDiff",)
+        if selected - {"B00", "B01"}:
+            inputs += ("model bytes",)
+        if "attested panel coverage" in stages:
+            inputs += ("attested panel coverage",)
+        development = inputs + (("private development kit",) if selected.intersection(PRIVATE_DEVELOPMENT_CARDS) else ())
     freeze = (*development, "protected replay and exclusions", "independent semantic reviews")
     if mode == "confirmation":
         freeze += ("prospective power and design",)

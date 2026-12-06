@@ -48,6 +48,23 @@ def test_protected_beir_binds_complete_public_family_before_loading_judgments(tm
         beir_inputs(raw, "scifact", defer_qrels=True, selected_ids=locked_roster())
 
 
+def test_musique_registry_joins_native_pairs_and_declines_other_splits(tmp_path, monkeypatch):
+    raw = tmp_path / "release.zip"
+    with ZipFile(raw, "w") as bundle:
+        for split, entries in {
+            "dev": [("a", "Same"), ("a", "Paraphrase"), ("b", " same "), ("b", "Other")],
+            "train": [("train", "Training question"), ("train", "Training question")],
+            "test": [("test", "Unreleased label"), ("test", "Unreleased label")],
+        }.items():
+            bundle.writestr(f"data/musique_full_v1.0_{split}.jsonl",
+                            b"\n".join(encode(dict(id=key, question=text)) for key, text in entries))
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: raw)
+    panel = research_reservations.MUSIQUE_PANEL
+    _, _, families = research_reservations.panel_frame(tmp_path, panel)
+    assert sorted(sorted(key for key, _, _ in family) for family in families.values()) == [["a", "b"], ["test"], ["train"]]
+    assert {key for family in families.values() for key, _, eligible in family if eligible} == {"a", "b"}
+
+
 def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_path):
     source = "1" * 40
     plan = {"scope": ["B07"], "mode": "confirmation", "id": "synthetic fixture"}
@@ -85,6 +102,12 @@ def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_pat
     before_power = {key: value for key, value in stages.items() if key != "prospective power and design"}
     assert assurance.study_state(before_power, "confirmation")["eligible_to_freeze"]["missing"] == ["prospective power and design"]
     assert assurance.study_state(before_power, "estimation")["eligible_to_freeze"]["status"] == "PASS"
+    without_wiki = before_power | {key: {"status": "BLOCKED"} for key in ("prepared WikiFactDiff", "private development kit")}
+    assert assurance.study_state(without_wiki, "estimation", cards=["B04"])["approved_to_run"]["status"] == "PASS"
+    assert assurance.study_state(without_wiki, "estimation", cards=["B07"])["approved_to_run"]["status"] == "BLOCKED"
+    partial_scope = without_wiki | {"attested panel coverage": {"status": "BLOCKED"}}
+    assert assurance.study_state(partial_scope, "estimation", cards=["B04", "B05"])["approved_to_run"]["missing"] == [
+        "attested panel coverage"]
     assert phases["run_audited"]["missing"] == ["audited run"]
     assert phases["claim_supported"]["missing"] == ["audited run", "powered campaign evidence"]
     stages["audited run"] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, "audited run", portable_sha256="5" * 64)}

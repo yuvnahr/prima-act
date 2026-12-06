@@ -14,10 +14,11 @@ from .datasets import WIKI_RELEASE
 from .natural_review import checked_capture
 from .quick_panels import beir_development
 from .research_archive import import_archive
-from .research_assurance import STAGE_REQUIREMENTS, attested_stage, open_attestation, study_state
+from .research_assurance import (PREPARED_WIKI_CARDS, PRIVATE_DEVELOPMENT_CARDS, STAGE_REQUIREMENTS, attested_stage,
+                                 open_attestation, study_state)
 from .research_bundle import verify_bundle
 from .research_history import RUN, raw_seals
-from .research_reservations import build as reserve, verify_exposure_registry
+from .research_reservations import MUSIQUE_PANEL, build as reserve, verify_exposure_registry
 from .versionqa_sources import coordinates, verify_saved
 from .quick_process import atomic_json
 
@@ -27,13 +28,19 @@ STAGES = tuple(f"B{i:02d}" for i in range(9)) + ("B08a", "B08b") + tuple(f"B{i:0
 
 def assess(options, rows, project):
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
+    attestation, authority_dir = open_attestation(getattr(options, "study_attestation", None),
+        getattr(options, "study_attestation_sha256", None), source)
+    scoped_cards = tuple(attestation["scope"]) if attestation else STAGES
+    require(set(scoped_cards) <= set(STAGES), "study attestation names unregistered panels")
+    selected_cards = set(options.card or scoped_cards)
+    require(selected_cards <= set(scoped_cards), "readiness request includes panels outside the attested scope")
     results = {}
     online = options.mode in ("All", "Resume") and not options.offline
     data, runs = options.data.resolve(), options.run_root.resolve()
     budget = monotonic() + options.preparation_seconds
 
     def stage(name, cards, operation):
-        if options.card and not set(options.card).intersection(cards):
+        if not selected_cards.intersection(cards):
             return
         started = monotonic()
         try:
@@ -72,8 +79,8 @@ def assess(options, rows, project):
         census, files = development_pins(path)
         return dict(release=census["release"], pinned_development_files=files, census_sha256=file_hash(path / "census.json"))
 
-    stage("prepared WikiFactDiff", ("B02", "B06", "B07", "B09", "B10", "B11", "Calibration"), prepared)
-    stage("private development kit", ("B02", "B07"), lambda: {"manifest_sha256": file_hash(
+    stage("prepared WikiFactDiff", PREPARED_WIKI_CARDS, prepared)
+    stage("private development kit", PRIVATE_DEVELOPMENT_CARDS, lambda: {"manifest_sha256": file_hash(
         verify_kit(runs / "research-development-kit")[0].parent / "manifest.json")})
     manifest = data / "models" / f"models-{options.device}.json"
     stage("model bytes", STAGES[2:], lambda: {"manifest_sha256": file_hash(model_files(data / "models", options.device, True))})
@@ -83,14 +90,14 @@ def assess(options, rows, project):
             require(options.device == "cuda", "the committed live BEIR diagnostic measured its CUDA worker profile")
             directory = completed_corpus(runs / "research-beir-live/measured", runs / "research-beir-live/recovery", name)
             return beir_scores(data, directory, name)
-        archive, _, records, _, _ = beir_development(data, name, {"panels": None}, 1)
+        archive, _, records, _, _ = beir_development(data, name, {"panels": None}, 1, defer_qrels=True)
         return verify_index_files(data / "beir/index" / name, records, file_hash(archive), device=options.device,
                                   model_sha256=file_hash(manifest))
 
     for name in ("scifact", "nfcorpus", "fiqa"):
         stage(f"{name} full index", ("B04",), lambda name=name: beir(name))
     live_root = runs / "research-beir-live/measured"
-    if online and (not options.card or "B04" in options.card) and not live_root.exists():
+    if online and "B04" in selected_cards and not live_root.exists():
         def measure_beir():
             require(options.device == "cuda" and options.model_seconds >= 1440
                     and all(results[f"{name} full index"]["status"] == "PASS" for name in ("scifact", "nfcorpus", "fiqa")),
@@ -131,13 +138,27 @@ def assess(options, rows, project):
 
     stage("B12 prospective capture", ("B12",), natural)
 
-    attestation, authority_dir = open_attestation(getattr(options, "study_attestation", None),
-        getattr(options, "study_attestation_sha256", None), source)
-    scoped_cards = tuple(attestation["scope"]) if attestation else STAGES
-    require(set(scoped_cards) <= set(STAGES), "study attestation names unregistered panels")
+    if attestation:
+        def panel_coverage():
+            if selected_cards != set(scoped_cards):
+                raise FileNotFoundError("selected checks omit attested panels " + ", ".join(sorted(set(scoped_cards) - selected_cards)))
+            return {"observed": len(selected_cards), "required": len(scoped_cards)}
+
+        stage("attested panel coverage", scoped_cards, panel_coverage)
+
     def verify_stage(name):
         evidence = attested_stage(attestation, authority_dir, name, portable_sha256=file_hash(portable / "manifest.json"))
-        if name == "protected replay and exclusions" and (sources := attestation["plan"].get("transfer_exposure_sources")):
+        if name == "protected replay and exclusions":
+            plan = attestation["plan"]
+            sources = plan.get("transfer_exposure_sources", {})
+            operations = plan.get("operations", {})
+            if beir := operations.get("beir"):
+                panel = "BEIR " + beir["parameters"]["name"]
+                require(panel in sources, "protected BEIR study lacks exposure history for its registered corpus")
+            if "musique" in operations:
+                require(MUSIQUE_PANEL in sources, "protected MuSiQue study lacks exposure history")
+            if not sources:
+                return evidence
             registry, journal = options.exposure_registry, options.development_use_journal
             if not (registry and journal):
                 raise FileNotFoundError("protected transfer requires the attested exposure registry and private use journal")
@@ -152,6 +173,8 @@ def assess(options, rows, project):
         stage(evidence, scoped_cards, lambda evidence=evidence: verify_stage(evidence))
 
     def strict_gate():
+        if selected_cards != set(STAGES):
+            raise FileNotFoundError("the broad readiness verdict requires evidence for the full campaign scope")
         required = {"independent semantic reviews", "protected replay and exclusions", "independent host replay",
                     "prospective power and design", "approval to execute", "audited run", "powered campaign evidence"}
         missing = required - {name for name, row in results.items() if row["status"] == "PASS"}
@@ -161,6 +184,7 @@ def assess(options, rows, project):
 
     stage("strict research readiness", STAGES, strict_gate)
     return dict(schema=1, source_revision=source, device=options.device, stages=results,
-                scoped_study=study_state(results, attestation["mode"] if attestation else "confirmation"),
+                scoped_study=study_state(results, attestation["mode"] if attestation else "confirmation",
+                                         cards=scoped_cards if attestation else None),
                 verified_from="fresh verification", attestation_sha256=getattr(options, "study_attestation_sha256", None),
                 public_input_sha256=digest(encode(rows)))

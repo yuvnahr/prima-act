@@ -23,7 +23,8 @@ PANELS = {
     "LongMemEval": ("longmemeval/s.json", 3),
 }
 BEIR_PANELS = {f"BEIR {name}": f"beir/{name}.zip" for name in BEIR}
-PANEL_SOURCES = {panel: name for panel, (name, _) in PANELS.items()} | BEIR_PANELS
+MUSIQUE_PANEL = "MuSiQue-Full"
+PANEL_SOURCES = {panel: name for panel, (name, _) in PANELS.items()} | BEIR_PANELS | {MUSIQUE_PANEL: "musique/release.zip"}
 LEGAL_NAMES = {
     "data_protection_act_2018": "data protection act 2018",
     "equality_act_2010": "equality act 2010",
@@ -79,6 +80,21 @@ def identities(data, panel, raw):
                 identity, question = row["_id"], normalize(row["text"])
                 require(isinstance(identity, str) and identity and question, "incomplete BEIR public identity")
                 yield identity, {"query:" + question}, True
+        return
+    if panel == MUSIQUE_PANEL:
+        groups = defaultdict(set)
+        splits = defaultdict(Counter)
+        with ZipFile(raw) as archive:
+            for split in ("train", "dev", "test"):
+                with archive.open(f"data/musique_full_v1.0_{split}.jsonl") as stream:
+                    for line in stream:
+                        row = read_json(line)
+                        identity, question = row["id"], normalize(row["question"])
+                        require(isinstance(identity, str) and identity and question, "incomplete MuSiQue public identity")
+                        groups[identity].add("query:" + question)
+                        splits[identity][split] += 1
+        for identity, terms in groups.items():
+            yield identity, terms, splits[identity] == {"dev": 2}
         return
     if panel.startswith("VersionQA"):
         yield from version_rows(data, raw, legal=panel.endswith("Legal"))

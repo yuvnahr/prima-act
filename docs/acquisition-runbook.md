@@ -125,6 +125,8 @@ The separate extension plan adds three disjoint MuSiQue train groups and one edi
 
 For a prospective MuSiQue expansion, repeat `--musique-exclude` for both audited training cohorts on the `quick_work B05-MuSiQue` entry point. Pin the release and excluded cohort receipts, group count, chosen hop mix and model before execution. Whole native ID groups are selected by hop count and seeded order. Questions and paragraph coordinates and text are materialized in `public-inputs.jsonl`. Predictions and trace hashes are sealed in `inference.json` before the matched gold rows are materialized and sent to the pinned official scorer. Both capture files and gold stay in the private run directory. Excluding the retained cohorts establishes disjointness from those runs, with broader exposure still subject to separate review.
 
+The official `prima_act.benchmarks musique` command binds the `MuSiQue-Full` panel of its attested exposure registry and the private development-use journal. It reconstructs native paired groups and normalized question families across the pinned splits from public fields, and admits only complete locked development-split families. The inference seal carries the study and source commitments. The explicitly exposed `--retained-train` path still uses its audited training receipt.
+
 ```powershell
 & $python tools/run_research_extensions.py --data datasets --out runs/research-extensions-live `
     --development runs/authorized-run2/development --historical-musique runs/authorized-run2/B05-MuSiQue `

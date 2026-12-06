@@ -25,7 +25,7 @@ from .provision import acquire_alternate, acquire_models
 from .races import run_races
 from .registration import calibration, calibration_report, freeze
 from .research_assurance import attested_stage, open_attestation
-from .research_reservations import BEIR_PANELS, campaign_exclusions, verify_exposure_registry
+from .research_reservations import BEIR_PANELS, MUSIQUE_PANEL, campaign_exclusions, verify_exposure_registry
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
@@ -123,18 +123,18 @@ def authorize_protected(args):
 
 
 def protected_transfer(args, authorization):
-    if args.command not in {"freeze", "beir", "hotpot", "versionqa", "history"}:
+    if args.command not in {"freeze", "beir", "hotpot", "musique", "versionqa", "history"} or authorization is None:
         return None, None
     approved, registry_pin = authorization
     plan = approved["plan"]
     sources = plan.get("transfer_exposure_sources", {})
-    cards = ({"HotpotQA": "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
+    cards = ({"HotpotQA": "B05", MUSIQUE_PANEL: "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
              | dict.fromkeys(BEIR_PANELS, "B04"))
     require(sources.keys() <= cards.keys() and all(cards[panel] in approved["scope"] for panel in sources),
             "transfer exposure roster is outside the authorized scope")
     if args.command == "freeze":
         transfers = set(approved["scope"]) & {"B08a", "B08b"}
-        if "hotpot" in plan["operations"]:
+        if {"hotpot", "musique"}.intersection(plan["operations"]):
             transfers.add("B05")
         if "beir" in plan["operations"]:
             transfers.add("B04")
@@ -151,20 +151,27 @@ def protected_transfer(args, authorization):
     else:
         if args.command == "beir":
             panel = f"BEIR {args.name}"
+        elif args.command == "musique":
+            panel = MUSIQUE_PANEL
         else:
             panel = ({"hotpot": "HotpotQA", "history": "LongMemEval"}.get(args.command)
                      or ("VersionQA Legal" if args.legal else "VersionQA Software"))
-        require(panel in sources and (args.command == "beir" or args.registration is not None),
+        require(panel in sources and (args.command in {"beir", "musique"} or args.registration is not None),
                 "protected transfer needs a registered exposure frame and cohort")
-        raw = args.dataset / "evaluation.csv" if args.command == "versionqa" else args.dataset
+        if args.command == "musique":
+            raw = args.dataset_root / "musique/release.zip"
+        else:
+            raw = args.dataset / "evaluation.csv" if args.command == "versionqa" else args.dataset
         data = raw.parent.parent
     binding = verify_exposure_registry(data, args.exposure_registry, registry_pin, args.development_use_journal,
                                        study=plan["id"], purpose=approved["mode"], panel_sources=sources)
     if args.command == "freeze":
         return binding, None
-    if args.command == "beir":
+    if args.command in {"beir", "musique"}:
         campaign_exclusions({"transfer_development": binding}, panel, raw)
-        return binding, binding["panels"][panel]["locked_ids"]
+        locked = binding["panels"][panel]["locked_ids"]
+        require(args.command == "beir" or len(locked) == args.count, "MuSiQue group count differs from the locked cohort")
+        return binding, locked
     registration = read_json(args.registration.read_bytes())
     require(registration["status"] == "frozen" and registration["study"] == plan["id"]
             and registration.get("transfer_development") == binding, "protected transfer differs from its frozen exposure registry")
@@ -183,6 +190,13 @@ def protected_transfer(args, authorization):
         require(case.get("group", family) == family, "public transfer schedule splits a protected family")
         case["group"] = family
     return binding, schedule
+
+
+def inference_scope(args, binding, name):
+    panel = binding["panels"][name]
+    return dict(attestation_sha256=args.study_attestation_sha256, source_sha256=panel["source_sha256"],
+                frame_sha256=panel["frame_sha256"], registry_sha256=binding["registry_sha256"],
+                journal_sha256=binding["journal_sha256"])
 
 
 def serving_worker(args, manifest=None, *, script=None):
@@ -284,6 +298,7 @@ def main(*, paired_session=None):
     musique.add_argument("--count", type=int, default=100)
     musique.add_argument("--retained-train", type=Path, help="use only audited, already exposed MuSiQue train groups")
     musique.add_argument("--candidate-order", choices=sorted(ORDERS))
+    add_transfer_exposure_arguments(musique)
     musique_loss = commands.add_parser("musique-loss", help="reconstruct offline support retention from audited MuSiQue traces")
     musique_loss.add_argument("--run", type=Path, required=True)
     correction = with_model(commands, "correction", "run B06 paired confirmation experiments")
@@ -426,12 +441,9 @@ def main(*, paired_session=None):
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
                                          args.study_attestation_sha256, sys.argv[1:])
         elif args.command == "beir":
-            panel = transfer_binding["panels"][f"BEIR {args.name}"]
-            source_pin = panel["source_sha256"]
-            inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule, expected_sha256=source_pin)
-            protected_scope = dict(attestation_sha256=args.study_attestation_sha256, source_sha256=source_pin,
-                                   frame_sha256=panel["frame_sha256"], registry_sha256=transfer_binding["registry_sha256"],
-                                   journal_sha256=transfer_binding["journal_sha256"])
+            protected_scope = inference_scope(args, transfer_binding, f"BEIR {args.name}")
+            inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule,
+                                 expected_sha256=protected_scope["source_sha256"])
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
                 receipt = retrieval_panel(*inputs, worker, args.out, matched=args.matched,
@@ -468,7 +480,8 @@ def main(*, paired_session=None):
                                 "experimental candidate ordering requires audited train evidence")
                         retained = retained_train(args.retained_train) if args.retained_train else None
                         result = musique_panel(args.dataset_root, args.out, serving, count=args.count,
-                                               development_rows=retained, candidate_order=args.candidate_order)
+                                               development_rows=retained, candidate_order=args.candidate_order, locked_ids=schedule,
+                                               protected_scope=inference_scope(args, transfer_binding, MUSIQUE_PANEL) if transfer_binding else None)
                     elif args.command == "correction":
                         receipt = correction_panel(args.prepared, args.out, serving, count=args.count, natural_path=args.natural)
                         result = {key: receipt[key] for key in ("cases", "natural_cases", "totals")}

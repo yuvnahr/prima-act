@@ -72,7 +72,7 @@ def musique_counts(gold, predictions):
 
 
 def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None, candidate_order=None,
-                  deadline_ns=24 * 3600 * NS, exclude_ids=()):
+                  deadline_ns=24 * 3600 * NS, exclude_ids=(), locked_ids=None, protected_scope=None):
     root, out = Path(root), Path(out)
     require(type(deadline_ns) is int and 0 < deadline_ns <= 24 * 3600 * NS, "invalid MuSiQue deadline")
     archive_path = root / "musique/release.zip"
@@ -85,11 +85,16 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
             "unsupported MuSiQue split or exclusions")
     retained = list(development_rows) if development_rows is not None else None
     excluded = set(exclude_ids)
+    locked = set(locked_ids) if locked_ids is not None else None
+    require(locked is None or (split == "dev" and retained is None and not excluded and len(locked_ids) == len(locked) == count),
+            "invalid MuSiQue locked group roster")
 
     def select(*, public):
         def selected(rows):
-            eligible = (row for row in rows if row["id"] not in excluded)
-            return paired_musique(map(public_musique, eligible) if public else eligible, count, public=public)
+            eligible = (row for row in rows if row["id"] not in excluded and (locked is None or row["id"] in locked))
+            pairs = paired_musique(map(public_musique, eligible) if public else eligible, count, public=public)
+            require(locked is None or {row["id"] for row in pairs} == locked, "MuSiQue selected roster differs from the lock")
+            return pairs
 
         if retained is not None:
             return selected(retained)
@@ -127,8 +132,9 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     prediction_path.write_bytes(b"".join(encode(row) + b"\n" for row in predictions))
     prediction_sha = file_hash(prediction_path)
     inference = out / "inference.json"
+    scope = {} if protected_scope is None else {"protected_scope": protected_scope}
     seal(out, inference.name, dict(schema=1, profile="public-first-v2", groups=count, source_sha256=archive_pin,
-                                   public_sha256=public_sha, predictions_sha256=prediction_sha, ledger=ledger))
+                                   public_sha256=public_sha, predictions_sha256=prediction_sha, ledger=ledger, **scope))
     inference_sha = file_hash(inference)
     gold = select(public=False)
     require([public_musique(item) for item in gold] == public and file_hash(public_path) == public_sha
@@ -144,7 +150,8 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     receipt = dict(groups=count, counts=musique_counts(gold, predictions), metrics=metrics, ledger=ledger,
                    gold_sha256=file_hash(gold_path), predictions_sha256=prediction_sha, inference_sha256=inference_sha,
                    metrics_sha256=file_hash(out / "official-metrics.json"), source_sha256=archive_pin,
-                   coverage_reason=None if count == 100 else f"MuSiQue used {count} of the protocol's 100 paired groups")
+                   coverage_reason=None if count == 100 else f"MuSiQue used {count} of the protocol's 100 paired groups",
+                   **scope)
     seal(out, "receipt.json", receipt)
     return {"groups": count, "counts": receipt["counts"], "metrics": metrics}
 
@@ -191,10 +198,11 @@ def musique_report(directory, *, losses=None):
         inference = read_json(raw)
         public_path = directory / "public-inputs.jsonl"
         expected = b"".join(encode(public_musique(row)) + b"\n" for row in gold)
+        scope = {key: receipt[key] for key in ("protected_scope",) if key in receipt}
         require(digest(raw) == receipt["inference_sha256"] and public_path.read_bytes() == expected
                 and inference == dict(schema=1, profile="public-first-v2", groups=receipt["groups"],
                                       source_sha256=receipt["source_sha256"], public_sha256=digest(expected),
-                                      predictions_sha256=receipt["predictions_sha256"], ledger=receipt["ledger"]),
+                                      predictions_sha256=receipt["predictions_sha256"], ledger=receipt["ledger"], **scope),
                 "MuSiQue public inference capture changed")
     require(paired_musique(gold, receipt["groups"]) == gold
             and len(gold) == len(predictions) == len(receipt["ledger"]) == 2 * receipt["groups"], "MuSiQue paired ledger differs")
