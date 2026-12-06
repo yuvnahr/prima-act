@@ -268,12 +268,26 @@ def require_development_approval(path, expected_sha256, manifest):
 
 
 def record_development_use(directory, approval, approval_sha256, panel, frame_sha256, ids):
-    require(directory, "reserved development requires a private use journal directory")
-    path = Path(directory)
-    path.mkdir(parents=True, exist_ok=True)
     receipt = dict(schema=1, status=approval["status"], purpose="development_only", study=approval["study"],
                    approval_sha256=approval_sha256, panel=panel, frame_sha256=frame_sha256, selected_ids=ids,
                    exposed_utc=datetime.now(timezone.utc).isoformat())
+    append_use(directory, receipt)
+
+
+def record_observed_use(directory, panel, source_sha256, frame_sha256, ids, reason):
+    """Record exposure for exclusions without granting approval or freshness."""
+    receipt = dict(schema=2, status="observed_development_use", purpose="development_only", panel=panel,
+                   source_sha256=source_sha256, frame_sha256=frame_sha256, selected_ids=sorted(ids),
+                   reason=reason, exposed_utc=datetime.now(timezone.utc).isoformat())
+    check_use_receipt(receipt)
+    append_use(directory, receipt)
+
+
+def append_use(directory, receipt):
+    require(directory, "development use requires a private journal directory")
+    path = Path(directory)
+    path.mkdir(parents=True, exist_ok=True)
+    require(not path.is_symlink(), "private development journal cannot be a link")
     with (path / f"{uuid4().hex}.json").open("xb") as stream:
         stream.write(encode(receipt))
         stream.flush()
@@ -285,6 +299,27 @@ def identity_list(values):
             and len(set(values)) == len(values))
 
 
+def check_use_receipt(record):
+    common = {"schema", "status", "purpose", "panel", "frame_sha256", "selected_ids", "exposed_utc"}
+    require(type(record["schema"]) is int and record["schema"] in (1, 2)
+            and record["purpose"] == "development_only" and record["panel"] in PANEL_SOURCES
+            and identity_list(record["selected_ids"]) and record["selected_ids"]
+            and datetime.fromisoformat(record["exposed_utc"]).utcoffset() == timezone.utc.utcoffset(None),
+            "invalid private use journal receipt")
+    if record["schema"] == 1:
+        require(record.keys() == common | {"study", "approval_sha256"}
+                and record["status"] in {"authorized_development_reservation", "authorized_exposed_replication"}
+                and type(record["study"]) is str and record["study"].strip(), "invalid approved use receipt")
+        extra_pin = "approval_sha256"
+    else:
+        require(record.keys() == common | {"reason", "source_sha256"} and record["status"] == "observed_development_use"
+                and record["reason"] in {"review_packet", "interactive_inspection", "training_run"},
+                "invalid observed use receipt")
+        extra_pin = "source_sha256"
+    require(all(type(record[field]) is str and re.fullmatch(r"[0-9a-f]{64}", record[field])
+                for field in ("frame_sha256", extra_pin)), "invalid use receipt digest")
+
+
 def verified_journal(journal):
     require(journal.is_dir() and not journal.is_symlink(), "protected transfer use journal is unavailable")
     entries, observed = {}, defaultdict(set)
@@ -292,12 +327,7 @@ def verified_journal(journal):
         require(entry.is_file() and not entry.is_symlink(), "invalid private use journal member")
         data_bytes = entry.read_bytes()
         record = read_json(data_bytes)
-        require(type(record["schema"]) is int and record["schema"] == 1 and record["purpose"] == "development_only"
-                and record["status"] in {"authorized_development_reservation", "authorized_exposed_replication"}
-                and record["panel"] in PANEL_SOURCES and identity_list(record["selected_ids"]) and record["selected_ids"]
-                and all(re.fullmatch(r"[0-9a-f]{64}", record[field]) for field in ("frame_sha256", "approval_sha256"))
-                and datetime.fromisoformat(record["exposed_utc"]).utcoffset() == timezone.utc.utcoffset(None),
-                "invalid private use journal receipt")
+        check_use_receipt(record)
         entries[entry.name] = digest(data_bytes)
         observed[record["panel"]].update(record["selected_ids"])
     return entries, observed
@@ -393,7 +423,26 @@ def main():
     parser.add_argument("--use-journal", type=Path, help="verify a private use journal and print its commitment")
     parser.add_argument("--frame", choices=sorted(PANEL_SOURCES), help="print a pinned public identity frame commitment")
     parser.add_argument("--locked-identities", type=Path)
+    parser.add_argument("--record-inspection", choices=sorted(PANELS))
+    parser.add_argument("--reservations", type=Path)
+    parser.add_argument("--group", action="append")
     args = parser.parse_args()
+    if args.record_inspection:
+        if args.out or args.frame or args.locked_identities or not (args.use_journal and args.reservations and args.group):
+            parser.error("recording inspection requires --use-journal, --reservations and the inspected --group IDs")
+        panel = args.record_inspection
+        manifest = read_json(args.reservations.read_bytes())
+        require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED,
+                "invalid reservation envelope for inspection")
+        item = manifest["panels"][panel]
+        _, frame = verify_panel(args.data, panel, item)
+        require(identity_list(args.group) and set(args.group) <= item["groups"].keys(), "unknown or repeated inspection group")
+        ids = [id for group in args.group for id in item["groups"][group]]
+        record_observed_use(args.use_journal, panel, item["source_sha256"], frame, ids, "interactive_inspection")
+        print(json.dumps(dict(panel=panel, recorded_groups=len(args.group), recorded_native_ids=len(ids))))
+        return
+    if args.reservations or args.group:
+        parser.error("--reservations and --group require --record-inspection")
     if args.frame:
         if args.out or args.locked_identities or args.use_journal:
             parser.error("--frame takes only --data")

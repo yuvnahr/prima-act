@@ -12,7 +12,7 @@ from .correction_io import CORRECTION_RECEIPT, write_correction_import
 from .data import file_hash, normalize, valid_citation
 from .quick_process import atomic_json
 from .quick_work import verify_partition
-from .research_reservations import PANELS, pinned
+from .research_reservations import PANELS, pinned, record_observed_use, verify_panel
 from .secondary import cell_corpus
 
 
@@ -204,7 +204,7 @@ def correction_response(path):
     return dict(zip(header, identity)) | dict(decisions={key: [rows[i] for i in sorted(rows)] for key, rows in by_case.items()})
 
 
-def build(data, candidates, raw, out, *, correction_version=1):
+def build(data, candidates, raw, out, *, correction_version=1, use_journal=None):
     approved = file_data(candidates)
     require(approved["kind"] == "prima-act-development-reservations" and approved["seed"] == 17,
             "invalid candidate envelope")
@@ -215,6 +215,9 @@ def build(data, candidates, raw, out, *, correction_version=1):
         entry = approved["panels"][name]
         require(entry["source_sha256"] == file_hash(source), "candidate reviewer packet has wrong input pin")
         ids = selected_ids(entry)
+        if ids:
+            _, frame = verify_panel(data, name, entry)
+            record_observed_use(use_journal or out / "development-use", name, entry["source_sha256"], frame, ids, "review_packet")
         review = [] if name == "LongMemEval" else (hotpot(source, ids) if name == "HotpotQA" else versionqa(source, ids))
         require({row["id"] for row in review} == ids, "candidate packet did not find each selected ID")
         key = Path(path).parts[0]
@@ -254,6 +257,7 @@ def main():
     parser.add_argument("--correction-v2", action="store_true", help="prepare case-bound review and spreadsheet forms")
     parser.add_argument("--review-approval", type=Path)
     parser.add_argument("--review-approval-sha256")
+    parser.add_argument("--development-use-journal", type=Path)
     args = parser.parse_args()
     if args.correction_packet:
         if not args.review or not args.deadline_ns:
@@ -283,7 +287,7 @@ def main():
     if not args.data or not args.candidates or args.review or args.deadline_ns:
         parser.error("packet preparation needs --data and --candidates")
     print({name: item["cases"] for name, item in build(args.data, args.candidates, args.raw, args.out,
-                                                       correction_version=2 if args.correction_v2 else 1).items()})
+        correction_version=2 if args.correction_v2 else 1, use_journal=args.development_use_journal).items()})
 
 
 if __name__ == "__main__":

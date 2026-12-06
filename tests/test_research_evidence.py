@@ -377,6 +377,20 @@ def test_protected_registry_rebuilds_families_and_binds_the_use_journal(tmp_path
         verify()
 
 
+def test_observed_packet_exposure_is_journaled_without_claiming_approval(tmp_path):
+    journal = tmp_path / "private use"
+    panel = "HotpotQA"
+    research_reservations.record_observed_use(journal, panel, "1" * 64, "2" * 64, {"b", "a"}, "review_packet")
+    entries, observed = research_reservations.verified_journal(journal)
+    assert observed == {panel: {"a", "b"}} and len(entries) == 1
+    path, = journal.iterdir()
+    row = read_json(path.read_bytes())
+    assert row["selected_ids"] == ["a", "b"] and "approval_sha256" not in row
+    path.write_bytes(encode(row | {"status": "authorized_exposed_replication"}))
+    with pytest.raises(ValueError, match="invalid observed use receipt"):
+        research_reservations.verified_journal(journal)
+
+
 @pytest.mark.parametrize("mutation,reason", [
     ("unsupported_pass", "cannot attest to confirmatory eligibility"),
     ("false_strict", "endpoints contradict publication"),

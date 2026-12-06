@@ -147,6 +147,13 @@ The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb
 
 To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --correction-v2 --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels-v2`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
 
+New screening packets verify entire public families and append an exposure entry before reading the selected rows. Supply `--development-use-journal` to use the custodian's private shared journal. By default the private packet directory receives its own `development-use` journal, which the custodian needs to include when reconciling future exclusions. To record manual inspection, run the following before opening the selected example. Repeat `--group` for each family you intend to inspect. These entries establish exposure for exclusions and grant no development or study approval.
+
+```powershell
+& $python -m prima_act.benchmarks.research_reservations --data $data --record-inspection HotpotQA `
+    --reservations $candidateReservations --use-journal $privateJournal --group $candidateFamily
+```
+
 For B06, give each reviewer the blinded `correction.json` and a separate copy of `correction-form.csv` or `correction-form.json`. The independent coordinator assigns two different people to each occurrence. In the CSV, use the assigned reviewer ID, an explicit UTC date such as `2026-01-02T10:00:00Z`, and `correct` or `incorrect` in each assigned proposal row. A blank stays pending. For example, a proposal naming “First” with the visible evidence “Object | Role | First” can receive `correct` when the citation covers the fact. A proposal naming “Second” from that same snapshot receives `incorrect`. Do not fill your copy with the other reviewer's answers. The coordinator binds the completed response digests and may authorize a distinct adjudicator on disagreements. The importer checks exact proposal occurrences and cited snapshots against the original seals.
 
 ```powershell
