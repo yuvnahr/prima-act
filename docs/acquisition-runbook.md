@@ -123,6 +123,8 @@ $index = 1
 
 The separate extension plan adds three disjoint MuSiQue train groups and one edit-active stress block. Its local time budgets are 720 and 1,250 seconds. It verifies the original train cohort and retains the exact historical service deadline for stress. For the other five stress blocks, run the current `quick_work certificate-dev-v1` entry point with `--certificate-unit stress --profile development-v2 --historical-schedule configs/research-extensions-live.json` and the desired predeclared `--index`. Isolate each output directory and reserve work, drain and export time before starting.
 
+For a prospective MuSiQue expansion, repeat `--musique-exclude` for both audited training cohorts on the `quick_work B05-MuSiQue` entry point. Pin the release and excluded cohort receipts, group count, chosen hop mix and model before execution. Whole native ID groups are selected by hop count and seeded order. Questions and paragraph coordinates and text are materialized in `public-inputs.jsonl`. Predictions and trace hashes are sealed in `inference.json` before the matched gold rows are materialized and sent to the pinned official scorer. Both capture files and gold stay in the private run directory. Excluding the retained cohorts establishes disjointness from those runs, with broader exposure still subject to separate review.
+
 ```powershell
 & $python tools/run_research_extensions.py --data datasets --out runs/research-extensions-live `
     --development runs/authorized-run2/development --historical-musique runs/authorized-run2/B05-MuSiQue `

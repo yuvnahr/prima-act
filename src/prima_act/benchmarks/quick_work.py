@@ -276,7 +276,8 @@ def main():
     parser.add_argument("--beir-live-stride", type=int, help="time every Nth selected BEIR offer on a prepared index")
     parser.add_argument("--beir-timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--beir-worker-script", type=Path, help="historical B04 worker bound to the existing model check")
-    parser.add_argument("--musique-exclude", type=Path, help="exclude whole train groups from a verified historical MuSiQue panel")
+    parser.add_argument("--musique-exclude", type=Path, action="append",
+                        help="exclude whole train groups from an audited MuSiQue panel; repeat for each panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
     parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
     add_worker_arguments(parser)

@@ -16,20 +16,26 @@ from .serve import ARMS, LIMITS
 from .trace_audit import audit_trace
 
 
-def paired_musique(rows, count):
+def paired_musique(rows, count, *, public=False):
     groups, strata = defaultdict(list), defaultdict(list)
     for row in rows:
         groups[row["id"]].append(row)
     for identity, pair in groups.items():
-        require(len(pair) == 2 and all(type(row["answerable"]) is bool for row in pair)
-                and {row["answerable"] for row in pair} == {False, True}, "MuSiQue group lacks matched counterparts")
-        hops = {len(row["question_decomposition"]) for row in pair}
+        require(len(pair) == 2 and (public or all(type(row["answerable"]) is bool for row in pair)
+                and {row["answerable"] for row in pair} == {False, True}), "MuSiQue group lacks matched counterparts")
+        hops = {row["hops"] if public else len(row["question_decomposition"]) for row in pair}
         require(len(hops) == 1 and hops <= {2, 3, 4}, "MuSiQue counterparts disagree on hop count")
         strata[hops.pop()].append(identity)
     require(type(count) is int and 0 < count <= len(groups), "invalid MuSiQue group count")
     ranked = [sorted(strata[hops], key=lambda identity: digest(encode([17, identity]))) for hops in sorted(strata)]
     selected = [identity for layer in zip_longest(*ranked) for identity in layer if identity is not None][:count]
     return [row for identity in selected for row in groups[identity]]
+
+
+def public_musique(item):
+    return dict(id=item["id"], question=item["question"], hops=len(item["question_decomposition"]),
+                paragraphs=[{key: paragraph[key] for key in ("idx", "title", "paragraph_text")}
+                            for paragraph in item["paragraphs"]])
 
 
 def musique_paragraphs(item):
@@ -66,7 +72,7 @@ def musique_counts(gold, predictions):
 
 
 def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None, candidate_order=None,
-                  deadline_ns=24 * 3600 * NS):
+                  deadline_ns=24 * 3600 * NS, exclude_ids=()):
     root, out = Path(root), Path(out)
     require(type(deadline_ns) is int and 0 < deadline_ns <= 24 * 3600 * NS, "invalid MuSiQue deadline")
     archive_path = root / "musique/release.zip"
@@ -75,23 +81,36 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     scorer = root / "musique/scorer"
     require(all(checksum(scorer / name, "git_blob") == sha for name, sha in MUSIQUE_SCORER.items()),
             "MuSiQue evaluator differs from the pinned upstream code")
-    if development_rows is None:
-        require(split in {"dev", "train"}, "unsupported MuSiQue split")
+    require(split in {"dev", "train"} and (not exclude_ids or split == "train" and development_rows is None),
+            "unsupported MuSiQue split or exclusions")
+    retained = list(development_rows) if development_rows is not None else None
+    excluded = set(exclude_ids)
+
+    def select(*, public):
+        def selected(rows):
+            eligible = (row for row in rows if row["id"] not in excluded)
+            return paired_musique(map(public_musique, eligible) if public else eligible, count, public=public)
+
+        if retained is not None:
+            return selected(retained)
+        require(file_hash(archive_path) == archive_pin, "MuSiQue source changed before joining judgments")
         with ZipFile(archive_path) as archive, archive.open(f"data/musique_full_v1.0_{split}.jsonl") as stream:
-            gold = paired_musique((read_json(line) for line in stream if line.strip()), count)
-    else:
-        gold = paired_musique(development_rows, count)
+            return selected(read_json(line) for line in stream if line.strip())
+
+    public = select(public=True)
     trace_root = out / "traces"
     trace_root.mkdir(parents=True)
     gold_path, prediction_path = out / "gold-subset.jsonl", out / "predictions.jsonl"
-    gold_path.write_bytes(b"".join(encode(row) + b"\n" for row in gold))
+    public_path = out / "public-inputs.jsonl"
+    public_path.write_bytes(b"".join(encode(row) + b"\n" for row in public))
+    public_sha = file_hash(public_path)
     predictions, ledger = [], []
     arm = ARMS["C"] | {"retrieval": "native_dense"}
     if candidate_order is not None:
         require(development_rows is not None, "experimental MuSiQue packing requires retained development groups")
         arm["candidate_order"] = candidate_order
-    for i, item in enumerate(gold, 1):
-        print(f"Progress {i}/{len(gold)} MuSiQue group {(i + 1) // 2}", flush=True)
+    for i, item in enumerate(public, 1):
+        print(f"Progress {i}/{len(public)} MuSiQue group {(i + 1) // 2}", flush=True)
         records, indices = musique_paragraphs(item)
         key = digest(encode([item["id"], i]))
         demand = dict(id=key, question=item["question"], arrival=0, deadline=deadline_ns)
@@ -106,6 +125,16 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
         ledger.append(dict(id=item["id"], trace=filename, trace_sha256=file_hash(trace_root / filename),
                            outcome=terminal["outcome"]))
     prediction_path.write_bytes(b"".join(encode(row) + b"\n" for row in predictions))
+    prediction_sha = file_hash(prediction_path)
+    inference = out / "inference.json"
+    seal(out, inference.name, dict(schema=1, profile="public-first-v2", groups=count, source_sha256=archive_pin,
+                                   public_sha256=public_sha, predictions_sha256=prediction_sha, ledger=ledger))
+    inference_sha = file_hash(inference)
+    gold = select(public=False)
+    require([public_musique(item) for item in gold] == public and file_hash(public_path) == public_sha
+            and file_hash(prediction_path) == prediction_sha and file_hash(inference) == inference_sha,
+            "MuSiQue offline truth does not match the sealed inference")
+    gold_path.write_bytes(b"".join(encode(row) + b"\n" for row in gold))
     result = subprocess.run([sys.executable, "-B", "-X", "utf8", str((scorer / "evaluate_v1.0.py").resolve()),
                              str(prediction_path), str(gold_path)], capture_output=True)
     if result.returncode:
@@ -113,7 +142,7 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     metrics = read_json(result.stdout)
     seal(out, "official-metrics.json", metrics)
     receipt = dict(groups=count, counts=musique_counts(gold, predictions), metrics=metrics, ledger=ledger,
-                   gold_sha256=file_hash(gold_path), predictions_sha256=file_hash(prediction_path),
+                   gold_sha256=file_hash(gold_path), predictions_sha256=prediction_sha, inference_sha256=inference_sha,
                    metrics_sha256=file_hash(out / "official-metrics.json"), source_sha256=archive_pin,
                    coverage_reason=None if count == 100 else f"MuSiQue used {count} of the protocol's 100 paired groups")
     seal(out, "receipt.json", receipt)
@@ -157,6 +186,16 @@ def musique_report(directory, *, losses=None):
             and [file_hash(path) for path in paths] == [receipt[key] for key in
                   ("gold_sha256", "predictions_sha256", "metrics_sha256")], "MuSiQue report artifact changed")
     gold, predictions = ([read_json(line) for line in path.read_bytes().splitlines()] for path in paths[:2])
+    if "inference_sha256" in receipt:
+        raw = (directory / "inference.json").read_bytes()
+        inference = read_json(raw)
+        public_path = directory / "public-inputs.jsonl"
+        expected = b"".join(encode(public_musique(row)) + b"\n" for row in gold)
+        require(digest(raw) == receipt["inference_sha256"] and public_path.read_bytes() == expected
+                and inference == dict(schema=1, profile="public-first-v2", groups=receipt["groups"],
+                                      source_sha256=receipt["source_sha256"], public_sha256=digest(expected),
+                                      predictions_sha256=receipt["predictions_sha256"], ledger=receipt["ledger"]),
+                "MuSiQue public inference capture changed")
     require(paired_musique(gold, receipt["groups"]) == gold
             and len(gold) == len(predictions) == len(receipt["ledger"]) == 2 * receipt["groups"], "MuSiQue paired ledger differs")
     for i, (item, predicted, link) in enumerate(zip(gold, predictions, receipt["ledger"], strict=True), 1):

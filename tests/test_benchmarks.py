@@ -421,6 +421,50 @@ def test_musique_keeps_matched_groups_and_uses_paragraph_ids_for_released_suppor
                                                              false_confident=1, false_abstention=1)
 
 
+def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from zipfile import ZipFile
+
+    from prima_act.benchmarks import musique
+
+    item = dict(id="g", question="Which object?", answer="scoring-only answer", answerable=True,
+                question_decomposition=[{"answer": "scoring-only hop"}, {}],
+                paragraphs=[dict(idx=12, title="Text", paragraph_text="Public evidence.", is_supporting=True)])
+    negative = dict(item, answerable=False, paragraphs=[dict(idx=7, title="Other", paragraph_text="Public distractor.",
+                                                             is_supporting=False)])
+    root = tmp_path / "data"
+    archive = root / "musique/release.zip"
+    archive.parent.mkdir(parents=True)
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("data/musique_full_v1.0_train.jsonl", encode(item) + b"\n" + encode(negative) + b"\n")
+    monkeypatch.setattr(musique, "sources", lambda: {"musique/release.zip": (None, "sha256", file_hash(archive))})
+    monkeypatch.setattr(musique, "MUSIQUE_SCORER", {})
+    out = tmp_path / "run"
+    offered = []
+
+    def record(records, demands, *_args, **_kwargs):
+        assert not (out / "gold-subset.jsonl").exists()
+        assert all(marker not in (out / "public-inputs.jsonl").read_bytes()
+                   for marker in (b"scoring-only", b"is_supporting", b"answerable", b"question_decomposition"))
+        offered.append(records)
+        return {"rows": [dict(outcome="abstained", artifact=None)]}
+
+    def official(*_args, **_kwargs):
+        assert (out / "inference.json").exists() and (out / "gold-subset.jsonl").exists()
+        return SimpleNamespace(returncode=0, stdout=b'{"score":0}')
+
+    monkeypatch.setattr(musique, "run_trace", record)
+    monkeypatch.setattr(musique, "audit_trace", lambda *_: {})
+    monkeypatch.setattr(musique, "audit_inference", lambda *_: None)
+    monkeypatch.setattr(musique, "subprocess", SimpleNamespace(run=official))
+    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, split="train")
+    assert len(offered) == 2
+    assert musique.musique_report(out)["false_abstention"] == 1
+    (out / "public-inputs.jsonl").write_bytes(b"{}\n")
+    with pytest.raises(ValueError, match="public inference capture changed"):
+        musique.musique_report(out)
+
+
 def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monkeypatch):
     records = [source(f"d{i:03d}", "1", "alpha evidence" if i == 0 else "beta evidence" if i == 1 else "Unrelated",
                       "2000-01-01") for i in range(100)]
