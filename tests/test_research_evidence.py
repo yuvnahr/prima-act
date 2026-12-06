@@ -310,6 +310,12 @@ def test_protected_registry_rebuilds_families_and_binds_the_use_journal(tmp_path
     item["locked_ids"] = ["a"]
     with pytest.raises(ValueError, match="previously exposed families"):
         verify()
+    history["sister project"]["native_ids"] = []
+    with pytest.raises(ValueError, match="partial family"):
+        verify()
+    item["locked_ids"] = ["a", "b"]
+    assert verify()["panels"][panel]["locked_ids"] == ["a", "b"]
+    history["sister project"]["native_ids"] = ["b"]
     item["locked_ids"] = ["c"]
     research_reservations.record_development_use(journal, dict(status="authorized_exposed_replication", study="fixture"),
                                                 "b" * 64, panel, frame, ["c"])

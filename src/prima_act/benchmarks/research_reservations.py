@@ -276,6 +276,9 @@ def verify_exposure_registry(data, path, expected_sha, journal, *, study, purpos
             elif all(resolved for _, _, resolved in family):
                 eligible.update(dict.fromkeys(ids, key))
         require(locked <= eligible.keys(), "protected roster includes unknown, unresolved or previously exposed families")
+        locked_families = {eligible[key] for key in locked}
+        require(all(id in locked for family in locked_families for id, _, _ in universe[family]),
+                "protected roster selects a partial family")
         bindings[panel] = dict(source_sha256=source_sha, frame_sha256=frame, excluded_ids=sorted(excluded), locked_ids=sorted(locked),
                                locked_groups={key: eligible[key] for key in sorted(locked)})
     return dict(schema=3, registry_sha256=expected_sha, journal_sha256=journal_sha, panels=bindings)
