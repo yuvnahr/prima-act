@@ -1,3 +1,6 @@
+import os
+import sys
+
 import pytest
 
 from prima_act.benchmarks import paired_study
@@ -5,7 +8,7 @@ from prima_act.benchmarks.cells import seal
 from prima_act.benchmarks.data import source
 from prima_act.benchmarks.paired_study import POLICIES, paired_estimates, study_grid
 from prima_act.benchmarks.serve import LIMITS
-from prima_act.wire import digest, encode
+from prima_act.wire import digest, encode, read_json
 
 
 def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats():
@@ -38,6 +41,38 @@ def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats():
     registration["data"]["public_sha256"] = digest(encode(public))
     with pytest.raises(ValueError, match="invalid public demand"):
         study_grid(public, registration)
+
+
+def test_paired_yield_and_reader_cuda_use_the_frozen_mixture_and_offer_roster():
+    grid, scores = [], {}
+    for block in range(3):
+        strata = ["early"] * (2 if block == 0 else 1) + ["late"]
+        offers = [dict(id=str(i), stratum=stratum) for i, stratum in enumerate(strata)]
+        for name in POLICIES:
+            key = f"{block}-{name}"
+            grid.append(dict(key=key, block=str(block), group=str(block), arm_name=name, arm={"retrieval": "fixed32"},
+                             demands=offers, events=[]))
+            for offer in offers:
+                early = offer["stratum"] == "early"
+                tested = name == "independent"
+                time = (5 if early else 60) if tested else (10 if early else 30)
+                scores[key, offer["id"]] = dict(strict=int(early == tested), reader_cuda_ns=time)
+    mixture = {"early": 0.75, "late": 0.25}
+    result = paired_estimates(grid, scores, weights=mixture, draws=64)[0]
+    assert result["bounds"] == pytest.approx([0.5, 0.5])
+    assert result["equal_block_bounds"] == pytest.approx([1 / 9, 1 / 9])
+    assert result["largest_block_win_share"] == 0.5
+    assert result["reader_cuda_totals_ns"] == {"reference": 130, "candidate": 200}
+    assert result["reader_cuda_mean_ns"] == {"reference": 15, "candidate": 18.75}
+    assert result["reader_cuda_ratio"] == result["reader_cuda_ratio_bootstrap"]["point"] == 1.25
+    assert result["reader_cuda_ratio_bootstrap"]["ci95"] is None
+    scores["0-restart", "0"]["reader_cuda_ns"] = None
+    result = paired_estimates(grid, scores, weights=mixture, draws=64)[0]
+    assert result["reader_cuda_observed_pairs"] == 6 and result["reader_cuda_ratio"] is None
+    for row in scores.values():
+        row["reader_cuda_ns"] = 0
+    result = paired_estimates(grid, scores, draws=64)[0]
+    assert result["reader_cuda_ns_per_offer_delta"] == 0 and result["reader_cuda_ratio"] is None
 
 
 def test_resume_repeats_all_arms_in_an_interruptible_block(tmp_path, monkeypatch):
@@ -84,3 +119,29 @@ def test_truth_joins_exact_governing_snapshot_only():
     assert score(demand, {}, {}) is None
     with pytest.raises(ValueError, match="different offer roster"):
         paired_study.study_labels(truth | {"cases": {}}, grid)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="paired-study watchdog uses a Windows Job Object")
+def test_paired_watchdog_checks_completion_and_blocks_concurrent_scoring(tmp_path, monkeypatch):
+    from prima_act.benchmarks.quick_process import run_owned
+
+    registration = {"execution": {"wall_seconds": 5, "minimum_output_free_bytes": 1}}
+    grid = [{"key": "planned-cell"}]
+    monkeypatch.setattr(paired_study, "study_grid", lambda *_: grid)
+
+    def stalled_child(argv, deadline, log, **kwargs):
+        with pytest.raises(OSError):
+            paired_study.audit_study({}, registration, tmp_path / "private-truth", tmp_path)
+        return run_owned([sys.executable, "-c", "import time; time.sleep(30)"], deadline, log, **kwargs)
+
+    monkeypatch.setattr(paired_study, "run_owned", stalled_child)
+    with pytest.raises(SystemExit) as expired:
+        paired_study.supervise_study({}, registration, tmp_path, 1, "a" * 64, [])
+    assert expired.value.code == 124
+    assert (tmp_path / "grid.json").read_bytes() == encode(grid)
+    receipt, = (tmp_path / "executions").glob("*.json")
+    assert read_json(receipt.read_bytes())["remaining_job_processes"] == 0
+
+    monkeypatch.setattr(paired_study, "run_owned", lambda *_, **__: 0)
+    with pytest.raises(ValueError, match="before sealing every paired cell"):
+        paired_study.supervise_study({}, registration, tmp_path, 2, "a" * 64, [])

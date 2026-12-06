@@ -12,6 +12,7 @@
   "independent_unit": "connected components of paired streams including repeated offers and shared source histories",
   "seed": 17,
   "analysis_seed": 20261201,
+  "analysis_draws": 1000,
   "deadline_ns": 59041512225,
   "deadline_multiples": [0.5, 1, 2],
   "load_multiples": [0.3, 0.7, 1.2],

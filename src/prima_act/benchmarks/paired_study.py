@@ -1,8 +1,9 @@
 """Plan and execute the primary paired strict-reuse estimation study."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+from contextlib import contextmanager
 import ctypes
-from math import isfinite
+from math import isclose, isfinite
 import os
 import re
 from shutil import disk_usage
@@ -78,7 +79,45 @@ def study_grid(public, registration):
     return result
 
 
+def estimated_interval(sample, weights, draws, seed):
+    if len({row["block"] for row in sample}) < 3:
+        return None
+    result = (fixed_mixture_bootstrap(sample, weights, seed=seed, draws=draws) if weights else
+              bootstrap_cluster(sample, seed=seed, draws=draws))
+    if result["ci95"] and isclose(*result["ci95"], rel_tol=1e-12, abs_tol=1e-12):
+        result.update(ci95=None, lower95=None, upper95=None)
+    return result
+
+
+def reader_estimates(rows, weights, draws, seed):
+    observed = []
+    for row in rows:
+        a, b = ((row[role] or {}).get("reader_cuda_ns") for role in ("base", "candidate"))
+        require(all(value is None or type(value) is int and value >= 0 for value in (a, b)), "invalid paired reader CUDA cost")
+        if a is not None and b is not None:
+            observed.append((row, a, b))
+    costs = dict(reader_cuda_estimand="fixed stratum mixture" if weights else "equal offered pairs",
+                 reader_cuda_observed_pairs=len(observed), reader_cuda_totals_ns=None, reader_cuda_mean_ns=None,
+                 reader_cuda_ns_per_offer_delta=None, reader_cuda_ratio=None,
+                 reader_cuda_delta_bootstrap=None, reader_cuda_ratio_bootstrap=None)
+    if len(observed) != len(rows):
+        return costs
+    strata = Counter(row["stratum"] for row in rows)
+    sample = [dict(block=row["block"], stratum=row["stratum"], weight=1, a=a, b=b) for row, a, b in observed]
+    rates = [weights[row["stratum"]] / strata[row["stratum"]] if weights else 1 / len(rows) for row in rows]
+    mean_a = sum(weight * a for weight, (_, a, _) in zip(rates, observed, strict=True))
+    mean_b = sum(weight * b for weight, (_, _, b) in zip(rates, observed, strict=True))
+    return costs | dict(
+        reader_cuda_totals_ns=dict(reference=sum(a for _, a, _ in observed), candidate=sum(b for _, _, b in observed)),
+        reader_cuda_mean_ns=dict(reference=mean_a, candidate=mean_b), reader_cuda_ns_per_offer_delta=mean_b - mean_a,
+        reader_cuda_ratio=mean_b / mean_a if mean_a else None,
+        reader_cuda_delta_bootstrap=estimated_interval([dict(row, delta=row["b"] - row["a"]) for row in sample], weights, draws, seed),
+        reader_cuda_ratio_bootstrap=(estimated_interval([dict(row, delta=row["b"], denominator=row["a"]) for row in sample],
+                                                       weights, draws, seed) if mean_a else None))
+
+
 def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
+    require(type(draws) is int and draws > 0 and type(seed) is int, "invalid frozen analysis draws or seed")
     by_arm = {(row["block"], row["arm_name"]): row for row in grid}
     output = []
     for reference, candidate in (("restart", "independent"), ("restart", "reader"), ("restart", "coupled"),
@@ -99,26 +138,29 @@ def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
             for row in rows:
                 assigned[row["stratum"] if weights else "all"].append(row)
             mixture = weights or {"all": 1}
-            complete, wins, losses, low, high = [], 0, 0, 0.0, 0.0
+            block_sizes = Counter(row["block"] for row in rows)
+            winning_blocks = Counter()
+            complete, wins, losses, low, high, block_low, block_high = [], 0, 0, 0.0, 0.0, 0.0, 0.0
             for stratum, pairs in assigned.items():
                 weight = mixture[stratum] / len(pairs)
                 for pair in pairs:
                     a, b = (pair[key]["strict"] if pair[key] is not None else None for key in ("base", "candidate"))
-                    low += weight * ((b or 0) - (a if a is not None else 1))
-                    high += weight * ((b if b is not None else 1) - (a or 0))
+                    lower = (b or 0) - (a if a is not None else 1)
+                    upper = (b if b is not None else 1) - (a or 0)
+                    low += weight * lower
+                    high += weight * upper
+                    block_weight = 1 / (len(block_sizes) * block_sizes[pair["block"]])
+                    block_low += block_weight * lower
+                    block_high += block_weight * upper
                     if a is not None and b is not None:
                         wins += b > a
                         losses += b < a
+                        if b > a:
+                            winning_blocks[pair["block"]] += 1
                         complete.append(dict(block=pair["block"], stratum=stratum, delta=b - a, weight=1))
             interval = None
-            if len(complete) == len(rows) and len({r["block"] for r in complete}) >= 3 and wins + losses:
-                interval = (fixed_mixture_bootstrap(complete, weights, seed=seed, draws=draws) if weights else
-                            bootstrap_cluster(complete, seed=seed, draws=draws))
-                if interval["ci95"] and interval["ci95"][0] == interval["ci95"][1]:
-                    interval.update(ci95=None, lower95=None, upper95=None)
-            costs = [(pair["base"].get("reader_cuda_ns"), pair["candidate"].get("reader_cuda_ns"))
-                     for pair in rows if pair["base"] is not None and pair["candidate"] is not None]
-            measured = len(costs) == len(rows) and all(a is not None and b is not None for a, b in costs)
+            if len(complete) == len(rows) and wins + losses:
+                interval = estimated_interval(complete, weights, draws, seed)
             outcomes = {}
             for role in ("base", "candidate"):
                 observed = [pair[role] for pair in rows if pair[role] is not None]
@@ -129,17 +171,27 @@ def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
             output.append(dict(retrieval=retrieval, reference=reference, candidate=candidate, offered_pairs=len(rows),
                                observed_pairs=len(complete), independent_groups=len({row["block"] for row in rows}),
                                wins=wins, losses=losses, ties=len(complete) - wins - losses, bounds=[low, high], outcomes=outcomes,
-                               bootstrap=interval, reader_cuda_estimand="equal offered pairs",
-                               reader_cuda_totals_ns=dict(reference=sum(a for a, _ in costs), candidate=sum(b for _, b in costs)) if measured else None,
-                               reader_cuda_ns_per_offer_delta=(sum(b - a for a, b in costs) / len(rows) if measured else None),
-                               reader_cuda_ratio=(sum(b for a, b in costs) / sum(a for a, b in costs)
-                                                  if measured and any(a for a, _ in costs) else None)))
+                               yield_estimand="fixed stratum mixture" if weights else "equal offered pairs",
+                               equal_block_bounds=[block_low, block_high], winning_blocks=len(winning_blocks),
+                               largest_block_win_share=max(winning_blocks.values()) / wins if wins else None,
+                               bootstrap=interval, **reader_estimates(rows, weights, draws, seed)))
     return output
+
+
+@contextmanager
+def study_lock(out):
+    if os.name == "nt":
+        import msvcrt
+
+        with (out / "study.lock").open("a+b") as lock:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            yield
+    else:
+        yield
 
 
 def supervise_study(public, registration, out, seconds, approval_sha256, argv):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
-    import msvcrt
 
     start = perf_counter_ns()
     tick = ctypes.WinDLL("kernel32").GetTickCount64
@@ -152,8 +204,7 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv):
     grid = study_grid(public, registration)
     out.mkdir(parents=True, exist_ok=True)
     require(disk_usage(out).free >= free, "study output volume lacks the approved headroom")
-    with (out / "study.lock").open("a+b") as lock:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    with study_lock(out):
         sealed_grid = out / "grid.json"
         require(not sealed_grid.exists() or sealed_grid.read_bytes() == encode(grid), "study resume changes the sealed schedule")
         require(not (out / "report.json").exists(), "completed study can be verified offline")
@@ -179,6 +230,11 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv):
         try:
             status = run_owned([sys.executable, "-B", "-c", code, *argv], start + seconds * NS,
                                sessions / (session + ".log"), clock=clock, usage=usage)
+            if status == 0:
+                measurement = out / "measurement.json"
+                require(measurement.is_file() and read_json(measurement.read_bytes()) ==
+                        dict(session=session, grid_sha256=grid_sha256, cells=len(grid)),
+                        "worker exited before sealing every paired cell")
         finally:
             seal(sessions, session + ".json", record | dict(elapsed_ns=clock() - start, exit_code=status, **usage))
     if status != 0:
@@ -222,6 +278,7 @@ def run_study(public, registration, out, serving, session):
             materialize_cell(path, spec, public["initial"], serving)
             cells[spec["key"]] = file_hash(path / "sealed.json")
         seal(block, "complete.json", dict(session=session, cells=cells))
+    seal(out, "measurement.json", dict(session=session, grid_sha256=receipt["grid_sha256"], cells=len(grid)))
     return dict(status="measurement-sealed", cells=len(grid))
 
 
@@ -255,6 +312,11 @@ def study_labels(truth, grid):
 
 
 def audit_study(public, registration, truth, out):
+    with study_lock(out):
+        return score_study(public, registration, truth, out)
+
+
+def score_study(public, registration, truth, out):
     grid = study_grid(public, registration)
     require((out / "grid.json").read_bytes() == encode(grid), "audit differs from the durable study plan")
     raw_truth = truth.read_bytes()
@@ -280,7 +342,9 @@ def audit_study(public, registration, truth, out):
                                                   semantic_harm=(None if row["published"] and row["ambiguous"] else
                                                                  row["published"] and (row["correct"] is False or row["complete"] is False)),
                                                   reader_cuda_ns=cuda)
-    report = dict(kind="paired-strict-estimation", cohort=public["schedule"], offered_cells=len(grid), audited_cells=len(completed),
-                  estimates=paired_estimates(grid, scored, weights=registration.get("mixture")))
+    report = dict(kind="paired-strict-estimation", analysis="cluster-estimation-v2", cohort=public["schedule"],
+                  offered_cells=len(grid), audited_cells=len(completed),
+                  estimates=paired_estimates(grid, scored, weights=registration.get("mixture"),
+                                             draws=registration.get("analysis_draws", 1000), seed=registration.get("analysis_seed", 20261201)))
     seal(out, "report.json" if len(completed) == len(grid) else "partial-report.json", report)
     return report
