@@ -25,7 +25,10 @@ def measured(run):
         if row.get("status") == "operator_stop":
             stage["status"] = "operator_stop"
         stages[corpus] = stage
-    return receipt, dict(source_revision=receipt["source_revision"], execution_sha256=file_hash(path), stages=stages)
+    result = dict(source_revision=receipt["source_revision"], execution_sha256=file_hash(path), stages=stages)
+    if receipt.get("prior_execution_sha256"):
+        result["prior_execution_sha256"] = receipt["prior_execution_sha256"]
+    return receipt, result
 
 
 def compact(parity_runs, timing_run, audit_path):
@@ -79,8 +82,18 @@ def verify_evidence(result):
             and timing["corpora"].keys() == {name for name, row in timing["stages"].items() if row["exit_code"] == 0},
             "BEIR timing completion and audit coverage differ")
     total = 0
+    prior_runs = {}
     for attempt in (*result["parity_attempts"], timing):
         require(attempt["stages"].keys() <= CORPORA, "unknown BEIR corpus")
+        if prior_sha := attempt.get("prior_execution_sha256"):
+            prior = prior_runs.get(prior_sha)
+            require(prior is not None, "missing earlier BEIR parity execution")
+            expired = {name for name, row in prior["stages"].items() if row["exit_code"] is None and "status" not in row}
+            require(prior.get("method") == attempt.get("method") == "wire-batches-top100"
+                    and len(expired) == 1 and attempt["stages"].keys() == expired,
+                    "BEIR parity recovery differs from its sole earlier expiry")
+        require(attempt["execution_sha256"] not in prior_runs, "duplicate BEIR execution")
+        prior_runs[attempt["execution_sha256"]] = attempt
         for stage in attempt["stages"].values():
             elapsed, cap = stage["elapsed_ns"], stage["cap_seconds"]
             require(type(cap) is int and 0 < cap <= 800 and type(elapsed) is int and 0 <= elapsed <= (cap + 1) * 10**9

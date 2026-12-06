@@ -37,6 +37,22 @@ def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(t
         verify_evidence(result | {"model_wall_ns": 10**9})
 
 
+def test_beir_parity_recovery_matches_only_an_unchanged_terminal_expiry():
+    from tools.run_beir_research import parity_recovery
+
+    completed = dict(exit_code=0, remaining_job_processes=0, cap_seconds=200)
+    expired = completed | {"exit_code": None, "elapsed_ns": 200 * 10**9}
+    primary = dict(index_parity="wire-batches-top100", prior_execution_sha256=None,
+                   model_check_sha256="callback", historical_worker_sha256="worker",
+                   stages={"scifact": completed, "nfcorpus": completed, "fiqa": expired})
+    assert parity_recovery(primary, "callback", "worker") == ["fiqa"]
+    with pytest.raises(ValueError, match="terminal first wire-batch"):
+        parity_recovery(primary, "callback", "substitute")
+    expired["status"] = "operator_stop"
+    with pytest.raises(ValueError, match="terminal first wire-batch"):
+        parity_recovery(primary, "callback", "worker")
+
+
 def test_versionrag_export_binds_measured_usage_to_reserved_queries():
     pins = {"evaluation.csv": "evaluation pin", "chunks.parquet": "chunk pin"}
     queries = {"q": "Which version changed?"}

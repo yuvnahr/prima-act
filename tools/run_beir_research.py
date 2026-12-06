@@ -24,6 +24,20 @@ COUNTERBALANCED_PLAN = {
 }
 
 
+def parity_recovery(prior, model_check_sha, worker_sha):
+    require(prior["index_parity"] == "wire-batches-top100" and prior["prior_execution_sha256"] is None
+            and prior["stages"].keys() == PLAN.keys() and prior["model_check_sha256"] == model_check_sha
+            and prior["historical_worker_sha256"] == worker_sha
+            and all(row["exit_code"] in (0, None) and row["remaining_job_processes"] == 0
+                    and row["cap_seconds"] == 200 and "status" not in row
+                    and (row["exit_code"] == 0 or 199 * NS <= row["elapsed_ns"] <= 201 * NS)
+                    for row in prior["stages"].values()),
+            "parity recovery must match a terminal first wire-batch run")
+    selected = [name for name, row in prior["stages"].items() if row["exit_code"] is None]
+    require(len(selected) == 1, "the recovery allocation covers exactly one expired corpus")
+    return selected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("data", "out", "model-check", "models", "worker-python", "pilot"):
@@ -32,6 +46,7 @@ def main():
     parser.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--index-parity", action="store_true", help="verify cold-versus-restored top-100 parity only")
     parser.add_argument("--bounded-parity", action="store_true", help="encode the boundary batches of each sampled shard")
+    parser.add_argument("--recover-parity-expired", type=Path, help="run one reaped wire-batch expiry under a separate cap")
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
@@ -39,6 +54,8 @@ def main():
         parser.error("--index-parity is a separate bounded diagnostic")
     if args.bounded_parity and not args.index_parity:
         parser.error("--bounded-parity requires --index-parity")
+    if args.recover_parity_expired and not (args.bounded_parity and args.historical_worker):
+        parser.error("parity recovery requires bounded parity and the verified historical worker")
     if args.historical_worker:
         check = read_json(args.model_check.read_bytes())
         require(check["status"] == "model_callbacks_verified" and
@@ -48,6 +65,9 @@ def main():
         parser.error("the bounded counterbalanced plan has no recovery allocation")
     plan, groups, skip = (COUNTERBALANCED_PLAN, 18, 8) if counterbalanced else (PLAN, 8, 0)
     selected = list(plan)
+    if args.recover_parity_expired:
+        prior = read_json(args.recover_parity_expired.read_bytes())
+        selected = parity_recovery(prior, file_hash(args.model_check), check["model"]["worker_sha256"])
     if args.retry_expired:
         prior = read_json(args.retry_expired.read_bytes())
         require(prior.get("timing_profile", "legacy-v1") == args.timing_profile and prior["stages"].keys() == PLAN.keys(),
@@ -68,8 +88,9 @@ def main():
     preflight = args.out / "preflight.json"
     atomic_json(preflight, {"data": str(args.data.resolve()), "panels": None})
     results = {}
+    earlier = args.retry_expired or args.recover_parity_expired
     execution = dict(source_revision=revision, timing_profile=args.timing_profile, stages=results,
-                     prior_execution_sha256=file_hash(args.retry_expired) if args.retry_expired else None)
+                     prior_execution_sha256=file_hash(earlier) if earlier else None)
     if args.index_parity:
         execution["index_parity"] = "wire-batches-top100" if args.bounded_parity else "diverse-top100"
     if args.historical_worker:
@@ -89,7 +110,7 @@ def main():
         print(f"Starting {name}", flush=True)
         started = perf_counter_ns()
         usage = {}
-        seconds = (200 if args.bounded_parity else 300) if args.index_parity else (
+        seconds = (360 if args.recover_parity_expired else 200 if args.bounded_parity else 300) if args.index_parity else (
                   800 if counterbalanced else 1440 if args.retry_expired else 480)
         if counterbalanced or args.index_parity:
             results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
