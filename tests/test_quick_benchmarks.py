@@ -259,6 +259,26 @@ def test_owned_process_reaps_the_tree_on_a_stop_request(tmp_path):
     assert perf_counter_ns() < deadline - NS
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object integration")
+@pytest.mark.parametrize("expired", [False, True])
+def test_campaign_stage_keeps_separate_logs_and_a_verified_terminal_receipt(tmp_path, expired):
+    from prima_act.benchmarks.stage_process import execute
+
+    boot = c.WinDLL("kernel32").GetTickCount64
+    boot.restype = c.c_uint64
+    code = ("import sys,time; print('out', flush=True); print('err', file=sys.stderr, flush=True); "
+            + ("time.sleep(30)" if expired else "sys.exit(0)"))
+    path = tmp_path / "offer.json"
+    write_json(path, dict(schema=1, argv=[sys.executable, "-c", code], frequency=NS, entered=perf_counter_ns(),
+                          boot_tick=boot(), seconds=2 if expired else 10))
+    assert execute(path) == (124 if expired else 0)
+    receipt = json.loads((tmp_path / "offer.execution.json").read_bytes())
+    assert receipt["request_sha256"] == file_hash(path) and receipt["remaining_job_processes"] == 0
+    assert receipt["status"] == ("deadline" if expired else "exited")
+    assert (tmp_path / "offer.stdout.log").read_text().strip() == "out"
+    assert (tmp_path / "offer.stderr.log").read_text().strip() == "err"
+
+
 @pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell integration")
 @pytest.mark.parametrize("whole_run", [False, True], ids=["stage deadline", "independent deadline"])
 def test_windows_launcher_terminates_stalled_child_and_grandchild(tmp_path, whole_run):

@@ -15,8 +15,11 @@ param(
     [string]$ApprovedBy,
     [switch]$EstimationOnly,
     [ValidateSet('auto', 'cpu', 'cuda')][string]$Device = 'auto',
+    [string]$ControllerPython,
     [string]$WorkerPython,
     [string]$AlternateModels,
+    [ValidateRange(0, 2147483647)][int]$WallSeconds = 0,
+    [ValidateRange(1, 1048576)][int]$MinimumFreeMiB = 256,
     [switch]$FixturesOnly
 )
 
@@ -26,6 +29,8 @@ $root = $PSScriptRoot
 Push-Location $root
 $previousPythonPath = $env:PYTHONPATH
 $previousPath = $env:Path
+$wholeRun = [Diagnostics.Stopwatch]::StartNew()
+$script:ownedStageUnverified = $false
 try {
     $DatasetRoot = [IO.Path]::GetFullPath($DatasetRoot)
     $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
@@ -106,7 +111,7 @@ try {
     }
 
     function Receipt([string]$Id, [string]$Name, [string]$Status, [string]$Reason, $Command, [double]$Seconds,
-                     [string]$Artifact, $StageProcessCpuSeconds) {
+                     [string]$Artifact, $StageProcessCpuSeconds, $OwnedJob = $null) {
         $stored = $null
         $sha = $null
         $controllerCpuSeconds = $null
@@ -114,9 +119,15 @@ try {
         $readerCudaSeconds = $null
         $resources = Join-Path $logs "$Id.resources.jsonl"
         $resourceSha = $null
+        $unparsed = 0
         if (Test-Path -LiteralPath $resources -PathType Leaf) {
             foreach ($line in Get-Content -LiteralPath $resources -Encoding UTF8) {
-                $worker = $line | ConvertFrom-Json
+                try { $worker = $line | ConvertFrom-Json }
+                catch {
+                    if ($Status -eq 'complete/audited') { throw }
+                    $unparsed++
+                    continue
+                }
                 if ($null -ne $worker.controller_cpu_ns) { $controllerCpuSeconds = $worker.controller_cpu_ns / 1e9 }
                 foreach ($metric in $worker.compute_ns.PSObject.Properties) {
                     if ($metric.Name -like '*_cpu_ns') { $workerCpuSeconds += [long]$metric.Value / 1e9 }
@@ -150,6 +161,8 @@ try {
             worker_operation_cpu_seconds = $workerCpuSeconds
             reader_cuda_stream_seconds = $readerCudaSeconds
             worker_resources_sha256 = $resourceSha
+            worker_resource_rows_unparsed = $unparsed
+            owned_job = $OwnedJob
             artifact_scope = 'run'
             artifact = $stored
             sha256 = $sha
@@ -200,6 +213,19 @@ try {
         $hwLabel = if ($Hardware) { 'OK' } else { 'unavailable' }
         Write-Host "$Id $Name | datasets $Datasets | hardware $hwLabel | GPU $gpuLabel"
         $command = @($Exe) + $Arguments
+        if ($script:ownedStageUnverified) { $Missing = 'previous process-tree cleanup could not be verified' }
+        $cap = [long][math]::Min(2147483647, [math]::Max(60, 2 * [long]$Estimate))
+        if ($WallSeconds) {
+            $reserve = if ($Id -eq 'Report') { 1 } else { [math]::Min(15, $WallSeconds / 10) }
+            $cap = [long][math]::Min($cap, [math]::Floor($WallSeconds - $wholeRun.Elapsed.TotalSeconds - $reserve))
+            if ($cap -le 0 -and -not $Missing) { $Missing = 'campaign wall budget exhausted' }
+        }
+        if (-not $Missing) {
+            $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($run))
+            if ($drive.AvailableFreeSpace -lt ([long]$MinimumFreeMiB * 1MB)) {
+                $Missing = "output drive has less than $MinimumFreeMiB MiB free"
+            }
+        }
         if ($Missing -or -not $Hardware) {
             if (-not $Missing) { $Missing = 'hardware preflight did not pass' }
             Receipt $Id $Name 'blocked' $Missing $command 0 $Artifact
@@ -207,32 +233,37 @@ try {
         }
         $stdout = Join-Path $logs "$Id.stdout.log"
         $stderr = Join-Path $logs "$Id.stderr.log"
+        $requestPath = Join-Path $logs "$Id.json"
+        $executionPath = Join-Path $logs "$Id.execution.json"
+        $stopPath = Join-Path $logs "$Id.stop-requested"
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $pilotBaseline = 0
         if ($Id -eq 'B02') { $pilotBaseline = [int](Get-PilotOfferProgress (Split-Path -Parent $Artifact)).completed }
         $process = $null
-        $outFile = $null
-        $errorFile = $null
-        $cpuSeconds = $null
+        $owned = $null
+        $verifiedJob = $false
         try {
-            $argv = ($Arguments | ForEach-Object { Quote-WindowsArgument $_ }) -join ' '
-            $start = [Diagnostics.ProcessStartInfo]::new($Exe, $argv)
+            $request = [ordered]@{ schema = 1; argv = $command; entered = [Diagnostics.Stopwatch]::GetTimestamp()
+                frequency = [Diagnostics.Stopwatch]::Frequency; boot_tick = [Environment]::TickCount; seconds = $cap }
+            [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json -Depth 5))
+            $supervisor = if (Test-Path -LiteralPath $py -PathType Leaf) { $py } else { $launcher }
+            $argv = @('-B', '-m', 'prima_act.benchmarks.stage_process', '--request', $requestPath)
+            if ($supervisor -eq $launcher) { $argv = @('-3.14') + $argv }
+            $quoted = ($argv | ForEach-Object { Quote-WindowsArgument $_ }) -join ' '
+            $start = [Diagnostics.ProcessStartInfo]::new($supervisor, $quoted)
             $start.WorkingDirectory = $root
             $start.UseShellExecute = $false
             $start.CreateNoWindow = $true
             $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-            $start.RedirectStandardOutput = $true
-            $start.RedirectStandardError = $true
+            $start.EnvironmentVariables['PYTHONPATH'] = Join-Path $root 'src'
             $start.EnvironmentVariables['PRIMA_STAGE_RESOURCES'] = Join-Path $logs "$Id.resources.jsonl"
-            $outFile = [IO.FileStream]::new($stdout, 'CreateNew', 'Write', 'ReadWrite', 1, $true)
-            $errorFile = [IO.FileStream]::new($stderr, 'CreateNew', 'Write', 'ReadWrite', 1, $true)
             $process = [Diagnostics.Process]::Start($start)
-            $copyOut = $process.StandardOutput.BaseStream.CopyToAsync($outFile)
-            $copyError = $process.StandardError.BaseStream.CopyToAsync($errorFile)
+            Receipt $Id $Name 'running' '' $command 0 $null $null
             $pilotProgress = $null
             $nextPilotPoll = 0
             do {
                 $elapsed = $clock.Elapsed.TotalSeconds
+                if ($elapsed -ge $cap + 5) { throw 'stage supervisor did not return before its watchdog grace period' }
                 $percent = [int][math]::Min(95, 100 * $elapsed / [math]::Max(1, $Estimate))
                 $seconds = [int][math]::Max(0, $Estimate - $elapsed)
                 $last = Get-Content -LiteralPath $stdout -Tail 1 -ErrorAction SilentlyContinue
@@ -265,22 +296,24 @@ try {
                 Write-Progress -Activity $activity -Status "$display | $eta" -PercentComplete $percent
                 if (-not $process.HasExited) { Start-Sleep -Milliseconds 500 }
             } while (-not $process.HasExited)
-            $process.WaitForExit()
-            try { $cpuSeconds = $process.TotalProcessorTime.TotalSeconds } catch { }
-            [Threading.Tasks.Task]::WaitAll(@($copyOut, $copyError))
-            $outFile.Dispose()
-            $errorFile.Dispose()
-            $outFile = $null
-            $errorFile = $null
             Write-Progress -Activity "$Id $Name" -Completed
-            if ($process.ExitCode -ne 0) {
-                Get-Content -LiteralPath $stderr -Tail 8 | ForEach-Object { Write-Host $_ }
-                $evidence = if ($Artifact -and (Test-Path -LiteralPath $Artifact -PathType Leaf)) { $Artifact } else { $stderr }
-                Receipt $Id $Name 'failed' "exit $($process.ExitCode), see logs/$Id.stderr.log" $command $clock.Elapsed.TotalSeconds $evidence $cpuSeconds
+            $owned = Get-Content -LiteralPath $executionPath -Raw | ConvertFrom-Json
+            if ($owned.request_sha256 -ne (Get-FileHash -LiteralPath $requestPath).Hash.ToLowerInvariant() -or
+                $null -eq $owned.remaining_job_processes -or $owned.remaining_job_processes -ne 0) {
+                throw 'stage has no matching verified process-tree cleanup receipt'
+            }
+            $verifiedJob = $true
+            if ($owned.status -in @('deadline', 'operator_stop')) {
+                Receipt $Id $Name 'partial' $owned.status $command $clock.Elapsed.TotalSeconds $executionPath $null $owned
+                return $false
+            }
+            if ($process.ExitCode -ne 0 -or $owned.status -ne 'exited' -or $owned.exit_code -ne 0) {
+                Get-Content -LiteralPath $stderr -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                Receipt $Id $Name 'failed' "exit $($process.ExitCode), see logs/$Id.stderr.log" $command $clock.Elapsed.TotalSeconds $executionPath $null $owned
                 return $false
             }
             if ($Artifact -and -not (Test-Path -LiteralPath $Artifact -PathType Leaf)) {
-                Receipt $Id $Name 'failed' "expected result file is missing at $Artifact" $command $clock.Elapsed.TotalSeconds $stderr $cpuSeconds
+                Receipt $Id $Name 'failed' "expected result file is missing at $Artifact" $command $clock.Elapsed.TotalSeconds $executionPath $null $owned
                 return $false
             }
             if (($Id -like 'B08*' -or $Id -in @('B05', 'B05-MuSiQue', 'B06', 'B11', 'B12')) -and -not $Partial) {
@@ -289,23 +322,25 @@ try {
             }
             $status = if ($Partial) { 'partial' } else { 'complete/audited' }
             if (-not $Artifact) { $Artifact = $stdout }
-            Receipt $Id $Name $status $Partial $command $clock.Elapsed.TotalSeconds $Artifact $cpuSeconds
+            Receipt $Id $Name $status $Partial $command $clock.Elapsed.TotalSeconds $Artifact $null $owned
             return $true
         } catch {
             Write-Progress -Activity "$Id $Name" -Completed
-            Receipt $Id $Name 'failed' $_.Exception.Message $command $clock.Elapsed.TotalSeconds $stderr $cpuSeconds
+            if ($process -and -not $verifiedJob) { $script:ownedStageUnverified = $true }
+            Receipt $Id $Name 'failed' $_.Exception.Message $command $clock.Elapsed.TotalSeconds $executionPath $null $owned
             return $false
         } finally {
             if ($process) {
-                if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+                if (-not $process.HasExited) {
+                    [IO.File]::WriteAllText($stopPath, '')
+                    if (-not $process.WaitForExit(3000)) { $process.Kill(); [void]$process.WaitForExit(1000) }
+                }
                 $process.Dispose()
             }
-            if ($outFile) { $outFile.Dispose() }
-            if ($errorFile) { $errorFile.Dispose() }
         }
     }
 
-    $py = Join-Path $root '.venv/Scripts/python.exe'
+    $py = if ($ControllerPython) { [IO.Path]::GetFullPath($ControllerPython) } else { Join-Path $root '.venv/Scripts/python.exe' }
     $planned = if ($FixturesOnly) { @('B00', 'B01', 'B03') } else {
         @('B00', 'B01', 'B02', 'B03', 'B04-scifact', 'B04-nfcorpus', 'B04-fiqa', 'B05', 'B05-MuSiQue', 'B06',
           'B07', 'B08a-Software', 'B08a-Legal', 'B08b', 'B09', 'B10', 'B11', 'B12')
@@ -314,7 +349,7 @@ try {
     Write-Matrix
     $launcher = (Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $setupOk = Test-Path -LiteralPath $py
-    if (-not $setupOk) {
+    if (-not $setupOk -and -not $ControllerPython) {
         $setupOk = Invoke-Stage -Id 'Setup-Python' -Name 'Create CPython 3.14 controller environment' -Exe $launcher `
             -Arguments @('-3.14', '-m', 'venv', (Join-Path $root '.venv')) `
             -Missing $(if (-not $launcher) { 'CPython 3.14 launcher unavailable' }) -Estimate 30
@@ -330,7 +365,7 @@ try {
     if ($DevelopmentUseJournal) { $transferIdentityArgs += @('--development-use-journal', [IO.Path]::GetFullPath($DevelopmentUseJournal)) }
     $missingTransferIdentity = if (!$TransferExposureRegistry -or !$DevelopmentUseJournal) { 'needs a protected exposure registry and private use journal' }
     $wikiIdentityArgs = @('--reservation-data', $DatasetRoot) + $transferIdentityArgs
-    $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
+    $fixtureMissing = if (-not $setupOk) { "CPython 3.14 controller unavailable at $py" }
     $pipArgs = @('-m', 'pip', 'install', '--constraint', (Join-Path $root 'requirements-dev.txt'))
     if ($Wheelhouse) {
         $Wheelhouse = (Resolve-Path -LiteralPath $Wheelhouse).Path

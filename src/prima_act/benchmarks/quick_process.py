@@ -58,7 +58,8 @@ class JobAccounting(c.Structure):
                 ("active", w.DWORD), ("terminated", w.DWORD)]
 
 
-def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counter_ns, cancelled=lambda: False):
+def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counter_ns, cancelled=lambda: False,
+              error_log=None):
     """Assign the suspended process before it can spawn a child or load a model."""
     import _winapi as win
     import msvcrt
@@ -82,10 +83,16 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
             raise c.WinError(c.get_last_error())
         if clock() >= stop_work or cancelled():
             return None
-        with Path(log).open("ab", buffering=0) as sink, open(os.devnull, "rb", buffering=0) as stdin:
-            handles = [msvcrt.get_osfhandle(stream.fileno()) for stream in (stdin, sink)]
+        from contextlib import ExitStack
+
+        with ExitStack() as streams:
+            sink = streams.enter_context(Path(log).open("ab", buffering=0))
+            errors = streams.enter_context(Path(error_log).open("ab", buffering=0)) if error_log else sink
+            stdin = streams.enter_context(open(os.devnull, "rb", buffering=0))
+            input_fd, output_fd, error_fd = (msvcrt.get_osfhandle(stream.fileno()) for stream in (stdin, sink, errors))
+            handles = list(dict.fromkeys((input_fd, output_fd, error_fd)))
             startup = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESTDHANDLES,
-                                             hStdInput=handles[0], hStdOutput=handles[1], hStdError=handles[1],
+                                             hStdInput=input_fd, hStdOutput=output_fd, hStdError=error_fd,
                                              lpAttributeList={"handle_list": handles})
             for handle in handles:
                 os.set_handle_inheritable(handle, True)
@@ -115,12 +122,15 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
                 usage["peak_job_commit_bytes"] = limits.peak_job_memory
             accounting = JobAccounting()
             kernel.TerminateJobObject(job, 124)
+            observed = False
             while kernel.QueryInformationJobObject(job, 1, c.byref(accounting), c.sizeof(accounting), None):
+                observed = True
                 if not accounting.active or clock() >= deadline_ns:
                     break
                 sleep(0.005)
-            if usage is not None:
+            if usage is not None and observed:
                 usage["remaining_job_processes"] = accounting.active
+                usage["process_tree_cpu_ns"] = (accounting.time[0] + accounting.time[1]) * 100
         finally:
             win.CloseHandle(job)
 
