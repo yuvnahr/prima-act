@@ -46,7 +46,20 @@ def mcnemar(wins, losses):
     return min(1, numerator / (2 ** (discordant - 1)))
 
 
-def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
+def bootstrap_bounds(samples, alpha):
+    def interval(probability):
+        return [quantile(samples, probability / 2), quantile(samples, 1 - probability / 2)] if samples else None
+
+    def endpoint(probability):
+        return quantile(samples, probability) if samples else None
+
+    bounds = dict(ci95=interval(0.05), lower95=endpoint(0.05), upper95=endpoint(0.95))
+    if alpha != 0.05:
+        bounds["decision_bounds"] = dict(alpha=alpha, interval=interval(alpha), lower=endpoint(alpha), upper=endpoint(1 - alpha))
+    return bounds
+
+
+def bootstrap_cluster(rows, *, draws=10_000, seed=20261201, alpha=0.05):
     """Resample matched blocks and recompute the weighted ratio in each draw."""
     require(rows and draws >= 1 and all(row["weight"] > 0 and row.get("denominator", 1) >= 0 for row in rows),
             "empty paired sample or invalid weights")
@@ -79,15 +92,12 @@ def bootstrap_cluster(rows, *, draws=10_000, seed=20261201):
     weight = sum(weight for _, weight in clusters.values())
     leave_one_out = [(total - delta) / (weight - block_weight) for delta, block_weight in clusters.values()
                      if weight > block_weight]
-    return dict(point=total / weight if weight else None,
-                ci95=[quantile(samples, 0.025), quantile(samples, 0.975)] if not undefined else None,
-                lower95=quantile(samples, 0.05) if not undefined else None,
-                upper95=quantile(samples, 0.95) if not undefined else None, clusters=len(clusters),
+    return dict(point=total / weight if weight else None, **bootstrap_bounds(samples if not undefined else [], alpha), clusters=len(clusters),
                 leave_one_out_range=[min(leave_one_out), max(leave_one_out)] if leave_one_out else None,
                 draws=draws, seed=seed, undefined_draws=undefined)
 
 
-def fixed_mixture_bootstrap(rows, mixture, *, draws, seed):
+def fixed_mixture_bootstrap(rows, mixture, *, draws, seed, alpha=0.05):
     """Preserve each stratum's population share even when block composition varies."""
     clusters = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0]))
     for row in rows:
@@ -114,16 +124,18 @@ def fixed_mixture_bootstrap(rows, mixture, *, draws, seed):
     samples = [estimate(rng.choices(blocks, k=len(blocks))) for _ in range(draws)]
     missing = samples.count(None)
     leave_out = [point for i in range(len(blocks)) if (point := estimate(blocks[:i] + blocks[i + 1:])) is not None]
-    return dict(point=estimate(blocks), ci95=None if missing else [quantile(samples, 0.025), quantile(samples, 0.975)],
-                lower95=None if missing else quantile(samples, 0.05), upper95=None if missing else quantile(samples, 0.95),
+    return dict(point=estimate(blocks), **bootstrap_bounds(samples if not missing else [], alpha),
                 clusters=len(blocks), leave_one_out_range=[min(leave_out), max(leave_out)] if leave_out else None,
                 draws=draws, seed=seed, undefined_draws=missing)
 
 
 def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True, mixture=None, point_gain=0.03,
-                   efficiency=None, analysis="guarded-v2", decision_support=None):
+                   efficiency=None, analysis="guarded-v2", decision_support=None, family_size=1):
     require(analysis in {"historical-v1", "guarded-v2"} and type(draws) is int and draws > 0, "invalid primary analysis")
     historical = analysis == "historical-v1"
+    require(type(family_size) is int and family_size > 0 and (family_size == 1 or not historical and draws >= 40 * family_size),
+            "simultaneous decisions need a registered family and enough bootstrap draws for its tails")
+    alpha = 0.05 / family_size
     indexed, counts, lineage_blocks, bad = {}, defaultdict(Counter), {}, 0
     semantic_harm = ambiguous_publications = 0
     strata = defaultdict(lambda: defaultdict(Counter))
@@ -175,42 +187,59 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
     if mixture and not historical:
         rows = [dict(row, stratum=pair["stratum"]) for row, pair in zip(rows, paired, strict=True)]
         def bootstrap(sample):
-            return fixed_mixture_bootstrap(sample, mixture, draws=draws, seed=seed)
+            return fixed_mixture_bootstrap(sample, mixture, draws=draws, seed=seed, alpha=alpha)
     else:
         def bootstrap(sample):
-            return bootstrap_cluster(sample, draws=draws, seed=seed)
+            return bootstrap_cluster(sample, draws=draws, seed=seed, alpha=alpha)
+
+    def decision_bounds(summary):
+        return summary.get("decision_bounds", dict(interval=summary["ci95"], lower=summary["lower95"], upper=summary["upper95"]))
 
     contrast = bootstrap(rows)
-    reasons = []
-    if not historical:
-        if not claim_resolution:
-            reasons.append("ineligible_or_estimation_only")
-        if bad or semantic_harm or ambiguous_publications:
-            reasons.append("release_harm_or_unresolved_truth")
-        minimum = decision_support.get("minimum_independent_blocks") if decision_support else None
-        if type(minimum) is not int or minimum < 3 or contrast["clusters"] < minimum:
-            reasons.append("insufficient_prospectively_justified_independent_blocks")
-        if not transitions[1] + transitions[-1] or not contrast["ci95"] or contrast["ci95"][0] == contrast["ci95"][1]:
-            reasons.append("degenerate_or_undefined_yield_interval")
-            contrast.update(ci95=None, lower95=None, upper95=None)
-    can_claim = (claim_resolution and not bad and contrast["clusters"] > 1) if historical else not reasons
-    useful_gain = can_claim and contrast["point"] >= point_gain and contrast["ci95"][0] > 0
-    efficiency_result = None
+    costs = []
+    measured = False
     if efficiency is not None:
         measure = efficiency["measure"]
         require(measure == "reader_cuda_stream_ns" and -1 < efficiency["yield_margin"] <= 0
                 and 0 < efficiency["ratio_ceiling"] <= 1, "invalid frozen efficiency criterion")
         costs = [(row["base"].get(measure), row["candidate"].get(measure)) for row in paired]
         measured = all(type(value) is int and value >= 0 for pair in costs for value in pair)
+    reasons = []
+    if not historical:
+        if not claim_resolution:
+            reasons.append("ineligible_or_estimation_only")
+        if bad or semantic_harm or ambiguous_publications:
+            reasons.append("release_harm_or_unresolved_truth")
+        if efficiency is not None and not measured:
+            reasons.append("missing_reader_cuda_measurement")
+        minimum = decision_support.get("minimum_independent_blocks") if decision_support else None
+        if type(minimum) is not int or minimum < 3 or contrast["clusters"] < minimum:
+            reasons.append("insufficient_prospectively_justified_independent_blocks")
+        tested = decision_bounds(contrast)["interval"]
+        if not transitions[1] + transitions[-1] or not tested or tested[0] == tested[1]:
+            reasons.append("degenerate_or_undefined_yield_interval")
+            contrast.update(ci95=None, lower95=None, upper95=None)
+            if "decision_bounds" in contrast:
+                contrast["decision_bounds"].update(interval=None, lower=None, upper=None)
+    can_claim = (claim_resolution and not bad and contrast["clusters"] > 1) if historical else not reasons
+    tested = decision_bounds(contrast)
+    useful_gain = can_claim and contrast["point"] >= point_gain and tested["interval"][0] > 0
+    efficiency_result = None
+    if efficiency is not None:
         ratio = bootstrap([dict(row, delta=c, denominator=b) for row, (b, c) in zip(rows, costs, strict=True)]) if measured else None
-        if ratio and not historical and (not ratio["ci95"] or ratio["ci95"][0] == ratio["ci95"][1]):
+        interval = decision_bounds(ratio)["interval"] if ratio else None
+        if ratio and not historical and (not interval or interval[0] == interval[1]):
             ratio.update(ci95=None, lower95=None, upper95=None)
-        quality_pass = contrast["lower95"] is not None and contrast["lower95"] > efficiency["yield_margin"]
-        cost_pass = bool(ratio is not None and ratio["upper95"] is not None
-                         and ratio["upper95"] < efficiency["ratio_ceiling"])
+            if "decision_bounds" in ratio:
+                ratio["decision_bounds"].update(interval=None, lower=None, upper=None)
+        cost_upper = decision_bounds(ratio)["upper"] if ratio else None
+        quality_pass = tested["lower"] is not None and tested["lower"] > efficiency["yield_margin"]
+        cost_pass = cost_upper is not None and cost_upper < efficiency["ratio_ceiling"]
         efficiency_result = dict(criterion=efficiency, quality_lower95=contrast["lower95"], cost_ratio=ratio,
                                  quality_margin_passed=quality_pass, gpu_margin_passed=cost_pass,
                                  supported=can_claim and (historical or not useful_gain) and quality_pass and cost_pass)
+        if family_size > 1:
+            efficiency_result.update(decision_yield_lower=tested["lower"], decision_cost_upper=cost_upper)
     independent_singletons = len({key[0] for key in pairs}) == len(pairs)
     decision = {} if historical else dict(analysis=analysis, decision_reasons=reasons, semantic_harm=semantic_harm,
                                           ambiguous_publications=ambiguous_publications)

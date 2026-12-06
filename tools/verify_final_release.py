@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 from prima_act.benchmarks.data import file_hash
+from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo
 from prima_act.benchmarks.research_history import portable
-from prima_act.wire import encode, read_json, require
+from prima_act.wire import digest, encode, read_json, require
 
 from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, verify as verify_development
 
@@ -15,6 +16,7 @@ from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, verify as veri
 MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observations.json", "power-simulation.json",
            "task-ledger.json", "inventory.json", "manuscript.csv", "manuscript.md"} | {
                f"development/{name}" for name in DEVELOPMENT_FILES | {"manifest.json"}}
+SIMULATION = "full-decision-simulation-v2.json"
 
 
 def read(path):
@@ -52,6 +54,13 @@ def manuscript(root, project):
         rows.append(dict(study="New fixed-cap MuSiQue", endpoint=arm["arm"],
                          value=f"{sum(row['terminal'] == 'published' for row in arm['offers'])}/{len(arm['offers'])} publications",
                          source="packing-observations.json", interpretation="Same exposed answerable and insufficient group"))
+    if (root / SIMULATION).is_file():
+        simulation = read(root / SIMULATION)
+        null, = [row for row in simulation["outcomes"] if row["scenario"]["id"] == "joint-null"]
+        rate = null["rates"]["any_claim"]
+        rows.append(dict(study="Prospective planning fixture", endpoint="Any family decision under the joint null",
+                         value=f"{rate['events']}/{rate['draws']} simulated campaigns",
+                         source=SIMULATION, interpretation="Synthetic fixed-block planning scenario"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -65,11 +74,12 @@ def manuscript(root, project):
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
-    require(files.keys() == MEMBERS and {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
-            == MEMBERS | {"manifest.json"}, "unexpected public release members")
+    members = MEMBERS if manifest["schema"] == 1 else MEMBERS | {SIMULATION}
+    require(files.keys() == members and {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+            == members | {"manifest.json"}, "unexpected public release members")
     for name, pin in files.items():
         member = root / name
         require(not member.is_symlink() and member.resolve().is_relative_to(root.resolve()) and
@@ -92,6 +102,23 @@ def verify(root, project, expected=None):
             and inventory["model_wall_ns"] <= 5400 * 10**9, "model job wall ledger differs")
     ledger = read(root / "task-ledger.json")
     require([task["number"] for task in ledger["prior_tasks"]] == list(range(1, 27)), "historical task crosswalk is incomplete")
+    if manifest["schema"] == 2:
+        protocol = read(project / "configs" / SIMULATION)
+        summary = read(root / SIMULATION)
+        design = protocol["design"]
+        require(summary["schema"] == 2 and summary["protocol_sha256"] == digest(encode(protocol))
+                and summary["scope"] == "synthetic planning only" and summary["design"] == design
+                and [row["scenario"] for row in summary["outcomes"]] == protocol["scenarios"], "simulation protocol or scope differs")
+        trials = design["trials"]
+        offers = trials * design["family_size"] * design["planned_blocks"] * design["block_size"]
+        for row in summary["outcomes"]:
+            require(row["prescheduled_pairs"] == offers and type(row["missing_pairs"]) is int and 0 <= row["missing_pairs"] <= offers
+                    and row["rates"].keys() == set(SCENARIO_RATES)
+                    and all(type(rate["events"]) is int and 0 <= rate["events"] <= trials and rate == monte_carlo(rate["events"], trials)
+                            for rate in row["rates"].values())
+                    and max(row["rates"]["any_gain"]["events"], row["rates"]["any_efficiency"]["events"])
+                    <= row["rates"]["any_claim"]["events"] <= row["rates"]["any_gain"]["events"] + row["rates"]["any_efficiency"]["events"],
+                    "simulation counts or Monte Carlo uncertainty contradict the frozen plan")
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -111,8 +138,10 @@ def main():
         csv, report = manuscript(root, project)
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
-        files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in MEMBERS}
-        (root / "manifest.json").write_bytes(encode(dict(schema=1, files=files)))
+        version = 2 if (root / SIMULATION).is_file() else 1
+        members = MEMBERS | {SIMULATION} if version == 2 else MEMBERS
+        files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in members}
+        (root / "manifest.json").write_bytes(encode(dict(schema=version, files=files)))
     print(json.dumps(verify(root, project, args.expected_sha256), indent=2))
 
 

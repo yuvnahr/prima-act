@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "guarded-paired-planning-v2",
+  "design": {
+    "seed": 20261206,
+    "trials": 64,
+    "bootstrap_draws": 199,
+    "family_size": 4,
+    "planned_blocks": 24,
+    "available_blocks": 24,
+    "minimum_independent_blocks": 24,
+    "block_size": 8,
+    "seconds_per_arm_offer": 55.3,
+    "mixture": {"even": 0.5, "odd": 0.5}
+  },
+  "scenarios": [
+    {"id": "joint-null", "effect": 0, "discordance": 0.2, "correlation": 0, "cost_ratio": 1, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0},
+    {"id": "at-gain-margin", "effect": 0.03, "discordance": 0.2, "correlation": 0, "cost_ratio": 0.8, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0},
+    {"id": "above-margin-clustered", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0},
+    {"id": "reader-only-benefit", "effect": 0, "discordance": 0.2, "correlation": 0, "cost_ratio": 0.65, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0},
+    {"id": "semantic-harm", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0.01, "operational_failure": 0},
+    {"id": "operational-violation", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0.01},
+    {"id": "partial-observation", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8, "missing_pair": 0.02, "missing_cost": 0.01, "semantic_harm": 0, "operational_failure": 0},
+    {"id": "negative-effect", "effect": -0.02, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8, "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0}
+  ]
+}
