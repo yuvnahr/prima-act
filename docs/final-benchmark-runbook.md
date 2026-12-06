@@ -120,6 +120,8 @@ $authorization = @('--study-attestation', $approvedScope, '--study-attestation-s
 
 Later authorized historical confirmation continues to use the original endpoint and registration. Run this command only after the independent historical confirmation gates have cleared. Set a separate private target for the repeat.
 
+The confirmation freeze records the `guarded-v2` decision rule, simulation commitment and independently justified range of independent block counts. It checks the planned block count before writing a registration. The live primary launcher verifies the same values against the trusted power receipt. An estimation freeze uses its separate design, and the historical report option preserves the original interpretation.
+
 ```powershell
 & $controller -m prima_act.benchmarks primary --prepared $protectedPrepared --registration $confirmationRegistration `
     --library $library --models $models --worker-python $worker --device cuda --out $newPrivateConfirmation @authorization

@@ -716,6 +716,15 @@ def test_inconclusive_pilot_freezes_for_estimation_and_reports_archived_assumpti
     campaign_report(tmp_path, tmp_path / "report", archive)
     assert json.loads((tmp_path / "report" / "summary.json").read_bytes())["power"] == design["power"]
 
+    support = dict(decision_rule="guarded-v2", minimum_independent_blocks=30, available_independent_blocks=43, simulation_sha256="1" * 64)
+    confirmation = tmp_path / "confirmation.json"
+    with pytest.raises(ValueError, match="independently justified range"):
+        registration_module.freeze(tmp_path, pilot, calibration, confirmation, decision_support=support, **options)
+    (tmp_path / "census.json").write_bytes(encode(dict(hashes={name: file_hash(tmp_path / name) for name in names}, counts={"final": 300})))
+    monkeypatch.setattr(registration_module, "audit_pilot", lambda *_a, **_kw: {"discordance": 0.031})
+    registration_module.freeze(tmp_path, pilot, calibration, confirmation, decision_support=support, **(options | {"count": 300}))
+    assert json.loads(confirmation.read_bytes())["primary"]["decision_support"] == support
+
 
 def test_primary_plans_paired_schedules_before_serving(tmp_path, monkeypatch):
     records = [source(f"item{i}", "1", "Old value", "2022-01-01") for i in range(4)]
@@ -1200,7 +1209,8 @@ def test_wikimedia_capture_keeps_parent_chain_attribution_and_cached_bytes(tmp_p
 
 
 def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path):
-    from prima_act.benchmarks.natural_review import approved_inputs
+    from prima_act.benchmarks.natural_review import approved_inputs, authorized_inputs, verify_natural_inputs
+    from prima_act.benchmarks.quick_panels import run_natural
 
     origin = "2023-01-01T00:00:00Z"
     before = source("page", "101", "Profile is P1.", "2022-12-31T23:59:00Z")
@@ -1252,6 +1262,40 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     assert json.loads(inputs["development-public.json"])["trace_blocks"][0]["demands"] == [demand]
     assert json.loads(inputs["development-truth.json"])["d"]["by_revision"] == labels["d"]["by_revision"]
 
+    review_paths = [capture / f"{review['reviewer']}.json" for review in reviews]
+    for path, review in zip(review_paths, reviews, strict=True):
+        write_json(path, review)
+    schedule_path, registration_path, approval_path = (capture / name for name in ("schedule.json", "registration.json", "approval.json"))
+    write_json(schedule_path, schedule)
+    write_json(registration_path, registration)
+    approval = dict(schema=1, task="natural-development-v1", custodian="test custodian", approved_utc=origin,
+        task_owner_sha256="a" * 64, inputs={"capture": file_hash(capture / "receipt.json"), "packet": file_hash(packet),
+            "schedule": file_hash(schedule_path), "registration": file_hash(registration_path)},
+        reviewers={name: dict(person_sha256=letter * 64, response_sha256=file_hash(path))
+                   for name, letter, path in zip(("one", "two"), "bc", review_paths, strict=True)})
+    write_json(approval_path, approval)
+    authorized = (capture, packet, review_paths, schedule_path, registration_path, approval_path, file_hash(approval_path))
+    approved, planned = authorized_inputs(*authorized)
+    assert planned == 12
+    original_schedule = schedule_path.read_bytes()
+    schedule_path.write_bytes(original_schedule + b"\n")
+    with pytest.raises(ValueError, match="different capture, packet, schedule or registration bytes"):
+        authorized_inputs(*authorized)
+    schedule_path.write_bytes(original_schedule)
+    original_approval = approval_path.read_bytes()
+    same_person = json.loads(original_approval)
+    same_person["reviewers"]["two"]["person_sha256"] = same_person["reviewers"]["one"]["person_sha256"]
+    approval_path.write_bytes(encode(same_person))
+    with pytest.raises(ValueError, match="must identify independent people"):
+        authorized_inputs(*authorized[:-1], file_hash(approval_path))
+    approval_path.write_bytes(original_approval)
+    natural_assets = tmp_path / "natural"
+    natural_assets.mkdir()
+    for name, data in approved.items():
+        (natural_assets / name).write_bytes(data)
+    trusted_import = file_hash(natural_assets / "development-review.json")
+    assert verify_natural_inputs(natural_assets, trusted_import)["planned_cells"] == 12
+
     invalid = dict(dataset, trace_blocks=[dict(block, events=[dict(edit, arrival=1)])])
     with pytest.raises(ValueError, match="provider revision or timestamp"):
         natural_grid(invalid, labels, registration, file_hash(public))
@@ -1267,14 +1311,21 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
             assert len(records) == 100
 
         def attempt(self, demand, visible, snapshot, *_):
-            assert not (run / "B12" / "source-truth.json").exists()
+            assert not (self.output / "source-truth.json").exists()
             assert snapshot == 1 and ("page", "103") in visible
             assert set(demand) == {"id", "group", "question", "arrival", "deadline"}
             return dict(frontier=snapshot, dense_pool=sorted(visible), approved=None, charges={}, reason="fixture_decline")
 
     run = tmp_path / "run"
     stage = run / "B12"
-    assert natural_panel(public, truth, registration, stage, Engine()) == {"cells": 12, "offered": 12}
+    engine = Engine()
+    engine.output = tmp_path / "quick-natural"
+    quick_args = SimpleNamespace(stage_seconds=10, natural_mode="accelerated", source_block=None, count=1, out=engine.output)
+    quick_design = SimpleNamespace(settings=lambda: dict(registration), rate=20)
+    quick_receipt = run_natural(quick_args, {"data": tmp_path, "natural_review_manifest_sha256": trusted_import}, engine, quick_design)
+    assert len(quick_receipt["cells"]) == 2 and (engine.output / "source-truth.json").is_file()
+    engine.output = stage
+    assert natural_panel(public, truth, registration, stage, engine) == {"cells": 12, "offered": 12}
     write_json(run / "matrix.json", [dict(id="B12", status="partial")])
     out = tmp_path / "report"
     campaign_report(run, out)

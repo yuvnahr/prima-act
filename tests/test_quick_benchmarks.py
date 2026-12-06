@@ -199,26 +199,51 @@ def test_missing_optional_probe_keeps_short_cpu_and_rejects_campaign_report(tmp_
 
 
 def test_natural_mode_budget_keeps_whole_pairs_and_lists_expensive_windows(tmp_path, monkeypatch):
+    from prima_act.benchmarks.natural_review import replay_settings_sha256
+    from prima_act.benchmarks.pilot import SEEDS
+
     natural = tmp_path / "natural"
     natural.mkdir()
     write_json(natural / "development-public.json", {"provenance": "test"})
     write_json(natural / "development-truth.json", {})
+    write_json(natural / "development-attribution.json", {})
+    design = DevelopmentDesign("fixed64", NS, 10, {"device": "cpu"}, None)
+    import_manifest = natural / "development-review.json"
+    replay_settings = design.settings() | {"seeds": SEEDS}
+    write_json(import_manifest, dict(schema=1, purpose="natural-development-v1", approvals_sha256="a" * 64, planned_cells=4,
+        files={path.name: file_hash(path) for path in natural.glob("*.json")}, replay_settings_sha256=replay_settings_sha256(replay_settings)))
+    state = {"data": str(tmp_path), "natural_review_manifest_sha256": file_hash(import_manifest)}
     specs = [dict(key=f"{mode}-first-17-{arm}", block="first", mode=mode, seed=SEED,
                   source_window_ns=seconds * NS, demands=[{"deadline": seconds * NS}])
              for mode, seconds in (("accelerated", 2), ("natural", 300)) for arm in ("B", "C")]
     monkeypatch.setattr(quick_panels, "natural_grid", lambda *_: (specs, {"first": []}))
-    monkeypatch.setattr(quick_panels, "execute_grid", lambda out, grid, *_: grid)
+    monkeypatch.setattr(quick_panels, "execute_grid", lambda out, grid, *_, **__: grid)
     args = SimpleNamespace(out=tmp_path / "replay", count=1, source_block="first", stage_seconds=25,
                            natural_mode="accelerated")
-    design = DevelopmentDesign("fixed64", NS, 10, {"device": "cpu"}, None)
-    result = quick_panels.run_natural(args, {"data": str(tmp_path)}, None, design)
+    result = quick_panels.run_natural(args, state, None, design)
     assert len(result["cells"]) == 2 and result["natural_cells"] == 0
     args.out, args.natural_mode = tmp_path / "natural-replay", "natural"
     with pytest.raises(ValueError, match="fits"):
-        quick_panels.run_natural(args, {"data": str(tmp_path)}, None, design)
+        quick_panels.run_natural(args, state, None, design)
     coverage = json.loads((args.out / "coverage.json").read_bytes())
     assert {row["mode"] for row in coverage["omitted"]} == {"natural"}
     assert len(coverage["omitted"]) == 2
+
+
+@pytest.mark.parametrize("card,field", [("B05", "development_approval_sha256"), ("B12", "natural_review_manifest_sha256")])
+def test_direct_development_cli_cannot_take_approval_only_from_preflight(tmp_path, monkeypatch, capsys, card, field):
+    from prima_act.benchmarks import quick_work
+
+    preflight = tmp_path / "preflight.json"
+    write_json(preflight, {field: "a" * 64})
+    monkeypatch.setattr(sys, "argv", ["quick_work", card, "--preflight", str(preflight), "--out", str(tmp_path / "out" / "stage"),
+        "--models", "unused", "--worker-python", "unused", "--device", "cpu"])
+    monkeypatch.setattr(quick_work, "serving_worker", lambda *_: pytest.fail("approval-less preflight reached the worker"))
+    with pytest.raises(SystemExit) as stopped:
+        quick_work.main()
+    assert stopped.value.code == 2
+    assert "trusted approval digest separately from preflight" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell integration")

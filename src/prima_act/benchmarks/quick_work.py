@@ -158,21 +158,25 @@ def matched_specs(card, units, design, index, size):
     return [dict(spec, block=f"{index:03d}-{spec['block']}") for spec in specs]
 
 
-def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None):
+def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None, defer_scoring=False):
     if previous_grid:
         require((previous_grid / "grid.json").read_bytes() == encode(specs), "secondary retry has different grid inputs")
     seal(out, "grid.json", specs)
+    def capture():
+        for spec in specs:
+            path = out / spec["key"]
+            records = corpus_for(spec)
+            previous = previous_grid / spec["key"] if previous_grid else None
+            if previous and (previous / "sealed.json").is_file():
+                require((previous / "inputs.json").read_bytes() == encode(spec), "secondary prior seal input differs")
+                path = previous
+            else:
+                serving = reference if spec["worker"] == "registered" else start_alternate()
+                materialize_cell(path, spec, records, serving)
+            yield spec, path, records
+
     summaries = []
-    for spec in specs:
-        serving = reference if spec["worker"] == "registered" else start_alternate()
-        path = out / spec["key"]
-        records = corpus_for(spec)
-        previous = previous_grid / spec["key"] if previous_grid else None
-        if previous and (previous / "sealed.json").is_file():
-            require((previous / "inputs.json").read_bytes() == encode(spec), "secondary prior seal input differs")
-            path = previous
-        else:
-            materialize_cell(path, spec, records, serving)
+    for spec, path, records in list(capture()) if defer_scoring else capture():
         score = score_cell(path, records, labels_for(spec))
         trace = read(path / "trace.json")
         summaries.append(dict(key=spec["key"], arm=spec["arm_name"], block=spec["block"], seed=spec["seed"],
@@ -260,6 +264,8 @@ def main():
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
+    parser.add_argument("--development-approval-sha256")
+    parser.add_argument("--natural-review-manifest-sha256")
     parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
     parser.add_argument("--embedding-cache", type=Path)
     parser.add_argument("--cpu-readiness", action="store_true", help=argparse.SUPPRESS)
@@ -285,6 +291,12 @@ def main():
         parser.error("a historical anchor requires a secondary or stress card without a current pilot")
     if args.previous_grid and not (args.historical_schedule and args.card in {"B09", "B10", "B11"}):
         parser.error("grid recovery requires a committed secondary schedule")
+    approval_field = ("natural_review_manifest_sha256" if args.card == "B12" else
+                      "development_approval_sha256" if args.card in {"B05", "B08a-Software", "B08a-Legal", "B08b"} else None)
+    if approval_field:
+        expected = getattr(args, approval_field)
+        if not args.preflight or not expected or read(args.preflight).get(approval_field) != expected:
+            parser.error("scoped development work requires the trusted approval digest separately from preflight")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with ExitStack() as args.workers:

@@ -11,6 +11,7 @@ import subprocess
 
 from .quick_process import atomic_json
 from .quick_plan import SEED
+from .natural_review import verify_natural_inputs
 from .research_reservations import require_development_approval
 from ..wire import read_json
 
@@ -24,7 +25,7 @@ FILES = {
     "VersionQA Software": ("versionqa-software/evaluation.csv", "versionqa-software/chunks.parquet"),
     "VersionQA Legal": ("versionqa-legal/evaluation.csv", "versionqa-legal/chunks.parquet"),
     "LongMemEval": ("longmemeval/s.json",),
-    "Natural": ("natural/development-public.json", "natural/development-truth.json"),
+    "Natural": ("natural/development-public.json", "natural/development-truth.json", "natural/development-review.json"),
 }
 PUBLIC_PANELS = {"HotpotQA", "VersionQA Software", "VersionQA Legal", "LongMemEval"}
 
@@ -118,9 +119,11 @@ def inventory(args):
     registration = explicit_registration or args.data / "registration.json"
     locked = bool(explicit_registration) or registration.is_file()
     journal = getattr(args, "development_use_journal", None)
+    natural_pin = getattr(args, "natural_review_manifest_sha256", None)
     natural = []
     if not available["Natural"]:
         try:
+            verify_natural_inputs(args.data / "natural", natural_pin)
             public = json.loads((args.data / FILES["Natural"][0]).read_bytes())
             acceleration = public["acceleration"]
             if type(acceleration) is not int or acceleration <= 1:
@@ -158,6 +161,8 @@ def inventory(args):
                   {"datasets": known_data, "census": prepared / "census.json", "model": model,
                    "library": library, "panels": reservations, "panel_approval": approval_path, "alternate": alternate,
                    "development_correction": natural_labels, "protected_registration": registration if locked else None}.items() if path}
+    if available["Natural"] is None:
+        cache_pins["natural_review_manifest"] = natural_pin
     host_identity = dict(host)
     del host_identity["ram_available_bytes"]
     host_identity["gpu"] = [{key: val for key, val in gpu.items() if key != "free_mib"} for gpu in host["gpu"]]
@@ -168,6 +173,7 @@ def inventory(args):
                 alternate=str(alternate) if alternate.is_file() else None, locked_public_campaign=locked,
                 data=str(args.data), panels=str(reservations) if reservations else None, natural_windows=natural,
                 protected_registration=str(registration) if locked else None,
+                natural_review_manifest_sha256=natural_pin,
                 development_approval=str(approval_path) if approval_path else None,
                 development_approval_sha256=approval_sha, development_use_journal=str(journal or args.run / "development-use"),
                 shared_use_journal=bool(journal),

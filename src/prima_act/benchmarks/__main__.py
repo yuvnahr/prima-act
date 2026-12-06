@@ -74,10 +74,16 @@ def authorize_protected(args):
         require(args.estimation_only == (approved["mode"] == "estimation"), "freeze and authorization modes differ")
     if name in {"primary", "paired-study", "hotpot", "versionqa", "history", "natural"}:
         attested_stage(approved, root, "independent semantic reviews", portable_sha256=None)
-    if name == "primary" and approved["mode"] == "confirmation":
+    if name in {"freeze", "primary"} and approved["mode"] == "confirmation":
         portable = file_hash(project / "benchmark-readiness/20261204-acquisition/manifest.json")
-        for key in ("prospective power and design", "independent host replay"):
-            attested_stage(approved, root, key, portable_sha256=portable)
+        design = attested_stage(approved, root, "prospective power and design", portable_sha256=portable)
+        fields = ("decision_rule", "minimum_independent_blocks", "available_independent_blocks", "simulation_sha256")
+        design_support = {key: design[key] for key in fields}
+        approved = dict(approved, verified_decision_support=design_support)
+        if name == "primary":
+            attested_stage(approved, root, "independent host replay", portable_sha256=portable)
+            require(registration["primary"].get("decision_support") == design_support,
+                    "primary registration differs from the independently attested power design")
     action = approved["plan"]["operations"][name]
     paths = {}
     parameters = {}
@@ -385,7 +391,8 @@ def main(*, paired_session=None):
                             code_revision=code, count=args.count, design_effect=args.design_effect,
                             estimation_only=args.estimation_only, race_gate=args.race_gate,
                             alternate_models=args.alternate_models, natural_public=args.natural_public,
-                            natural_truth=args.natural_truth, transfer_development=transfer_binding)
+                            natural_truth=args.natural_truth, transfer_development=transfer_binding,
+                            decision_support=authorization[0].get("verified_decision_support"))
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)

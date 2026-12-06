@@ -12,6 +12,8 @@ from .data import file_hash, normalize, source, write_json
 from .datasets import checksum, sources
 from .musique import musique_panel, paired_musique
 from .natural import attribution_pin, natural_grid, natural_label
+from .natural_review import replay_settings_sha256, verify_natural_inputs
+from .pilot import SEEDS
 from .quick_plan import SEED
 from .quick_work import PURPOSE, execute_grid, prepare_development
 from .replay import NS
@@ -101,18 +103,24 @@ def beir_development(data, name, state, count):
 
 
 def run_natural(args, state, serving, design):
-    data = Path(state["data"])
-    public, truth = (data / "natural" / f"development-{key}.json" for key in ("public", "truth"))
-    dataset, labels = read(public), read(truth)
+    directory = Path(state["data"]) / "natural"
+    manifest_sha = state.get("natural_review_manifest_sha256")
+    manifest = verify_natural_inputs(directory, manifest_sha)
+    public, truth = (directory / f"development-{key}.json" for key in ("public", "truth"))
+    public_raw = public.read_bytes()
+    require(digest(public_raw) == manifest["files"][public.name], "development public source changed")
+    dataset = read_json(public_raw)
     if pin := attribution_pin(dataset):
-        attribution = data / "natural/development-attribution.json"
-        require(file_hash(attribution) == pin, "development source attribution changed")
+        attribution = (directory / "development-attribution.json").read_bytes()
+        require(digest(attribution) == pin, "development source attribution changed")
     else:
         attribution = None
     settings = design.settings()
-    settings["seeds"] = (SEED, 29, 43)  # Validate the stock grid before selecting whole development pairs.
-    specs, records = natural_grid(dataset, labels, settings, file_hash(public))
+    settings["seeds"] = SEEDS  # Validate the full grid before selecting development pairs.
+    require(replay_settings_sha256(settings) == manifest["replay_settings_sha256"], "B12 reviewed replay settings differ")
+    specs, records = natural_grid(dataset, None, settings, digest(public_raw))
     for spec in specs:
+        spec["worker"] = "registered"
         if "registration_sha256" in spec:
             spec["development_design_sha256"] = spec.pop("registration_sha256")
     admitted, omitted = [], []
@@ -136,14 +144,27 @@ def run_natural(args, state, serving, design):
                 omitted.extend(dict(key=spec["key"], mode=mode, reason="source window and model work do not fit",
                                     paired_forecast_seconds=cost) for spec in pair)
     args.out.mkdir()
-    for name, path in (("source-public.json", public), ("source-truth.json", truth),
-                       ("source-attribution.json", attribution)):
-        if path:
-            (args.out / name).write_bytes(path.read_bytes())
-    write_json(args.out / "coverage.json", dict(omitted=omitted, pair_forecasts=pair_costs))
+    (args.out / "source-public.json").write_bytes(public_raw)
+    if attribution:
+        (args.out / "source-attribution.json").write_bytes(attribution)
+    write_json(args.out / "coverage.json", dict(omitted=omitted, pair_forecasts=pair_costs, review_manifest_sha256=manifest_sha))
     require(admitted, "neither accelerated nor natural pair fits this stage budget")
-    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], lambda _: natural_label(labels), serving)
-    return dict(cells=items, omitted=omitted, natural_cells=sum(spec["mode"] == "natural" for spec in admitted))
+    label = None
+
+    def labels_for(_):
+        nonlocal label
+        if label is None:
+            raw_truth = truth.read_bytes()
+            require(digest(raw_truth) == manifest["files"][truth.name], "development review truth changed after inference")
+            labels = read_json(raw_truth)
+            natural_grid(dataset, labels, settings, digest(public_raw))
+            (args.out / "source-truth.json").write_bytes(raw_truth)
+            label = natural_label(labels)
+        return label
+
+    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], labels_for, serving, defer_scoring=True)
+    return dict(cells=items, omitted=omitted, review_manifest_sha256=manifest_sha,
+                natural_cells=sum(spec["mode"] == "natural" for spec in admitted))
 
 
 def run_panel(args, worker, serving, design):

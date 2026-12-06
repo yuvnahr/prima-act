@@ -135,6 +135,7 @@ def arguments():
                  "protected-registration", "development-use-journal"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--development-approval-sha256")
+    parser.add_argument("--natural-review-manifest-sha256")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--profile", choices=("legacy-v1", "development-v2"), default="legacy-v1")
     parser.add_argument("--plan-only", action="store_true")

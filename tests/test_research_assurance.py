@@ -17,7 +17,8 @@ def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_pat
         "independent semantic reviews": {"unresolved": 0, "independent_coordinator_verified": True},
         "protected replay and exclusions": {"unresolved_exposures": [], "intersections": [], "identity_frame_sha256": "2" * 64},
         "independent host replay": {"executing_host_sha256": "3" * 64, "origin_host_sha256": "4" * 64, "portable_sha256": "5" * 64},
-        "prospective power and design": {"minimum_independent_blocks": 120, "available_independent_blocks": 123, "simulation_sha256": "6" * 64},
+        "prospective power and design": {"decision_rule": "guarded-v2", "minimum_independent_blocks": 120,
+                                          "available_independent_blocks": 123, "simulation_sha256": "6" * 64},
         "approval to execute": {"allowed_purpose": "confirmation", "authorized": True},
         "audited run": {"sealed_schedule_sha256": "8" * 64, "independent_audit_sha256": "9" * 64, "audited_cells": 2},
         "powered campaign evidence": {"observed_harm": 0, "missing_pairs": 0, "decision": "efficiency", "audited_decision_sha256": "7" * 64},
@@ -38,6 +39,11 @@ def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_pat
             stages[name] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, name, portable_sha256="5" * 64)}
     phases = assurance.study_state(stages, "confirmation")
     assert phases["approved_to_run"]["status"] == "PASS"
+    power = stages["prospective power and design"]["evidence"]
+    assert power["decision_rule"] == "guarded-v2" and power["minimum_independent_blocks"] == 120
+    before_power = {key: value for key, value in stages.items() if key != "prospective power and design"}
+    assert assurance.study_state(before_power, "confirmation")["eligible_to_freeze"]["missing"] == ["prospective power and design"]
+    assert assurance.study_state(before_power, "estimation")["eligible_to_freeze"]["status"] == "PASS"
     assert phases["run_audited"]["missing"] == ["audited run"]
     assert phases["claim_supported"]["missing"] == ["audited run", "powered campaign evidence"]
     stages["audited run"] = {"status": "PASS", "evidence": assurance.attested_stage(trusted, root, "audited run", portable_sha256="5" * 64)}

@@ -15,6 +15,8 @@ FACT = re.compile(r"(?:distance|mass|velocity|period|temperature|surface|density
                   r"radius|diameter|latitude|longitude|attendance|teams|events|nations|capacity|year|date|duration)")
 PROSE = re.compile(r"^[A-Z][^{}<>=\r\n]{29,499}$", re.MULTILINE)
 NUMBER = re.compile(r"(?<!\w)\d+(?:[,.]\d+)*(?!\w)")
+PIN = re.compile(r"[0-9a-f]{64}")
+REPLAY_FILES = {"development-public.json", "development-truth.json", "development-attribution.json"}
 
 
 def checked_capture(capture):
@@ -257,6 +259,65 @@ def approved_inputs(capture, packet_path, reviews, schedule, registration):
             "development-attribution.json": attribution}, len(grid)
 
 
+def replay_settings_sha256(registration):
+    from .pilot import SEEDS
+
+    return digest(encode(dict(caps=registration["caps"], seeds=registration.get("seeds", SEEDS),
+                              deadline_ns=registration["primary"]["deadline_ns"], fixed=registration["primary"]["fixed"])))
+
+
+def authorized_inputs(capture, packet_path, review_paths, schedule_path, registration_path, approval_path, expected_sha256):
+    from .natural import timestamp
+
+    raw = approval_path.read_bytes()
+    require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256) and digest(raw) == expected_sha256,
+            "independent natural review approval differs from the trusted digest")
+    approval = read_json(raw)
+    require(type(approval["schema"]) is int and approval["schema"] == 1 and approval["task"] == "natural-development-v1"
+            and isinstance(approval["custodian"], str) and approval["custodian"].strip(), "invalid natural review approval")
+    timestamp(approval["approved_utc"])
+    paths = {"capture": capture / "receipt.json", "packet": packet_path, "schedule": schedule_path, "registration": registration_path}
+    payloads = {key: path.read_bytes() for key, path in paths.items()}
+    require(approval["inputs"] == {key: digest(data) for key, data in payloads.items()},
+            "natural review approval names different capture, packet, schedule or registration bytes")
+    people = [row["person_sha256"] for row in approval["reviewers"].values()]
+    require(PIN.fullmatch(approval["task_owner_sha256"]) and len(people) == len(set(people)) >= 2
+            and approval["task_owner_sha256"] not in people and all(PIN.fullmatch(pin) for pin in people),
+            "natural reviews must identify independent people")
+    reviews = {}
+    for path in review_paths:
+        raw_response = path.read_bytes()
+        response = read_json(raw_response)
+        reviewer = response["reviewer"]
+        timestamp(response["reviewed_utc"])
+        require(reviewer not in reviews and digest(raw_response) == approval["reviewers"].get(reviewer, {}).get("response_sha256"),
+                "duplicate or unauthenticated natural review")
+        reviews[reviewer] = response
+    require(reviews.keys() == approval["reviewers"].keys(), "authorized natural review submission is missing")
+    registration = read_json(payloads["registration"])
+    result, cells = approved_inputs(capture, packet_path, list(reviews.values()), read_json(payloads["schedule"]), registration)
+    require(all(file_hash(path) == approval["inputs"][key] for key, path in paths.items()),
+            "natural review input bytes changed during import")
+    result["development-review.json"] = encode(dict(schema=1, purpose="natural-development-v1", approvals_sha256=expected_sha256,
+        files={name: digest(data) for name, data in result.items()}, planned_cells=cells,
+        replay_settings_sha256=replay_settings_sha256(registration)))
+    return result, cells
+
+
+def verify_natural_inputs(data, expected_sha256):
+    require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256), "B12 needs an independently verified import manifest digest")
+    raw = (data / "development-review.json").read_bytes()
+    require(digest(raw) == expected_sha256, "B12 review import manifest differs from the trusted digest")
+    manifest = read_json(raw)
+    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and manifest["purpose"] == "natural-development-v1"
+            and PIN.fullmatch(manifest["approvals_sha256"]) and manifest["files"].keys() == REPLAY_FILES
+            and PIN.fullmatch(manifest["replay_settings_sha256"])
+            and type(manifest["planned_cells"]) is int and manifest["planned_cells"] > 0,
+            "invalid B12 review import manifest")
+    require(all(file_hash(data / name) == pin for name, pin in manifest["files"].items()), "B12 imported bytes changed")
+    return manifest
+
+
 def main():
     import json
 
@@ -270,16 +331,18 @@ def main():
     parser.add_argument("--schedule", type=Path, help="operator-approved schedule for a separate local import")
     parser.add_argument("--registration", type=Path, help="prospective replay settings used by the real grid validator")
     parser.add_argument("--import-out", type=Path, help="new restricted directory for approved inputs")
+    parser.add_argument("--review-approval", type=Path, help="independently approved capture, schedule and review receipts")
+    parser.add_argument("--review-approval-sha256", help="trusted SHA-256 of the review approval")
     parser.add_argument("--view", nargs=2, metavar=("CANDIDATE", "REVISION"))
     args = parser.parse_args()
     path = args.out / "packet.json"
-    if args.import_out or args.schedule or args.registration:
-        if not all((args.import_out, args.schedule, args.registration, args.review)):
-            parser.error("approved import needs --import-out, --schedule, --registration, and independent --review forms")
+    if args.import_out or args.schedule or args.registration or args.review_approval or args.review_approval_sha256:
+        if not all((args.import_out, args.schedule, args.registration, args.review, args.review_approval, args.review_approval_sha256)):
+            parser.error("approved import needs capture, schedule, registration, independent review forms and trusted approval")
         from tempfile import TemporaryDirectory
 
-        inputs, cells = approved_inputs(args.capture, path, [read_json(review.read_bytes()) for review in args.review],
-                                       read_json(args.schedule.read_bytes()), read_json(args.registration.read_bytes()))
+        inputs, cells = authorized_inputs(args.capture, path, args.review, args.schedule, args.registration,
+                                         args.review_approval, args.review_approval_sha256)
         target = args.import_out.resolve()
         require(not target.exists(), "approved input import needs a new directory")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -289,7 +352,7 @@ def main():
             for name, raw in inputs.items():
                 (stage / name).write_bytes(raw)
             stage.rename(target)
-        print(f"Verified approved B12 inputs for {cells} planned cells")
+        print(json.dumps(dict(planned_cells=cells, manifest_sha256=digest(inputs["development-review.json"]))))
         return
     if args.review or args.view:
         packet = read_json(path.read_bytes())

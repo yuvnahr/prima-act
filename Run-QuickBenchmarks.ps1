@@ -22,6 +22,7 @@ param(
     [ValidatePattern('^[0-9a-f]{64}$')][string]$DevelopmentApprovalSha256,
     [string]$ProtectedRegistration,
     [string]$DevelopmentUseJournal,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$NaturalReviewManifestSha256,
     [string]$AlternateModels,
     [ValidateSet('legacy-v1', 'development-v2')][string]$Profile = 'legacy-v1',
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$')][string]$RunId,
@@ -70,6 +71,7 @@ foreach ($item in @(@('prepared', $Prepared), @('worker-python', $WorkerPython),
     if ($item[1]) { $arguments += @(('--' + $item[0]), (Resolve-QuickPath $item[1])) }
 }
 if ($DevelopmentApprovalSha256) { $arguments += @('--development-approval-sha256', $DevelopmentApprovalSha256) }
+if ($NaturalReviewManifestSha256) { $arguments += @('--natural-review-manifest-sha256', $NaturalReviewManifestSha256) }
 if ($PlanOnly) { $arguments += '--plan-only' }
 if ($IncludeCertificates) { $arguments += '--include-certificates' }
 

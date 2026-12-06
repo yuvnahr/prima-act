@@ -4,7 +4,6 @@ from pathlib import Path
 import re
 
 from ..wire import digest, encode, read_json, require
-from .data import file_hash
 
 
 PIN = re.compile(r"[0-9a-f]{64}")
@@ -45,8 +44,10 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
     relative = Path(link["path"])
     target = directory / relative
     require(not relative.is_absolute() and not target.is_symlink() and target.resolve().is_relative_to(directory.resolve())
-            and PIN.fullmatch(link["sha256"]) and file_hash(target) == link["sha256"], "attested study receipt changed")
-    row = read_json(target.read_bytes())
+            and PIN.fullmatch(link["sha256"]), "attested study receipt changed")
+    raw = target.read_bytes()
+    require(digest(raw) == link["sha256"], "attested study receipt changed")
+    row = read_json(raw)
     require(type(row["schema"]) is int and row["schema"] == 1 and row["stage"] == name
             and row["source_revision"] == attestation["source_revision"] and row["scope_sha256"] == attestation["scope_sha256"]
             and row["scope"] == attestation["scope"], "stage receipt is from a different study scope")
@@ -64,7 +65,8 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
                 and PIN.fullmatch(row["origin_host_sha256"]) and row["portable_sha256"] == portable_sha256,
                 "distinct independent host replay or exact portable digest missing")
     elif name == "prospective power and design":
-        require(type(row["minimum_independent_blocks"]) is int and row["minimum_independent_blocks"] >= 3
+        require(row["decision_rule"] == "guarded-v2"
+                and type(row["minimum_independent_blocks"]) is int and row["minimum_independent_blocks"] >= 3
                 and type(row["available_independent_blocks"]) is int and row["available_independent_blocks"] >= row["minimum_independent_blocks"]
                 and PIN.fullmatch(row["simulation_sha256"]),
                 "prospective power and realized independent group availability are insufficient")
@@ -83,6 +85,9 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
                    evidence="authenticated independent attestation")
     if name == "protected replay and exclusions":
         receipt["identity_frame_sha256"] = row["identity_frame_sha256"]
+    if name == "prospective power and design":
+        for key in ("decision_rule", "minimum_independent_blocks", "available_independent_blocks", "simulation_sha256"):
+            receipt[key] = row[key]
     return receipt
 
 
@@ -97,9 +102,11 @@ def study_state(stages, mode):
     inputs = ("portable bundle", "prepared WikiFactDiff", "model bytes")
     development = (*inputs, "private development kit")
     freeze = (*development, "protected replay and exclusions", "independent semantic reviews")
+    if mode == "confirmation":
+        freeze += ("prospective power and design",)
     approval = (*freeze, "approval to execute")
     if mode == "confirmation":
-        approval += ("prospective power and design", "independent host replay")
+        approval += ("independent host replay",)
     audited = (*approval, "audited run")
     return dict(inputs_verified=state(inputs), development_available=state(development), eligible_to_freeze=state(freeze),
                 approved_to_run=state(approval), run_audited=state(audited), claim_supported=(state((*audited, "powered campaign evidence"))

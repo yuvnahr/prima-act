@@ -74,7 +74,7 @@ The pilot frame is in [research-natural-pilot.json](../configs/research-natural-
 
 Give each reviewer a separate copy of `packet.json` and `review-form.json`. Keep `proposals.local.json` with the coordinator. Use `--view <candidate> <revision>` for the pinned excerpt and absolute Unicode code-point offset. Have reviewers enter an independent acceptance or rejection, aliases and exact cited text in each accepted revision, plus their attributable ID and timestamp. Use repeated `--review <completed-form.json>` arguments to validate receipts and produce the disagreement queue. Retain signed reviews locally. The verifier checks the evidence bytes and reported reviewer identities. Repository publication carries aggregate coverage and commitments.
 
-Generate a packet with `--complete-lineages` for replay admission. An approved schedule file contains schema 1, `packet_sha256`, `approved_by`, `approved_utc` and a `demands` array. Each demand contains its `candidate` ID and `arrival_ns` relative to its block's provider window. These are operator-scheduled arrivals. The importer requires two common reviewers to agree across every captured revision of each scheduled candidate. It validates the natural and accelerated grids before writing the three files to a new restricted directory.
+Generate a packet with `--complete-lineages` for replay admission. An approved schedule file contains schema 1, `packet_sha256`, `approved_by`, `approved_utc` and a `demands` array. Each demand contains its `candidate` ID and `arrival_ns` relative to its block's provider window. These are operator-scheduled arrivals. The custodian supplies a separately trusted approval digest. The approval has schema 1, task `natural-development-v1`, `custodian`, UTC `approved_utc`, and `task_owner_sha256`. Its `inputs` binds the raw SHA-256 of the `capture` receipt, `packet`, `schedule` and `registration`. Its `reviewers` map binds each reviewer’s distinct `person_sha256` and exact `response_sha256`. The importer requires two common reviewers to agree across every captured revision of each scheduled candidate. It validates the natural and accelerated grids before writing the pinned inputs and import manifest to a new restricted directory.
 
 ```powershell
 & $python -m prima_act.benchmarks.natural_review --capture runs/research-natural/prospective-capture `
@@ -82,8 +82,11 @@ Generate a packet with `--complete-lineages` for replay admission. An approved s
 & $python -m prima_act.benchmarks.natural_review --capture runs/research-natural/prospective-capture `
     --out runs/research-natural/prospective-review --review private/review-a.json --review private/review-b.json `
     --schedule private/b12-approved-schedule.json --registration private/b12-replay-settings.json `
+    --review-approval $privateReviewApproval --review-approval-sha256 $trustedReviewApprovalSha256 `
     --import-out private/approved/natural
 ```
+
+For a later authorized quick B12 run, install the verified import under the dataset root’s `natural/` directory. Use the independently verified digest of `development-review.json` as `-NaturalReviewManifestSha256`. The quick path checks the approved deadline, caps, primary depth and repeats, schedules the public workload and seals every admitted inference trace before loading scoring truth. Unresolved or unapproved candidates stay outside the live workload.
 
 From the clean acquisition revision, follow the [precommitted matched run](research-diagnostic-plan.md). Use `--report-only` with the same arguments to independently replay retained cells. The Run 2 raw seal command needs the authorized local output tree. The portable command needs only a clone.
 

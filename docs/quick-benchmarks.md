@@ -138,13 +138,15 @@ Use `VersionQA Software`, `VersionQA Legal` or `LongMemEval` as the key
 and hash the corresponding `evaluation.csv` or `longmemeval/s.json`.
 For VersionQA the IDs are the released evaluation row keys written by the
 VersionQA census (`sha256` of canonical JSON `[1-based row, category, question]`).
-When a campaign registration exists, a reservation also needs the operator's
-`disjoint_from_locked_campaign` attestation. Preserve the same approved file
-for before/after comparison. Without the required reservation, the matrix
-marks those cohorts unavailable. Optional correction labels go in
-`labels/development-correction-natural.json`. B12 expects dedicated
-`natural/development-public.json` and `natural/development-truth.json` and the
-corresponding `natural/development-attribution.json` when pinned by the source.
+When a protected campaign registration exists, the independent development
+approval must bind its exclusion record. Pass a relocated registration with
+`-ProtectedRegistration`. For schema 3 registration, also pass the shared
+private directory with `-DevelopmentUseJournal`. Preserve the same approved
+reservation when comparing runs. Optional correction labels go in
+`labels/development-correction-natural.json`. For B12, place the four verified
+review import files under `natural/` and pass the trusted
+`-NaturalReviewManifestSha256`. The matrix marks unavailable inputs without
+launching their panels. [Review and reservation instructions](acquisition-runbook.md)
 
 ## Regenerate and read the report
 

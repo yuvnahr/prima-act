@@ -241,6 +241,10 @@ class Scheduler:
                           "--pilot", self.run / "B02/pilot.json")
         if state.get("alternate"):
             command.extend(("--alternate-models", state["alternate"]))
+        if card in {"B05", "B08a-Software", "B08a-Legal", "B08b"} and (approval := getattr(self.args, "development_approval_sha256", None)):
+            command.extend(("--development-approval-sha256", approval))
+        if card == "B12" and (review := getattr(self.args, "natural_review_manifest_sha256", None)):
+            command.extend(("--natural-review-manifest-sha256", review))
         if self.v2:
             command.extend(("--profile", V2, "--embedding-cache", self.run.parent / ".canonical-embeddings"))
         return command
