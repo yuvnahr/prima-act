@@ -175,8 +175,8 @@ def protected_transfer(args, authorization):
     return binding, schedule
 
 
-def serving_worker(args, manifest=None):
-    script = Path(__file__).resolve().parents[3] / "tools" / "model_worker.py"
+def serving_worker(args, manifest=None, *, script=None):
+    script = script or Path(__file__).resolve().parents[3] / "tools" / "model_worker.py"
     log = args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
     return Worker(args.worker_python.resolve(), script, manifest or args.models, log, args.device)
 

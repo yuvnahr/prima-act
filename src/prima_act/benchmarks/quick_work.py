@@ -275,6 +275,7 @@ def main():
     parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
     parser.add_argument("--beir-live-stride", type=int, help="time every Nth selected BEIR offer on a prepared index")
     parser.add_argument("--beir-timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
+    parser.add_argument("--beir-worker-script", type=Path, help="historical B04 worker bound to the existing model check")
     parser.add_argument("--musique-exclude", type=Path, help="exclude whole train groups from a verified historical MuSiQue panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
     parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
@@ -284,7 +285,8 @@ def main():
         parser.error(f"--certificate-unit is required for {PANEL} only")
     if args.cpu_readiness and (args.card != "Model" or args.device != "cpu"):
         parser.error("--cpu-readiness requires the CPU Model callback")
-    if (args.beir_live_all or args.beir_live_stride is not None or args.beir_timing_profile != "legacy-v1") and not args.card.startswith("B04-"):
+    if (args.beir_live_all or args.beir_live_stride is not None or args.beir_worker_script
+            or args.beir_timing_profile != "legacy-v1") and not args.card.startswith("B04-"):
         parser.error("BEIR timing options require a B04 corpus")
     if args.beir_live_stride is not None and (args.beir_live_all or args.beir_live_stride < 1):
         parser.error("--beir-live-stride must be positive and cannot be combined with --beir-live-all")
@@ -303,9 +305,15 @@ def main():
             parser.error("scoped development work requires the trusted approval digest separately from preflight")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
+    if args.beir_worker_script:
+        check = read(args.model_check)
+        require(check["status"] == "model_callbacks_verified" and
+                file_hash(args.beir_worker_script) == check["model"]["worker_sha256"],
+                "historical B04 worker differs from the verified callback receipt")
     with ExitStack() as args.workers:
         print(f"{args.card}: verify the pinned worker and model files", flush=True)
-        worker = args.workers.enter_context(serving_worker(args))
+        worker = args.workers.enter_context(serving_worker(args, script=args.beir_worker_script)
+                                            if args.beir_worker_script else serving_worker(args))
         print(f"{args.card}: worker profile ready on {worker.provenance['device']}", flush=True)
         if args.card != "Model":
             check = read(args.model_check)

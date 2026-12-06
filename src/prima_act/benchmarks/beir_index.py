@@ -206,17 +206,26 @@ def main():
     parser.add_argument("--storage-bytes", type=int, default=256 * 1024**2)
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100"), default="legacy-first-shard")
+    parser.add_argument("--worker-script", type=Path, help="historical worker for verified index restore")
+    parser.add_argument("--model-check", type=Path, help="existing callback receipt for a historical worker")
     parser.add_argument("--out", type=Path, help="write the index and parity receipt")
     args = parser.parse_args()
     diverse = args.parity == "diverse-top100"
     if diverse and not args.verify_only:
         parser.error("diverse parity requires a previously prepared complete index")
+    if args.worker_script and not (args.verify_only and args.model_check):
+        parser.error("historical worker requires verified restore and a callback receipt")
     archive, split, records, questions, _ = beir_development(args.data, args.name, {"panels": None}, 3 if diverse else 1,
                                                               defer_qrels=True)
     archive_sha256 = file_hash(archive)
-    script = Path(__file__).resolve().parents[3] / "tools/model_worker.py"
+    script = args.worker_script or Path(__file__).resolve().parents[3] / "tools/model_worker.py"
+    check = read_json(args.model_check.read_bytes()) if args.model_check else None
+    if check:
+        require(check["status"] == "model_callbacks_verified" and file_hash(script) == check["model"]["worker_sha256"],
+                "BEIR worker differs from the verified callback receipt")
     args.log.parent.mkdir(parents=True, exist_ok=True)
     with Worker(args.worker_python.resolve(), script, args.models, args.log, args.device) as worker:
+        require(not check or worker.provenance == check["model"], "BEIR verified runtime differs")
         result = install_index(args.data / "beir/index" / args.name, records, worker, archive_sha256,
                                build=not args.verify_only, storage_bytes=args.storage_bytes)
         if diverse:
