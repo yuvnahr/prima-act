@@ -8,7 +8,7 @@ from .components import judged_metrics
 from .data import file_hash, write_json
 from .pilot import SEEDS, select_units
 from .pilot_audit import audit_pilot
-from .research_reservations import freeze_exclusions
+from .research_reservations import WIKI_PANEL, freeze_exclusions
 from .retrieval import rerank
 from .statistics import binomial_upper, power
 
@@ -16,6 +16,39 @@ from .statistics import binomial_upper, power
 CALIBRATION_GROUPS = 512
 CALIBRATION_TARGET = 0.01
 CALIBRATION_POLICY = "BOOST family 0, threshold 0.30"
+WIKI_OPERATIONS = {"freeze", "calibrate", "primary", "secondary"}
+
+
+def wiki_exposure_commitment(binding):
+    row = binding["panels"][WIKI_PANEL]
+    return dict(registry_sha256=binding["registry_sha256"], journal_sha256=binding["journal_sha256"],
+                source_sha256=row["source_sha256"], frame_sha256=row["frame_sha256"])
+
+
+def verify_wiki_schedule(prepared, binding, rosters):
+    """Match the planned public offers against the authenticated native family frame."""
+    panel = binding["panels"][WIKI_PANEL]
+    census = read_json((prepared / "census.json").read_bytes())
+    require(census["raw_sha256"] == panel["source_sha256"], "prepared WikiFactDiff release differs from the registry")
+    locked = panel["locked_groups"]
+    split_groups = {}
+    for split, count, seed in rosters:
+        require(split in {"calibration", "final"} and type(count) is int and count > 0 and type(seed) is int,
+                "invalid protected WikiFactDiff schedule dimensions")
+        name = f"{split}.public.json"
+        raw = (prepared / name).read_bytes()
+        require(digest(raw) == census["hashes"][name], f"prepared WikiFactDiff public split changed: {split}")
+        public = read_json(raw)
+        require(len({unit["id"] for unit in public["units"]}) == len(public["units"]),
+                "duplicate WikiFactDiff public lineage")
+        units = select_units(public, count, seed=seed)
+        require(len(units) == count and all(unit["id"] in locked for unit in units),
+                f"WikiFactDiff {split} schedule includes unapproved or exposed identities")
+        families = {locked[unit["id"]] for unit in units}
+        require(len(families) == count, f"WikiFactDiff {split} schedule repeats a connected family")
+        split_groups.setdefault(split, set()).update(families)
+    require(not split_groups.get("calibration", set()) & split_groups.get("final", set()),
+            "WikiFactDiff calibration and final schedules share a connected family")
 
 
 def calibration_inputs(root, count):
@@ -102,13 +135,14 @@ def calibration_report(root):
     result = dict(planned=count, observed=len(rows), status="incomplete", observed_harms=harms,
                   harm_count_lower=harms, harm_count_upper=harms + count - len(rows))
     if receipt is not None:
-        require(len(rows) == count and receipt["rows"] == rows and receipt["model"] == plan["model"],
-                "calibration receipt differs from its observation ledger or model")
+        require(len(rows) == count and receipt["rows"] == rows and receipt["model"] == plan["model"]
+                and receipt.get("wiki_exposure") == plan.get("wiki_exposure"),
+                "calibration receipt differs from its observation ledger, model or exposure commitment")
         result.update(audit_calibration(receipt, root / "inputs", count=count), status="complete/audited")
     return result
 
 
-def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS):
+def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposure=None):
     from .cells import seal
 
     prepared, out = Path(prepared), Path(out)
@@ -122,8 +156,9 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS):
     (archived / "corpus.public.json").write_bytes(corpus)
     terminals = out / "observations"
     terminals.mkdir()
+    scope = {} if wiki_exposure is None else {"wiki_exposure": wiki_exposure}
     write_json(out / "plan.json", dict(data=pins, model=worker.provenance, policy=CALIBRATION_POLICY,
-                                      offers=[dict(id=unit["id"], group=unit["group"]) for unit in units]))
+                                      offers=[dict(id=unit["id"], group=unit["group"]) for unit in units], **scope))
     observations = []
     for i, unit in enumerate(units, 1):
         print(f"Progress {i}/{count} {unit['id']}", flush=True)
@@ -135,7 +170,7 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS):
         seal(terminals, f"{i:04d}.json", row)
         observations.append(row)
     receipt = dict(calibration_decision(observations), model=worker.provenance, calibration_sha256=pins["calibration.public.json"],
-                   corpus_sha256=pins["corpus.public.json"], rows=observations)
+                   corpus_sha256=pins["corpus.public.json"], rows=observations, **scope)
     audit_calibration(receipt, archived, count=count)
     seal(out, "receipt.json", receipt)
     return receipt
@@ -167,6 +202,9 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
     draft = read_json((pilot_root / "pilot.json").read_bytes())
     calibration_receipt = read_json(Path(calibration_path).read_bytes())
     require(calibration_receipt["model"] == draft["model"], "pilot and calibration models differ")
+    if transfer_development and WIKI_PANEL in transfer_development["panels"]:
+        require(calibration_receipt.get("wiki_exposure") == wiki_exposure_commitment(transfer_development),
+                "calibration exposure commitment differs from the frozen WikiFactDiff study")
     pilot_audit = audit_pilot(prepared, pilot_root, require_full=True)
     calibration_audit = audit_calibration(calibration_receipt, prepared, count=CALIBRATION_GROUPS)
     census = read_json((prepared / "census.json").read_bytes())

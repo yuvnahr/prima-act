@@ -18,7 +18,8 @@ from .research_assurance import (PREPARED_WIKI_CARDS, PRIVATE_DEVELOPMENT_CARDS,
                                  open_attestation, study_state)
 from .research_bundle import verify_bundle
 from .research_history import RUN, raw_seals
-from .research_reservations import MUSIQUE_PANEL, build as reserve, verify_exposure_registry
+from .registration import WIKI_OPERATIONS
+from .research_reservations import MUSIQUE_PANEL, WIKI_PANEL, build as reserve, verify_exposure_registry
 from .versionqa_sources import coordinates, verify_saved
 from .quick_process import atomic_json
 
@@ -157,6 +158,8 @@ def assess(options, rows, project):
                 require(panel in sources, "protected BEIR study lacks exposure history for its registered corpus")
             if "musique" in operations:
                 require(MUSIQUE_PANEL in sources, "protected MuSiQue study lacks exposure history")
+            if WIKI_OPERATIONS.intersection(operations):
+                require(WIKI_PANEL in sources, "protected WikiFactDiff study lacks authenticated exposure history")
             if not sources:
                 return evidence
             registry, journal = options.exposure_registry, options.development_use_journal

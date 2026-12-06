@@ -7,7 +7,8 @@ from prima_act.benchmarks import research_assurance as assurance
 from prima_act.benchmarks import __main__ as benchmark_cli
 from prima_act.benchmarks import research_reservations
 from prima_act.benchmarks.components import beir_inputs
-from prima_act.benchmarks.data import file_hash
+from prima_act.benchmarks.data import COHORTS, file_hash
+from prima_act.benchmarks.registration import verify_wiki_schedule
 from prima_act.wire import digest, encode
 
 
@@ -178,9 +179,61 @@ def test_transfer_freeze_cannot_omit_all_exposure_inputs():
     args = SimpleNamespace(command="freeze", exposure_registry=None, development_use_journal=None, reservation_data=None,
                            development_reservations=None, reservation_lock_identities=None)
     authorization = {"scope": ["B07", "B08b"], "mode": "estimation", "plan": {"operations": {"freeze": {}}}}
-    with pytest.raises(ValueError, match="missing required protected transfer histories"):
+    with pytest.raises(ValueError, match="needs an authenticated exposure registry"):
         benchmark_cli.protected_transfer(args, (authorization, "a" * 64))
-    assert benchmark_cli.protected_transfer(args, (authorization | {"scope": ["B07"]}, "a" * 64)) == (None, None)
+    with pytest.raises(ValueError, match="needs an authenticated exposure registry"):
+        benchmark_cli.protected_transfer(args, (authorization | {"scope": ["B07"]}, "a" * 64))
+
+
+def test_wiki_registry_checks_five_histories_and_exact_scheduled_families(tmp_path, monkeypatch):
+    raw = tmp_path / "legacy.parquet"
+    raw.write_bytes(b"fixture raw identity frame")
+
+    def records(path, *, columns):
+        assert path == raw and "objects" not in columns
+        return [dict(subject={"id": "Q1", "label": "Object"}, relation={"id": rel, "label": rel},
+                     is_replace=True, relation_is_temp_func=True, generalization_prompts=[rel], update_prompt=None)
+                for rel in ("P1", "P2")]
+
+    panel = research_reservations.WIKI_PANEL
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: raw)
+    monkeypatch.setattr(research_reservations, "parquet_records", records)
+    source_pin, frame, _ = research_reservations.panel_frame(tmp_path, panel)
+    journal = tmp_path / "use"
+    journal.mkdir()
+    path = tmp_path / "exposure.json"
+    histories = {key: dict(native_ids=[], family_keys=[], evidence_sha256="a" * 64) for key in sorted(COHORTS)}
+    item = dict(source_sha256=source_pin, frame_sha256=frame, locked_ids=["Q1/P1", "Q1/P2"], history=histories)
+    registry = dict(schema=1, kind="prima-act-protected-exposure", study="fixture", purpose="estimation",
+                    custodian="test custodian", verified_utc="2026-01-01T00:00:00Z",
+                    journal_sha256=digest(encode({})), panels={panel: item})
+
+    def verify():
+        path.write_bytes(encode(registry))
+        return research_reservations.verify_exposure_registry(tmp_path, path, file_hash(path), journal,
+            study="fixture", purpose="estimation", panel_sources={panel: list(histories)})
+
+    missing = histories.pop("prima_act")
+    with pytest.raises(ValueError, match="all five sister-project sources"):
+        verify()
+    histories["prima_act"] = missing
+    binding = verify()
+    assert len(set(binding["panels"][panel]["locked_groups"].values())) == 1
+
+    final = tmp_path / "final.public.json"
+    calibration = tmp_path / "calibration.public.json"
+    final.write_bytes(encode({"units": [{"id": "Q1/P1", "group": "legacy-a"}, {"id": "Q1/P2", "group": "legacy-b"}]}))
+    calibration.write_bytes(encode({"units": [{"id": "Q1/P2", "group": "legacy-b"}]}))
+    census = tmp_path / "census.json"
+    census.write_bytes(encode(dict(raw_sha256=source_pin, hashes={p.name: file_hash(p) for p in (final, calibration)})))
+    verify_wiki_schedule(tmp_path, binding, [("final", 1, 17)])
+    with pytest.raises(ValueError, match="repeats a connected family"):
+        verify_wiki_schedule(tmp_path, binding, [("final", 2, 17)])
+    with pytest.raises(ValueError, match="calibration and final schedules share"):
+        verify_wiki_schedule(tmp_path, binding, [("final", 1, 17), ("calibration", 1, 29)])
+    histories["prima_act"]["family_keys"] = ["subject:Q1"]
+    with pytest.raises(ValueError, match="previously exposed families"):
+        verify()
 
 
 def test_claim_approval_binds_the_exact_recomputed_subject(tmp_path):

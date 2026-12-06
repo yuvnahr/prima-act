@@ -5,12 +5,13 @@
   "scope": ["Calibration"],
   "status": "unsigned calibration template",
   "operations": {},
+  "transfer_exposure_sources": {"WikiFactDiff": ["release_fresh", "prefix_risk", "exact_diagnostics", "temporal_confirm", "prima_act"]},
   "approval": null,
   "independent_groups": 512,
   "target_one_sided_95_upper": 0.01,
   "event": "harmful adaptive retrieval omission under the registered PrefixRisk calibration definition",
   "fallback": "full100",
-  "seed": 17,
+  "seed": 29,
   "required_before_run": ["custodian-approved disjoint identities", "complete exposure registry", "exact release and model hashes", "frozen retrieval threshold", "authorized calibration scope"],
   "separate_from_hypothesis_testing": true
 }

@@ -6,6 +6,7 @@
   "status": "unsigned historical contrast template",
   "approval": null,
   "operations": {},
+  "transfer_exposure_sources": {"WikiFactDiff": ["release_fresh", "prefix_risk", "exact_diagnostics", "temporal_confirm", "prima_act"]},
   "claim": "B07-C-B-v1",
   "historical_arms": {"B": "Full100", "C": "historical PrefixRisk with recheck"},
   "seed": 20261201,

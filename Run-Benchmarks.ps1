@@ -327,6 +327,7 @@ try {
     if ($TransferExposureRegistry) { $transferIdentityArgs += @('--exposure-registry', [IO.Path]::GetFullPath($TransferExposureRegistry)) }
     if ($DevelopmentUseJournal) { $transferIdentityArgs += @('--development-use-journal', [IO.Path]::GetFullPath($DevelopmentUseJournal)) }
     $missingTransferIdentity = if (!$TransferExposureRegistry -or !$DevelopmentUseJournal) { 'needs a protected exposure registry and private use journal' }
+    $wikiIdentityArgs = @('--reservation-data', $DatasetRoot) + $transferIdentityArgs
     $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
     $pipArgs = @('-m', 'pip', 'install', '--constraint', (Join-Path $root 'requirements-dev.txt'))
     if ($Wheelhouse) {
@@ -518,8 +519,8 @@ try {
         }
         if ($pilotOk) {
             $calOk = Invoke-Stage -Id 'Calibration' -Name 'Disjoint PrefixRisk harm calibration' -Exe $py `
-                -Arguments ($bench + @('calibrate', '--prepared', $prepared, '--out', $calibration) + $workerArgs) `
-                -Estimate 5400 -Artifact (Join-Path $calibration 'receipt.json')
+                -Arguments ($bench + @('calibrate', '--prepared', $prepared, '--out', $calibration) + $wikiIdentityArgs + $workerArgs) `
+                -Missing $missingTransferIdentity -Estimate 5400 -Artifact (Join-Path $calibration 'receipt.json')
         }
     }
 
@@ -535,8 +536,7 @@ try {
             if ($EstimationOnly) { $freeze += '--estimation-only' }
             if ($AlternateModels) { $freeze += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
             if ($hasNatural) { $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth) }
-            if ($transferIdentityArgs.Count) { $freeze += @('--reservation-data', $DatasetRoot) + $transferIdentityArgs }
-            $freeze += $studyArgs
+            $freeze += $wikiIdentityArgs + $studyArgs
             [void](Invoke-Stage -Id 'Freeze' -Name 'Verify the power calculation and write signed-off registration' -Exe $py `
                 -Arguments $freeze -Estimate 10 -Artifact $Registration)
         }
@@ -554,15 +554,17 @@ try {
         }
         $needsData = if (-not ($cacheOk -and $inferenceOk -and $raceOk)) { 'needs verified datasets, model runtime and B03 gate' }
         $needsFreeze = if ($needsData) { $needsData } elseif (-not $registered) { 'needs operator-approved frozen registration for this Git revision' }
+        $needsProtectedData = if ($needsData) { $needsData } else { $missingTransferIdentity }
+        $needsProtectedFreeze = if ($needsFreeze) { $needsFreeze } else { $missingTransferIdentity }
         $gpu = $Device -eq 'cuda'
         $dataLabel = if ($cacheOk) { 'OK' } else { 'needed' }
         foreach ($name in @('scifact', 'nfcorpus', 'fiqa')) {
             $destination = Join-Path $run "B04/$name"
             $match = if ($registered) { $signed.primary.fixed } else { 'fixed64' }
             [void](Invoke-Stage -Id "B04-$name" -Name "BEIR retrieval $name" -Exe $py -Hardware $modelHardware `
-                -Datasets $dataLabel -Missing $needsData -Estimate 7200 -Artifact (Join-Path $destination 'receipt.json') `
+                -Datasets $dataLabel -Missing $needsProtectedData -Estimate 7200 -Artifact (Join-Path $destination 'receipt.json') `
                 -Arguments ($bench + @('beir', '--name', $name, '--dataset', (Join-Path $DatasetRoot "beir/$name.zip"),
-                    '--matched', $match, '--out', $destination) + $workerArgs))
+                    '--matched', $match, '--out', $destination) + $transferIdentityArgs + $workerArgs))
         }
         $hotpotPath = Join-Path $run 'B05'
         $hotpotCount = if ($registered -and $signed.transfer_development.panels.HotpotQA) {
@@ -578,9 +580,13 @@ try {
             -Hardware $modelHardware -Datasets $dataLabel -Missing $hotpotMissing -Estimate 14400 `
             -Arguments ($hotpotArgs + $workerArgs) -Artifact (Join-Path $hotpotPath 'receipt.json'))
         $musiquePath = Join-Path $run 'B05-MuSiQue'
+        $musiqueCount = if ($registered -and $signed.transfer_development.panels.'MuSiQue-Full') {
+            @($signed.transfer_development.panels.'MuSiQue-Full'.locked_ids).Count
+        } else { 100 }
         [void](Invoke-Stage -Id 'B05-MuSiQue' -Name 'MuSiQue-Full paired paragraph sufficiency' -Exe $py -Gpu $gpu `
-            -Hardware $modelHardware -Datasets $dataLabel -Missing $needsData -Estimate 10800 `
-            -Arguments ($bench + @('musique', '--dataset-root', $DatasetRoot, '--out', $musiquePath) + $workerArgs) `
+            -Hardware $modelHardware -Datasets $dataLabel -Missing $needsProtectedData -Estimate 10800 `
+            -Arguments ($bench + @('musique', '--dataset-root', $DatasetRoot, '--count', "$musiqueCount", '--out', $musiquePath) +
+                $transferIdentityArgs + $workerArgs) `
             -Artifact (Join-Path $musiquePath 'receipt.json'))
         $correctionPath = Join-Path $run 'B06'
         $correctionArgs = $bench + @('correction', '--prepared', $prepared, '--out', $correctionPath)
@@ -592,8 +598,9 @@ try {
             -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json'))
         $primaryPath = Join-Path $run 'B07'
         [void](Invoke-Stage -Id 'B07' -Name 'Primary WikiFactDiff paired replay' -Exe $py -Gpu $gpu -Hardware $modelHardware `
-            -Datasets $dataLabel -Missing $needsFreeze -Estimate $primaryEstimate -Artifact (Join-Path $primaryPath 'receipt.json') `
-            -Arguments ($bench + @('primary', '--registration', $Registration, '--prepared', $prepared, '--out', $primaryPath) + $workerArgs))
+            -Datasets $dataLabel -Missing $needsProtectedFreeze -Estimate $primaryEstimate -Artifact (Join-Path $primaryPath 'receipt.json') `
+            -Arguments ($bench + @('primary', '--registration', $Registration, '--prepared', $prepared, '--out', $primaryPath) +
+                $wikiIdentityArgs + $workerArgs))
         foreach ($domain in @('Software', 'Legal')) {
             $destination = Join-Path $run "B08a-$domain"
             $folder = 'versionqa-' + $domain.ToLowerInvariant()
@@ -639,8 +646,8 @@ try {
                 else { $coverage = 'same-model controls only; a second frozen model manifest is needed for portability' }
             }
             [void](Invoke-Stage -Id $card -Name $secondary[$card] -Exe $py -Gpu $gpu -Hardware $modelHardware `
-                -Datasets $dataLabel -Missing $needsFreeze -Estimate 36000 -Partial $coverage `
-                -Arguments ($secondaryArgs + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
+                -Datasets $dataLabel -Missing $needsProtectedFreeze -Estimate 36000 -Partial $coverage `
+                -Arguments ($secondaryArgs + $wikiIdentityArgs + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
         }
         $naturalPath = Join-Path $run 'B12'
         if ($hasNatural) {

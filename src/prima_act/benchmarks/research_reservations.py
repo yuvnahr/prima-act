@@ -10,7 +10,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from ..wire import digest, encode, read_json, require
-from .data import connected_groups, file_hash, normalize
+from .data import COHORTS, connected_groups, file_hash, normalize
 from .datasets import BEIR, checksum, parquet_records, sources
 from .quick_plan import SEED
 from .quick_process import atomic_json
@@ -24,7 +24,10 @@ PANELS = {
 }
 BEIR_PANELS = {f"BEIR {name}": f"beir/{name}.zip" for name in BEIR}
 MUSIQUE_PANEL = "MuSiQue-Full"
+WIKI_PANEL = "WikiFactDiff"
+WIKI_SOURCE = "wikifactdiff/legacy.parquet"
 PANEL_SOURCES = {panel: name for panel, (name, _) in PANELS.items()} | BEIR_PANELS | {MUSIQUE_PANEL: "musique/release.zip"}
+PANEL_SOURCES[WIKI_PANEL] = WIKI_SOURCE
 LEGAL_NAMES = {
     "data_protection_act_2018": "data protection act 2018",
     "equality_act_2010": "equality act 2010",
@@ -71,7 +74,40 @@ def version_rows(data, raw, *, legal):
             yield identity, groups | {"query:" + normalize(question)}, bool(groups)
 
 
+def wiki_identities(raw):
+    columns = ["subject", "relation", "relation_is_temp_func", "is_replace", "update_prompt", "generalization_prompts"]
+    families, occurrences, unresolved = defaultdict(set), Counter(), set()
+    for row in parquet_records(raw, columns=columns):
+        if row["is_replace"] is not True or row["relation_is_temp_func"] is not True:
+            continue
+        subject, relation = row["subject"], row["relation"]
+        keys = [value.get("id") if isinstance(value, dict) else None for value in (subject, relation)]
+        if not all(isinstance(key, str) and re.fullmatch(pattern, key)
+                   for key, pattern in zip(keys, (r"Q[1-9][0-9]*", r"P[1-9][0-9]*"))):
+            continue
+        id = "/".join(keys)
+        occurrences[id] += 1
+        family = families[id]
+        family.add("subject:" + keys[0])
+        prompts = row["generalization_prompts"]
+        labels = [value.get("label") for value in (subject, relation)]
+        if (not isinstance(prompts, list) or not all(isinstance(value, str) for value in prompts)
+                or not all(isinstance(value, str) and value.strip() for value in labels)):
+            unresolved.add(id)
+            continue
+        title, relation_label = labels
+        prompts = [f"What is the {relation_label} of {title}?", *prompts]
+        if isinstance(row["update_prompt"], str):
+            prompts.append(row["update_prompt"])
+        family.update("paraphrase:" + normalize(prompt) for prompt in prompts if prompt.strip())
+    for id, family in families.items():
+        yield id, family, occurrences[id] == 1 and id not in unresolved
+
+
 def identities(data, panel, raw):
+    if panel == WIKI_PANEL:
+        yield from wiki_identities(raw)
+        return
     if panel in BEIR_PANELS:
         name = panel.removeprefix("BEIR ")
         with ZipFile(raw) as archive, archive.open(f"{name}/queries.jsonl") as stream:
@@ -179,7 +215,8 @@ def build(data, out, locked=None):
 
 def frame_commitment(panel, source_pin, rows):
     frame = [[id, sorted(terms), resolved] for id, terms, resolved in sorted(rows, key=lambda row: row[0])]
-    return digest(encode(dict(adapter="transfer-identity-v1", panel=panel, source_sha256=source_pin, rows=frame)))
+    adapter = "wikifactdiff-public-family-v1" if panel == WIKI_PANEL else "transfer-identity-v1"
+    return digest(encode(dict(adapter=adapter, panel=panel, source_sha256=source_pin, rows=frame)))
 
 
 def panel_frame(data, panel):
@@ -289,6 +326,7 @@ def verify_exposure_registry(data, path, expected_sha, journal, *, study, purpos
         history = item["history"]
         sources = panel_sources[panel]
         require(identity_list(sources) and sources and history.keys() == set(sources), "protected exposure history is missing a required source")
+        require(panel != WIKI_PANEL or set(sources) == COHORTS, "protected WikiFactDiff history must cover all five sister-project sources")
         exposed_ids, exposed_terms = observed[panel].copy(), set()
         for row in history.values():
             require(row.keys() == {"native_ids", "family_keys", "evidence_sha256"}
@@ -353,8 +391,17 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("datasets"))
     parser.add_argument("--out", type=Path)
     parser.add_argument("--use-journal", type=Path, help="verify a private use journal and print its commitment")
+    parser.add_argument("--frame", choices=sorted(PANEL_SOURCES), help="print a pinned public identity frame commitment")
     parser.add_argument("--locked-identities", type=Path)
     args = parser.parse_args()
+    if args.frame:
+        if args.out or args.locked_identities or args.use_journal:
+            parser.error("--frame takes only --data")
+        source_sha, frame, families = panel_frame(args.data, args.frame)
+        unresolved = sum(any(not resolved for _, _, resolved in members) for members in families.values())
+        print(json.dumps(dict(panel=args.frame, source_sha256=source_sha, frame_sha256=frame, families=len(families),
+                              native_ids=sum(map(len, families.values())), unresolved_families=unresolved)))
+        return
     if args.use_journal:
         if args.out or args.locked_identities:
             parser.error("use-journal verification takes no reservation output or lock file")

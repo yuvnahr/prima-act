@@ -23,9 +23,10 @@ from .pilot import model_check, pilot, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
 from .provision import acquire_alternate, acquire_models
 from .races import run_races
-from .registration import calibration, calibration_report, freeze
+from .registration import (CALIBRATION_GROUPS, WIKI_OPERATIONS, calibration, calibration_report, freeze,
+                           verify_wiki_schedule, wiki_exposure_commitment)
 from .research_assurance import attested_stage, open_attestation
-from .research_reservations import BEIR_PANELS, MUSIQUE_PANEL, campaign_exclusions, verify_exposure_registry
+from .research_reservations import BEIR_PANELS, MUSIQUE_PANEL, WIKI_PANEL, campaign_exclusions, verify_exposure_registry
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
@@ -123,32 +124,33 @@ def authorize_protected(args):
 
 
 def protected_transfer(args, authorization):
-    if args.command not in {"freeze", "beir", "hotpot", "musique", "versionqa", "history"} or authorization is None:
+    wiki = args.command in WIKI_OPERATIONS
+    if (not wiki and args.command not in {"beir", "hotpot", "musique", "versionqa", "history"}) or authorization is None:
         return None, None
     approved, registry_pin = authorization
     plan = approved["plan"]
     sources = plan.get("transfer_exposure_sources", {})
     cards = ({"HotpotQA": "B05", MUSIQUE_PANEL: "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
              | dict.fromkeys(BEIR_PANELS, "B04"))
-    require(sources.keys() <= cards.keys() and all(cards[panel] in approved["scope"] for panel in sources),
+    transfers = sources.keys() - {WIKI_PANEL}
+    require(transfers <= cards.keys() and all(cards[panel] in approved["scope"] for panel in transfers)
+            and (WIKI_PANEL not in sources or {"B07", "B09", "B10", "B11", "Calibration"}.intersection(approved["scope"])),
             "transfer exposure roster is outside the authorized scope")
-    if args.command == "freeze":
-        transfers = set(approved["scope"]) & {"B08a", "B08b"}
-        if {"hotpot", "musique"}.intersection(plan["operations"]):
-            transfers.add("B05")
-        if "beir" in plan["operations"]:
-            transfers.add("B04")
-        require(transfers == {cards[panel] for panel in sources}, "freeze is missing required protected transfer histories")
-        if not sources:
-            require(not any((args.exposure_registry, args.development_use_journal, args.reservation_data,
-                             args.development_reservations, args.reservation_lock_identities)),
-                    "freeze transfer inputs were supplied outside the authorized scope")
-            return None, None
-        require(args.reservation_data is not None and not args.development_reservations and not args.reservation_lock_identities,
-                "new protected transfer freeze needs a pinned dataset root and one authenticated exposure registry")
-        require(plan["id"] == args.study, "transfer registry belongs to another study")
+    if wiki:
+        require(WIKI_PANEL in sources, "protected WikiFactDiff operation needs an authenticated exposure registry")
+        require(args.reservation_data is not None, "protected WikiFactDiff operation needs the pinned dataset root")
         data = args.reservation_data
-    else:
+    if args.command == "freeze":
+        required = set(approved["scope"]) & {"B08a", "B08b"}
+        if {"hotpot", "musique"}.intersection(plan["operations"]):
+            required.add("B05")
+        if "beir" in plan["operations"]:
+            required.add("B04")
+        require(required == {cards[panel] for panel in transfers}, "freeze is missing required protected transfer histories")
+        require(not args.development_reservations and not args.reservation_lock_identities,
+                "protected freeze requires one authenticated exposure registry")
+        require(plan["id"] == args.study, "transfer registry belongs to another study")
+    elif not wiki:
         if args.command == "beir":
             panel = f"BEIR {args.name}"
         elif args.command == "musique":
@@ -165,7 +167,21 @@ def protected_transfer(args, authorization):
         data = raw.parent.parent
     binding = verify_exposure_registry(data, args.exposure_registry, registry_pin, args.development_use_journal,
                                        study=plan["id"], purpose=approved["mode"], panel_sources=sources)
-    if args.command == "freeze":
+    if wiki:
+        if args.command == "freeze":
+            rosters = [("calibration", CALIBRATION_GROUPS, 29), ("final", args.count, 17)]
+            if "secondary" in plan["operations"]:
+                rosters.append(("final", min(128, args.count), 29))
+        elif args.command == "calibrate":
+            rosters = [("calibration", CALIBRATION_GROUPS, 29)]
+        else:
+            registration = read_json(args.registration.read_bytes())
+            require(registration["status"] == "frozen" and registration["study"] == plan["id"]
+                    and registration.get("transfer_development") == binding,
+                    "protected WikiFactDiff operation differs from its frozen exposure registry")
+            primary = args.command == "primary"
+            rosters = [("final", registration["primary" if primary else "secondary"]["count"], 17 if primary else 29)]
+        verify_wiki_schedule(args.prepared, binding, rosters)
         return binding, None
     if args.command in {"beir", "musique"}:
         campaign_exclusions({"transfer_development": binding}, panel, raw)
@@ -362,6 +378,9 @@ def main(*, paired_session=None):
     secondary.add_argument("--prepared", type=Path, required=True)
     secondary.add_argument("--registration", type=Path, required=True)
     secondary.add_argument("--alternate-models", type=Path)
+    for command in (primary, calibrate, secondary):
+        command.add_argument("--reservation-data", type=Path)
+        add_transfer_exposure_arguments(command)
     natural = with_model(commands, "natural", "run optional B12 natural and accelerated paired edit traces")
     natural.add_argument("--public", required=True, type=Path)
     natural.add_argument("--truth", required=True, type=Path)
@@ -453,7 +472,7 @@ def main(*, paired_session=None):
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
                 if args.command == "calibrate":
-                    receipt = calibration(args.prepared, args.out, worker)
+                    receipt = calibration(args.prepared, args.out, worker, wiki_exposure=wiki_exposure_commitment(transfer_binding))
                     result = {key: receipt[key] for key in ("groups", "harms", "upper95", "gate_passed")}
                 else:
                     native = Native(args.library)
