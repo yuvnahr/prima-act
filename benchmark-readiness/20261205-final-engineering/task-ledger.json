@@ -466,6 +466,12 @@
         "reader_cost_and_watchdog_windows_passed": 266,
         "paired_linkage_source": "32a9303857faff781d9d9c573934183b4712dcbb",
         "paired_linkage_focused_passed": 5,
+        "paired_clean_clone": "0f878b22009520fa9dd96a25cfc13bba8baf3773",
+        "paired_clean_clone_windows_passed": 266,
+        "paired_clean_clone_ci": "https://github.com/yuvnahr/prima-act/actions/runs/47612293444",
+        "natural_review_and_confirmation_gate_source": "44d40e668d5b7948352e07d1e8c270679b79a9e0",
+        "natural_review_and_confirmation_gate_windows_passed": 268,
+        "b12_verified_synthetic_admissions": {"registered_cells": 12, "quick_matched_cells": 2, "real_approved_cohorts": 0},
         "pinned_transfer_frame_counts": {"HotpotQA": [7405, 3183], "VersionQA Software": [869, 278],
             "VersionQA Legal": [547, 51], "LongMemEval": [500, 1]},
         "additional_model_wall_ns": 0
