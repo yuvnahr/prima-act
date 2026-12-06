@@ -21,11 +21,13 @@ MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observ
 SIMULATION = "full-decision-simulation-v2.json"
 BEIR_EVIDENCE = "beir-development-observations.json"
 SHARED_SIMULATION = "shared-family-simulation-v3.json"
+SHARED_EXECUTION = "shared-family-simulation-v3-execution.json"
 
 
 def release_members(schema):
     members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
-    return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | ({SHARED_SIMULATION} if schema >= 4 else set())
+    return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
+        {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set())
 
 
 def read(path):
@@ -80,11 +82,12 @@ def manuscript(root, project):
                          source=BEIR_EVIDENCE, interpretation="Disjoint from the retained diagnostic, descriptive training evidence"))
     if (root / SHARED_SIMULATION).is_file():
         shared = read(root / SHARED_SIMULATION)
-        null, = [row for row in shared["outcomes"] if row["scenario"]["id"] == "shared-joint-null"]
-        rate = null["rates"]["any_claim"]
-        rows.append(dict(study="Shared-restart planning simulation", endpoint="Any decision under the joint null",
-                         value=f"{rate['events']}/{rate['draws']} synthetic campaigns",
-                         source=SHARED_SIMULATION, interpretation="Shared restart outcomes and connected blocks"))
+        for row in shared["outcomes"]:
+            rate = row["rates"]["any_claim"]
+            coverage = row["rates"]["full_interval_coverage"]
+            rows.append(dict(study="Shared-restart planning simulation", endpoint=row["scenario"]["id"],
+                value=f"{rate['events']}/{rate['draws']} decisions; {coverage['events']}/{coverage['draws']} joint coverage",
+                source=SHARED_SIMULATION, interpretation="Synthetic campaigns with shared restart outcomes"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -145,7 +148,18 @@ def verify(root, project, expected=None):
                     <= row["rates"]["any_claim"]["events"] <= row["rates"]["any_gain"]["events"] + row["rates"]["any_efficiency"]["events"],
                     "simulation counts or Monte Carlo uncertainty contradict the frozen plan")
     if manifest["schema"] >= 4:
-        verify_family_result(read(project / "configs" / SHARED_SIMULATION), read(root / SHARED_SIMULATION))
+        protocol_raw = (project / "configs" / SHARED_SIMULATION).read_bytes().replace(b"\r\n", b"\n")
+        verify_family_result(read_json(protocol_raw), read(root / SHARED_SIMULATION))
+        execution = read(root / SHARED_EXECUTION)
+        source = execution["source_revision"]
+        require(type(source) is str and len(source) == 40 and set(source) <= set("0123456789abcdef")
+                and execution["status"] == "terminal" and execution["model_calls"] == execution["exit_code"]
+                == execution["remaining_job_processes"] == 0
+                and 0 < execution["elapsed_ns"] <= execution["hard_wall_seconds"] * 10**9 < 3600 * 10**9
+                and execution["protocol_sha256"] in {digest(protocol_raw), digest(protocol_raw.replace(b"\n", b"\r\n"))}
+                and execution["result_sha256"] == files[SHARED_SIMULATION]["sha256"]
+                and ledger["followup_verification"]["shared_restart_planning"]["source_revision"] == source,
+                "shared-family execution receipt differs from the protocol or result")
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),

@@ -16,5 +16,11 @@ legacy,Same exposed answerable and insufficient group,packing-observations.json,
 source-balanced-v1,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
 Any family decision under the joint null,Synthetic fixed-block planning scenario,full-decision-simulation-v2.json,Prospective planning fixture,0/64 simulated campaigns
 Audited projection and timed coverage,"Disjoint from the retained diagnostic, descriptive training evidence",beir-development-observations.json,Counterbalanced BEIR training,0/54 projected and 0/27 timed
+shared-joint-null,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,1/80 decisions; 76/80 joint coverage
+at-gain-margin,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,75/80 decisions; 78/80 joint coverage
+above-margin-clustered,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,79/80 decisions; 78/80 joint coverage
+cost-and-yield-boundaries,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,6/80 decisions; 76/80 joint coverage
+queue-loss-and-safety,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,0/80 decisions; 76/80 joint coverage
+only-1024-offers-per-arm,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,0/80 decisions; 69/80 joint coverage
 Strict causal contrast,Later authorized measurements,task-ledger.json,Independent estimation,NR
 Strict causal contrast,Later authorized measurements,task-ledger.json,Original confirmation,NR

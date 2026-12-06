@@ -1,4 +1,6 @@
+from pathlib import Path
 from random import Random
+from shutil import copytree
 
 import pytest
 
@@ -6,6 +8,7 @@ from prima_act.benchmarks.final_power import EFFICIENCY, monte_carlo, prospectiv
 from prima_act.benchmarks.planning_family import (CONTRASTS, STRATA, paired_outcome, prospective_family,
                                                  sample_family, verify_family_result)
 from prima_act.benchmarks.statistics import paired_primary
+from prima_act.wire import digest, encode, read_json
 
 
 def test_declared_family_uses_wider_decision_bounds_and_preserves_nominal_interval():
@@ -79,3 +82,22 @@ def test_shared_simulation_does_not_replace_missing_histories_with_arm_repeats()
     row["missing_pairs"] -= 1
     with pytest.raises(ValueError, match="inconsistent coverage"):
         verify_family_result(protocol, result)
+
+
+def test_final_release_rejects_a_resealed_unreaped_simulation(tmp_path, monkeypatch):
+    project = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(project / "tools"))
+    from verify_final_release import SHARED_EXECUTION, verify
+
+    release = tmp_path / "release"
+    copytree(project / "benchmark-readiness/20261205-final-engineering", release)
+    manifest_path = release / "manifest.json"
+    assert verify(release, project, digest(manifest_path.read_bytes()))["outer_digest"] == "PASS"
+    execution_path = release / SHARED_EXECUTION
+    altered = encode(read_json(execution_path.read_bytes()) | {"remaining_job_processes": 1})
+    execution_path.write_bytes(altered)
+    manifest = read_json(manifest_path.read_bytes())
+    manifest["files"][SHARED_EXECUTION] = {"bytes": len(altered), "sha256": digest(altered)}
+    manifest_path.write_bytes(encode(manifest))
+    with pytest.raises(ValueError, match="execution receipt differs"):
+        verify(release, project)

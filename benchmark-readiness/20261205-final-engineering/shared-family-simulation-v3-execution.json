@@ -1,0 +1,12 @@
+{
+  "source_revision": "3c79fb83c1e2c1555abd2bfa6190dddaa52968e1",
+  "protocol_sha256": "6d3d71ea64dbd10a73cad3a5d561b4bf24a1f81e08231e2eae49a23a670aea04",
+  "hard_wall_seconds": 1500,
+  "model_calls": 0,
+  "status": "terminal",
+  "exit_code": 0,
+  "elapsed_ns": 1075885041400,
+  "result_sha256": "41d041e6f0e360b3b3ec3471bc66454959fb551d28893c93bb22e96b8633cc3a",
+  "peak_job_commit_bytes": 27504640,
+  "remaining_job_processes": 0
+}
