@@ -31,11 +31,14 @@ def main():
     parser.add_argument("--retry-expired", type=Path, help="execution receipt whose timed-out corpora need recovery")
     parser.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--index-parity", action="store_true", help="verify cold-versus-restored top-100 parity only")
+    parser.add_argument("--bounded-parity", action="store_true", help="encode the boundary batches of each sampled shard")
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
     if args.index_parity and (counterbalanced or args.retry_expired):
         parser.error("--index-parity is a separate bounded diagnostic")
+    if args.bounded_parity and not args.index_parity:
+        parser.error("--bounded-parity requires --index-parity")
     if args.historical_worker:
         check = read_json(args.model_check.read_bytes())
         require(check["status"] == "model_callbacks_verified" and
@@ -68,7 +71,7 @@ def main():
     execution = dict(source_revision=revision, timing_profile=args.timing_profile, stages=results,
                      prior_execution_sha256=file_hash(args.retry_expired) if args.retry_expired else None)
     if args.index_parity:
-        execution["index_parity"] = "diverse-top100"
+        execution["index_parity"] = "bounded-batches-top100" if args.bounded_parity else "diverse-top100"
     if args.historical_worker:
         execution["historical_worker_sha256"] = check["model"]["worker_sha256"]
         execution["model_check_sha256"] = file_hash(args.model_check)
@@ -81,7 +84,8 @@ def main():
         print(f"Starting {name}", flush=True)
         started = perf_counter_ns()
         usage = {}
-        seconds = 300 if args.index_parity else 1000 if counterbalanced else 1440 if args.retry_expired else 480
+        seconds = (200 if args.bounded_parity else 300) if args.index_parity else (
+                  800 if counterbalanced else 1440 if args.retry_expired else 480)
         if counterbalanced or args.index_parity:
             results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
             atomic_json(args.out / "execution.json", execution)
@@ -89,7 +93,7 @@ def main():
                   else ["--beir-live-all"])
         if args.index_parity:
             stage = ["prima_act.benchmarks.beir_index", name, "--data", args.data,
-                     "--verify-only", "--parity", "diverse-top100",
+                     "--verify-only", "--parity", execution["index_parity"],
                      "--log", args.out / f"{name}.worker.log", "--out", args.out / f"{name}.json"]
             if args.historical_worker:
                 stage.extend(["--worker-script", args.historical_worker, "--model-check", args.model_check])

@@ -139,7 +139,7 @@ def verify_index_files(cache, records, archive_sha256, *, device, model_sha256):
     return matches[0]
 
 
-def ranking_parity(cache, records, questions, worker, receipt):
+def ranking_parity(cache, records, questions, worker, receipt, *, bounded_batches=False):
     """Cold-encode deterministic first, middle and last shards without changing the saved index."""
     manifest_path = cache / "manifests" / f"{receipt['identity']}.json"
     raw = manifest_path.read_bytes()
@@ -154,10 +154,17 @@ def ranking_parity(cache, records, questions, worker, receipt):
     unique = list(first.values())
     size = plan["shard_rows"]
     chosen = sorted({0, len(manifest["shards"]) // 2, len(manifest["shards"]) - 1})
-    subsets = [(ordinal, unique[ordinal * size:(ordinal + 1) * size]) for ordinal in chosen]
-    selected = [row for _, shard in subsets for row in shard]
+    batch_size = plan["model"]["encoder"]["batch_size"]
+    subsets = []
+    for ordinal in chosen:
+        shard = unique[ordinal * size:(ordinal + 1) * size]
+        offsets = sorted({0, (len(shard) - 1) // batch_size * batch_size}) if bounded_batches else [0]
+        batches = [(offset, shard[offset:offset + batch_size] if bounded_batches else shard) for offset in offsets]
+        subsets.append((ordinal, shard, batches))
+    selected = [row for _, _, batches in subsets for _, batch in batches for row in batch]
     require(len(selected) >= 100, "BEIR parity sample must support top-100")
     offered = sorted(questions, key=lambda key: (digest(encode([17, key])), key))[:3]
+    print(f"Comparing restored top-100 over {len(records)} full and {len(selected)} sampled documents", flush=True)
     before = {key: worker.rank(questions[key], records, 100) for key in offered}
     sampled = {key: worker.rank(questions[key], selected, 100) for key in offered}
     refreshed = {row["sha256"] for row in selected}
@@ -165,7 +172,7 @@ def ranking_parity(cache, records, questions, worker, receipt):
     require(worker.call("retain", identities=retained) == len(retained), "BEIR worker lost unrelated vectors")
     worker.indexed.difference_update(refreshed)
     checks = []
-    for ordinal, shard in subsets:
+    for ordinal, shard, batches in subsets:
         member = manifest["shards"][ordinal]
         path = cache / "shards" / f"{member['id']}.json"
         raw = path.read_bytes()
@@ -175,9 +182,17 @@ def ranking_parity(cache, records, questions, worker, receipt):
         dimension = plan["model"]["encoder"]["dimension"]
         binding = dict(model=plan["model"], dimension=dimension, ids=ids)
         expected = shard_bytes(saved, binding)
-        worker.prepare(shard)
-        actual = b64decode(worker.call("dump_index_vectors", ids=ids, dimension=dimension), validate=True)
-        checks.append(dict(ordinal=ordinal, documents=len(shard), vectors_exact=actual == expected))
+        exact = True
+        documents = 0
+        for offset, batch in batches:
+            print(f"Cold-encoding shard {ordinal}, document offset {offset}, size {len(batch)}", flush=True)
+            worker.prepare(batch)
+            selected_ids = [row["sha256"] for row in batch]
+            actual = b64decode(worker.call("dump_index_vectors", ids=selected_ids, dimension=dimension), validate=True)
+            span = slice(offset * dimension * 4, (offset + len(batch)) * dimension * 4)
+            exact &= actual == expected[span]
+            documents += len(batch)
+        checks.append(dict(ordinal=ordinal, documents=documents, vectors_exact=exact))
     outcomes = []
     for key in offered:
         cold = worker.rank(questions[key], selected, 100)
@@ -185,7 +200,7 @@ def ranking_parity(cache, records, questions, worker, receipt):
         outcomes.append(dict(query_sha256=digest(encode(key)), cold_sample_exact=sampled[key] == cold,
                              mixed_full_exact=before[key] == full, cold_sample_top100_sha256=digest(encode(cold)),
                              mixed_full_top100_sha256=digest(encode(full))))
-    full_cold = len(chosen) == len(manifest["shards"])
+    full_cold = len(selected) == plan["distinct_texts"]
     exact = all(row["vectors_exact"] for row in checks) and all(
         row["cold_sample_exact"] and row["mixed_full_exact"] for row in outcomes)
     return dict(exact=exact, cold_documents=len(selected), corpus_documents=len(records), cold_shards=checks,
@@ -205,12 +220,13 @@ def main():
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--storage-bytes", type=int, default=256 * 1024**2)
     parser.add_argument("--verify-only", action="store_true")
-    parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100"), default="legacy-first-shard")
+    parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100", "bounded-batches-top100"),
+                        default="legacy-first-shard")
     parser.add_argument("--worker-script", type=Path, help="historical worker for verified index restore")
     parser.add_argument("--model-check", type=Path, help="existing callback receipt for a historical worker")
     parser.add_argument("--out", type=Path, help="write the index and parity receipt")
     args = parser.parse_args()
-    diverse = args.parity == "diverse-top100"
+    diverse = args.parity != "legacy-first-shard"
     if diverse and not args.verify_only:
         parser.error("diverse parity requires a previously prepared complete index")
     if args.worker_script and not (args.verify_only and args.model_check):
@@ -229,7 +245,8 @@ def main():
         result = install_index(args.data / "beir/index" / args.name, records, worker, archive_sha256,
                                build=not args.verify_only, storage_bytes=args.storage_bytes)
         if diverse:
-            result["ranking_parity"] = ranking_parity(args.data / "beir/index" / args.name, records, questions, worker, result)
+            result["ranking_parity"] = ranking_parity(args.data / "beir/index" / args.name, records, questions, worker, result,
+                                                       bounded_batches=args.parity == "bounded-batches-top100")
         else:
             profile = worker.call("dense_index_profile")
             unique = {row["sha256"]: row for row in records}
