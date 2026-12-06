@@ -20,6 +20,7 @@ NR indicates unavailable evidence. Keep each endpoint and cohort separate.
 | New fixed-cap MuSiQue | legacy | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
 | New fixed-cap MuSiQue | source-balanced-v1 | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
 | Prospective planning fixture | Any family decision under the joint null | 0/64 simulated campaigns | Synthetic fixed-block planning scenario [Source](full-decision-simulation-v2.json) |
+| Counterbalanced BEIR training | Audited projection and timed coverage | 0/54 projected and 0/27 timed | Disjoint from the retained diagnostic, descriptive training evidence [Source](beir-development-observations.json) |
 | Independent estimation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 | Original confirmation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 

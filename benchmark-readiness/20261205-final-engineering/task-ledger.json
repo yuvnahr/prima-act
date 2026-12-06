@@ -478,14 +478,18 @@
             "wall_seconds": 41.4736379, "evidence": "full-decision-simulation-v2.json", "synthetic_only": true},
         "pinned_transfer_frame_counts": {"HotpotQA": [7405, 3183], "VersionQA Software": [869, 278],
             "VersionQA Legal": [547, 51], "LongMemEval": [500, 1]},
-        "additional_model_wall_ns": 0
+        "beir_development": {"evidence": "beir-development-observations.json", "historical_train_queries_reaudited": 25,
+            "counterbalanced_source": "fb81038989be03894ab555a16d0319bb3d444ff1", "planned_projected": 54, "planned_timed": 27,
+            "durable_projected": 5, "durable_timed": 3, "audited_corpora": 0,
+            "terminal_states": {"scifact": "time cap", "nfcorpus": "operator stop", "fiqa": "not started"}},
+        "additional_model_wall_ns": 2717779223000
     },
     "current_blockers": [
         {"id": "canonical-exposure", "status": "PARTIAL", "owner_role": "data custodian and engineering",
-         "remaining_engineering": "Extend the verified transfer registry and shared journal contract to the remaining WikiFactDiff, BEIR, MuSiQue and legacy paths, including inspection and failed starts.",
+         "remaining_engineering": "Extend the verified registry and shared journal contract to WikiFactDiff and the remaining training and legacy paths. Official BEIR and MuSiQue now enforce authenticated registries and whole public identity families.",
          "remaining_external": "Five historical exposure histories still need independent custodian records."},
         {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
-         "remaining_engineering": "Extend the sealed-grid scoring separation from scoped HotpotQA, VersionQA and LongMemEval to remaining legacy components and provide physically separated mixed-release views where available.",
+         "remaining_engineering": "Extend the sealed scoring separation to remaining legacy paths. BEIR defers relevance grades until its public rankings are sealed. MuSiQue projects public inputs and materializes official gold only after the inference seal.",
          "remaining_external": "Authorized matched panels and independent label adjudication."},
         {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
          "remaining_engineering": "Exercise the protected launcher with an approved real workload and complete cross-profile lifecycle and interruption accounting outside the paired Windows watchdog.",
