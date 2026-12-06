@@ -7,6 +7,7 @@ from pathlib import Path
 
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo
+from prima_act.benchmarks.planning_family import verify_family_result
 from prima_act.benchmarks.research_history import portable
 from prima_act.wire import digest, encode, read_json, require
 
@@ -19,11 +20,12 @@ MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observ
                f"development/{name}" for name in DEVELOPMENT_FILES | {"manifest.json"}}
 SIMULATION = "full-decision-simulation-v2.json"
 BEIR_EVIDENCE = "beir-development-observations.json"
+SHARED_SIMULATION = "shared-family-simulation-v3.json"
 
 
 def release_members(schema):
     members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
-    return members | ({BEIR_EVIDENCE} if schema >= 3 else set())
+    return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | ({SHARED_SIMULATION} if schema >= 4 else set())
 
 
 def read(path):
@@ -76,6 +78,13 @@ def manuscript(root, project):
         rows.append(dict(study="Counterbalanced BEIR training", endpoint="Audited projection and timed coverage",
                          value=f"{projected}/{planned} projected and {timed}/{planned_timed} timed",
                          source=BEIR_EVIDENCE, interpretation="Disjoint from the retained diagnostic, descriptive training evidence"))
+    if (root / SHARED_SIMULATION).is_file():
+        shared = read(root / SHARED_SIMULATION)
+        null, = [row for row in shared["outcomes"] if row["scenario"]["id"] == "shared-joint-null"]
+        rate = null["rates"]["any_claim"]
+        rows.append(dict(study="Shared-restart planning simulation", endpoint="Any decision under the joint null",
+                         value=f"{rate['events']}/{rate['draws']} synthetic campaigns",
+                         source=SHARED_SIMULATION, interpretation="Shared restart outcomes and connected blocks"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -89,7 +98,7 @@ def manuscript(root, project):
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3) and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -135,6 +144,8 @@ def verify(root, project, expected=None):
                     and max(row["rates"]["any_gain"]["events"], row["rates"]["any_efficiency"]["events"])
                     <= row["rates"]["any_claim"]["events"] <= row["rates"]["any_gain"]["events"] + row["rates"]["any_efficiency"]["events"],
                     "simulation counts or Monte Carlo uncertainty contradict the frozen plan")
+    if manifest["schema"] >= 4:
+        verify_family_result(read(project / "configs" / SHARED_SIMULATION), read(root / SHARED_SIMULATION))
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -154,7 +165,10 @@ def main():
         csv, report = manuscript(root, project)
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
-        version = 3 if (root / BEIR_EVIDENCE).is_file() else 2 if (root / SIMULATION).is_file() else 1
+        version = 1
+        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION), 2):
+            if (root / filename).is_file():
+                version = schema
         members = release_members(version)
         files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in members}
         (root / "manifest.json").write_bytes(encode(dict(schema=version, files=files)))

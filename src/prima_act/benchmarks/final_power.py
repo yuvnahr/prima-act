@@ -204,7 +204,13 @@ def main():
     parser.add_argument("--out", type=Path, help="write the canonical simulation JSON to a new file")
     args = parser.parse_args()
     if args.protocol:
-        result = encode(prospective_protocol(read_json(args.protocol.read_bytes())))
+        protocol = read_json(args.protocol.read_bytes())
+        if protocol["schema"] == 3:
+            from .planning_family import prospective_family
+
+            result = encode(prospective_family(protocol))
+        else:
+            result = encode(prospective_protocol(protocol))
         if args.out:
             with args.out.open("xb") as stream:
                 stream.write(result)

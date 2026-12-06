@@ -1,6 +1,10 @@
+from random import Random
+
 import pytest
 
 from prima_act.benchmarks.final_power import EFFICIENCY, monte_carlo, prospective_protocol
+from prima_act.benchmarks.planning_family import (CONTRASTS, STRATA, paired_outcome, prospective_family,
+                                                 sample_family, verify_family_result)
 from prima_act.benchmarks.statistics import paired_primary
 
 
@@ -39,3 +43,39 @@ def test_missingness_is_counted_over_the_whole_frozen_campaign_and_prevents_a_cl
     assert work["decision_rejections"]["missing_reader_cuda_measurement"] == 8
     assert missing["rates"]["any_claim"]["events"] == work["rates"]["any_claim"]["events"] == 0
     assert 0 < monte_carlo(0, 64)["wilson95"][1] < 0.1
+
+
+def test_shared_control_preserves_conditional_marginals_and_cost_identity():
+    rng = Random(128)
+    effects = dict(zip(CONTRASTS, (0.03, 0.05, -0.02, 0.05), strict=True))
+    sample = [paired_outcome(rng, effects, 0.2, 1) for _ in range(25_000)]
+    for arm, effect in effects.items():
+        delta = sum(int(after[arm]) - int(before) for before, after in sample) / len(sample)
+        discordance = sum(after[arm] != before for before, after in sample) / len(sample)
+        assert delta == pytest.approx(effect, abs=0.008)
+        assert discordance == pytest.approx(0.2, abs=0.008)
+    assert all(row["independent"] == row["retrieval_only"] for _, row in sample)
+    scenario = dict(available_blocks=3, effects=effects, discordance=0.2, within_block=0.15, shared_transition=1,
+        block_loss=0, missing_pair=0, missing_cost=0, semantic_harm=0, operational_failure=0,
+        cost_ratios=dict.fromkeys(CONTRASTS, 1))
+    cells, observed = sample_family(rng, {"block_size": 8}, scenario)
+    assert observed == 24 and all(cells[arm][0] is cells["coupled"][0] for arm in CONTRASTS)
+
+
+def test_shared_simulation_does_not_replace_missing_histories_with_arm_repeats():
+    design = dict(seed=51, trials=4, bootstrap_draws=160, planned_blocks=5, minimum_independent_blocks=5,
+                  block_size=4, mixture=dict.fromkeys(STRATA, 0.25), seconds_per_arm_offer=60)
+    scenario = dict(id="short", available_blocks=4, effects=dict.fromkeys(CONTRASTS, 0.15), discordance=0.2,
+        within_block=0, shared_transition=1, block_loss=0, missing_pair=0, missing_cost=0, semantic_harm=0,
+        operational_failure=0, cost_ratios=dict.fromkeys(CONTRASTS, 0.6))
+    protocol = dict(schema=3, id="fixture", design=design, scenarios=[scenario])
+    result = prospective_family(protocol)
+    row, = result["outcomes"]
+    assert row["prescheduled_pairs"] == 320 and row["missing_pairs"] == 64
+    assert row["rates"]["any_claim"]["events"] == 0 and row["observed_histories"] == 64
+    assert result["expected_model_hours_per_family"] == pytest.approx(100 / 60)
+    assert prospective_family(protocol) == result
+    verify_family_result(protocol, result)
+    row["missing_pairs"] -= 1
+    with pytest.raises(ValueError, match="inconsistent coverage"):
+        verify_family_result(protocol, result)

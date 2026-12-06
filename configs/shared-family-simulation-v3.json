@@ -1,0 +1,58 @@
+{
+  "schema": 3,
+  "id": "guarded-shared-restart-planning-v3",
+  "design": {
+    "seed": 20261206,
+    "trials": 80,
+    "bootstrap_draws": 399,
+    "planned_blocks": 218,
+    "minimum_independent_blocks": 218,
+    "block_size": 8,
+    "seconds_per_arm_offer": 55.3,
+    "mixture": {"stable": 0.25, "irrelevant": 0.25, "prearrival": 0.25, "in_flight": 0.25}
+  },
+  "scenarios": [
+    {
+      "id": "shared-joint-null", "available_blocks": 218, "discordance": 0.2,
+      "within_block": 0.15, "shared_transition": 0.65, "block_loss": 0, "missing_pair": 0, "missing_cost": 0,
+      "semantic_harm": 0, "operational_failure": 0,
+      "effects": {"coupled": 0, "independent": 0, "reader_only": 0, "retrieval_only": 0},
+      "cost_ratios": {"coupled": 1, "independent": 1, "reader_only": 1, "retrieval_only": 1}
+    },
+    {
+      "id": "at-gain-margin", "available_blocks": 218, "discordance": 0.2,
+      "within_block": 0, "shared_transition": 0.5, "block_loss": 0, "missing_pair": 0, "missing_cost": 0,
+      "semantic_harm": 0, "operational_failure": 0,
+      "effects": {"coupled": 0.01, "independent": 0.03, "reader_only": 0.02, "retrieval_only": 0.01},
+      "cost_ratios": {"coupled": 0.9, "independent": 0.8, "reader_only": 0.85, "retrieval_only": 0.9}
+    },
+    {
+      "id": "above-margin-clustered", "available_blocks": 218, "discordance": 0.2,
+      "within_block": 0.15, "shared_transition": 0.65, "block_loss": 0, "missing_pair": 0, "missing_cost": 0,
+      "semantic_harm": 0, "operational_failure": 0,
+      "effects": {"coupled": 0.02, "independent": 0.05, "reader_only": 0.03, "retrieval_only": 0.01},
+      "cost_ratios": {"coupled": 0.9, "independent": 0.8, "reader_only": 0.85, "retrieval_only": 0.9}
+    },
+    {
+      "id": "cost-and-yield-boundaries", "available_blocks": 218, "discordance": 0.2,
+      "within_block": 0.15, "shared_transition": 0.65, "block_loss": 0, "missing_pair": 0, "missing_cost": 0,
+      "semantic_harm": 0, "operational_failure": 0,
+      "effects": {"coupled": -0.01, "independent": -0.02, "reader_only": 0, "retrieval_only": 0},
+      "cost_ratios": {"coupled": 0.7, "independent": 0.65, "reader_only": 0.65, "retrieval_only": 0.85}
+    },
+    {
+      "id": "queue-loss-and-safety", "available_blocks": 218, "discordance": 0.2,
+      "within_block": 0.15, "shared_transition": 0.65, "block_loss": 0.01, "missing_pair": 0.01, "missing_cost": 0.01,
+      "semantic_harm": 0.004, "operational_failure": 0.003,
+      "effects": {"coupled": 0.01, "independent": 0.05, "reader_only": 0.03, "retrieval_only": 0.01},
+      "cost_ratios": {"coupled": 0.9, "independent": 0.8, "reader_only": 0.85, "retrieval_only": 0.9}
+    },
+    {
+      "id": "only-1024-offers-per-arm", "available_blocks": 128, "discordance": 0.2,
+      "within_block": 0.15, "shared_transition": 0.65, "block_loss": 0, "missing_pair": 0, "missing_cost": 0,
+      "semantic_harm": 0, "operational_failure": 0,
+      "effects": {"coupled": 0.01, "independent": 0.07, "reader_only": 0.03, "retrieval_only": 0.01},
+      "cost_ratios": {"coupled": 0.9, "independent": 0.65, "reader_only": 0.85, "retrieval_only": 0.9}
+    }
+  ]
+}
