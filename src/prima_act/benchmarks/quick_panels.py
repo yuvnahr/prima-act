@@ -46,12 +46,18 @@ def panel_ids(state, name, raw, count):
     groups = panel["groups"]
     require(type(count) is int and count > 0, "development sample requires positive group count")
     ids = [id for group in ordered(groups, name)[:count] for id in groups[group]]
-    if state["locked_public_campaign"]:
-        registration = read(Path(state["data"]) / "registration.json")
+    lock_pin = approval.get("protected_registry_sha256") or approval.get("protected_locks_sha256")
+    registration_path = state.get("protected_registration")
+    if state["locked_public_campaign"] or lock_pin or registration_path:
+        registration_raw = (Path(registration_path) if registration_path else Path(state["data"]) / "registration.json").read_bytes()
+        registration = read_json(registration_raw)
         binding = registration.get("transfer_development", {})
-        require(binding.get("schema") == 2 and binding.get("reservations_sha256") == digest(encode(manifest))
-                and approval.get("protected_locks_sha256") == binding.get("locks_sha256")
-                and binding.get("panels", {}).get(name, {}).get("frame_sha256") == frame
+        legacy = (binding.get("schema") == 2 and binding.get("reservations_sha256") == digest(encode(manifest))
+                  and approval.get("protected_locks_sha256") == binding.get("locks_sha256"))
+        current = (binding.get("schema") == 3 and state.get("shared_use_journal") is True
+                   and approval.get("protected_registry_sha256") == binding.get("registry_sha256")
+                   and approval.get("protected_registration_sha256") == digest(registration_raw))
+        require((legacy or current) and binding.get("panels", {}).get(name, {}).get("frame_sha256") == frame
                 and set(ids) <= campaign_exclusions(registration, name, raw),
                 f"{name} has no exact exclusion receipt outside the locked campaign")
     record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, ids)

@@ -114,8 +114,10 @@ def inventory(args):
     worker_python = args.worker_python or args.root / ".model-venv/Scripts/python.exe"
     library = args.library or args.root / "build/libprima_act_native.dll"
     alternate = args.alternate_models or args.data / f"models/models-{device}-alternate.json"
-    registration = args.data / "registration.json"
-    locked = registration.is_file()
+    explicit_registration = getattr(args, "protected_registration", None)
+    registration = explicit_registration or args.data / "registration.json"
+    locked = bool(explicit_registration) or registration.is_file()
+    journal = getattr(args, "development_use_journal", None)
     natural = []
     if not available["Natural"]:
         try:
@@ -155,7 +157,7 @@ def inventory(args):
     cache_pins = {name: sha(path) if path.is_file() else None for name, path in
                   {"datasets": known_data, "census": prepared / "census.json", "model": model,
                    "library": library, "panels": reservations, "panel_approval": approval_path, "alternate": alternate,
-                   "development_correction": natural_labels}.items() if path}
+                   "development_correction": natural_labels, "protected_registration": registration if locked else None}.items() if path}
     host_identity = dict(host)
     del host_identity["ram_available_bytes"]
     host_identity["gpu"] = [{key: val for key, val in gpu.items() if key != "free_mib"} for gpu in host["gpu"]]
@@ -165,8 +167,10 @@ def inventory(args):
                 worker_python=str(worker_python), prepared=str(prepared), available=available,
                 alternate=str(alternate) if alternate.is_file() else None, locked_public_campaign=locked,
                 data=str(args.data), panels=str(reservations) if reservations else None, natural_windows=natural,
+                protected_registration=str(registration) if locked else None,
                 development_approval=str(approval_path) if approval_path else None,
-                development_approval_sha256=approval_sha, development_use_journal=str(args.run / "development-use"),
+                development_approval_sha256=approval_sha, development_use_journal=str(journal or args.run / "development-use"),
+                shared_use_journal=bool(journal),
                 natural_correction=str(natural_labels) if natural_labels.is_file() else None,
                 model_available=model.is_file() and worker_python.is_file()
                 and host["ram_available_bytes"] >= 4 * 1024**3

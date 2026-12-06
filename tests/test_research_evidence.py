@@ -221,10 +221,65 @@ def test_prelock_development_reservation_checks_authentic_family_before_use(tmp_
     assert quick_panels.panel_ids(state, panel, raw, 1) == ["a", "b"]
     receipt, = journal.glob("*.json")
     assert read_json(receipt.read_bytes())["selected_ids"] == ["a", "b"]
+    protected = tmp_path / "relocated-registration.json"
+    protected_pin = "f" * 64
+    write_json(protected, {"transfer_development": {"schema": 3, "registry_sha256": protected_pin, "panels": {panel: {
+        "source_sha256": source_sha, "frame_sha256": frame, "excluded_ids": ["a", "b"], "locked_ids": ["c"]}}}})
+    approval_path.write_bytes(encode(read_json(approval_path.read_bytes()) | {"protected_registry_sha256": protected_pin,
+                                    "protected_registration_sha256": file_hash(protected)}))
+    bound = state | {"protected_registration": protected, "development_approval_sha256": file_hash(approval_path)}
+    with pytest.raises(ValueError, match="no exact exclusion"):
+        quick_panels.panel_ids(bound, panel, raw, 1)
+    assert quick_panels.panel_ids(bound | {"shared_use_journal": True}, panel, raw, 1) == ["a", "b"]
+    protected.write_bytes(protected.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="no exact exclusion"):
+        quick_panels.panel_ids(bound | {"shared_use_journal": True}, panel, raw, 1)
+    receipts = set(journal.glob("*.json"))
     item["groups"][group] = ["a"]
     with pytest.raises(ValueError, match="partial or unresolved reservation family"):
         quick_panels.panel_ids(prepare_approval(), panel, raw, 1)
-    assert list(journal.glob("*.json")) == [receipt]
+    assert set(journal.glob("*.json")) == receipts
+
+
+def test_protected_registry_rebuilds_families_and_binds_the_use_journal(tmp_path, monkeypatch):
+    panel = "HotpotQA"
+    raw = tmp_path / "dev-distractor.json"
+    raw.write_bytes(encode([dict(_id=key, question=key, context=[[page, ["Public text."]]])
+                            for key, page in (("a", "shared"), ("b", "shared"), ("c", "separate"))]))
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: raw)
+    source_sha, frame, _ = research_reservations.panel_frame(tmp_path, panel)
+    journal = tmp_path / "use"
+    journal.mkdir()
+    path = tmp_path / "exposure.json"
+    history = {"sister project": dict(native_ids=["b"], family_keys=[], evidence_sha256="e" * 64)}
+    item = dict(source_sha256=source_sha, frame_sha256=frame, locked_ids=["c"], history=history)
+    registry = dict(schema=1, kind="prima-act-protected-exposure", study="fixture", purpose="estimation",
+                    custodian="test custodian", verified_utc="2026-01-01T00:00:00Z", journal_sha256=digest(encode({})),
+                    panels={panel: item})
+    options = dict(study="fixture", purpose="estimation", panel_sources={panel: ["sister project"]})
+
+    def verify(**kwargs):
+        path.write_bytes(encode(registry))
+        return research_reservations.verify_exposure_registry(tmp_path, path, file_hash(path), journal, **(options | kwargs))
+
+    binding = verify()
+    assert binding["panels"][panel]["locked_groups"] == {"c": digest(encode([panel, ["c"]]))}
+    assert research_reservations.campaign_exclusions({"transfer_development": binding}, panel, raw) == {"a", "b"}
+    with pytest.raises(ValueError, match="different|differs"):
+        research_reservations.verify_exposure_registry(tmp_path, path, "a" * 64, journal, **options)
+    with pytest.raises(ValueError, match="missing a required source"):
+        verify(panel_sources={panel: ["sister project", "external exposure"]})
+    item["locked_ids"] = ["a"]
+    with pytest.raises(ValueError, match="previously exposed families"):
+        verify()
+    item["locked_ids"] = ["c"]
+    research_reservations.record_development_use(journal, dict(status="authorized_exposed_replication", study="fixture"),
+                                                "b" * 64, panel, frame, ["c"])
+    with pytest.raises(ValueError, match="journal changed"):
+        verify()
+    registry["journal_sha256"] = digest(encode({p.name: file_hash(p) for p in journal.glob("*.json")}))
+    with pytest.raises(ValueError, match="previously exposed families"):
+        verify()
 
 
 @pytest.mark.parametrize("mutation,reason", [

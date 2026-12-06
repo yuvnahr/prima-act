@@ -174,3 +174,22 @@ uv run --frozen uvicorn versionrag.main:app --host 127.0.0.1 --port 8000
 Use the approved pinned software or legal corpus in `/indexing/run`, the approved question strings alone in `/query`, and archive the per-query usage and indexed input identities. Use a dedicated service instance per corpus if requesting reset. Stop the local API with Ctrl+C and run `docker compose down` from that checkout. Keep the upstream volumes if a second authorized run needs the same index. [Upstream service definitions](https://github.com/jofulab/versionrag/tree/d19f2cc37d96dd936a2c18fad63618a55c8f43b2)
 
 The portable verifier recomputes the tracked package checksums, the pinned public input listing, Run 2’s compact census and the matched paired table. Independent trace replay additionally needs local retained cells, approved development inputs and the recorded source revision. Raw corpus bytes, private truth, reviewer identities, model weights and benchmark histories transfer only through the authorized asset store.
+
+## Protected transfer identity
+
+The custodian names every required exposure source for each approved transfer panel in the authenticated plan’s `transfer_exposure_sources` object. Those private records can include earlier pilots, discarded cases, interactive inspections and sister-project use. Keep an explicit independently evidenced empty list for a source with no overlap. A missing source or an unknown current family blocks admission. Build the pinned frame hashes using `python -m prima_act.benchmarks.research_reservations --data <dataset-root> --out <private-census>`.
+
+Each protected transfer uses a schema 1 `prima-act-protected-exposure` registry with `study`, `purpose` (`estimation` or `confirmation`), `custodian`, `verified_utc`, `journal_sha256`, and `panels`. Each named panel has `source_sha256`, `frame_sha256`, the exact `locked_ids`, and a `history` object. Each named history source gives `native_ids`, `family_keys`, and the SHA-256 of its independent evidence. The approval plan commits to the exact registry bytes and the `protected replay and exclusions` receipt uses that same digest as its `identity_frame_sha256`. Holds and exposures apply to full connected families, including sibling questions linked by titles, versions or session content. The protected runner derives groups from the pinned registry.
+
+Use a private append-only directory for the development-use receipts. Verify its canonical commitment and total before the custodian attests to the registry. Names and contents of committed entries stay stable when relocating the directory. A change in the journal requires rechecking the registry before protected inference.
+
+```powershell
+& $python -m prima_act.benchmarks.research_reservations --use-journal $privateUseJournal
+.\Prepare-Research.ps1 -Mode Verify -Offline -DatasetRoot $datasetRoot `
+    -StudyAttestation $authorizedScope -StudyAttestationSha256 $trustedScopeSha256 `
+    -TransferExposureRegistry $privateRegistry -DevelopmentUseJournal $privateUseJournal
+```
+
+Forward the same two exposure paths to `Run-Benchmarks.ps1` as `-TransferExposureRegistry` and `-DevelopmentUseJournal`. A narrow B07 scope can omit transfer. Direct `freeze` also takes `--reservation-data $datasetRoot`, and direct `hotpot`, `versionqa`, and `history` take `--exposure-registry` with `--development-use-journal`. The latter two verify that the exact schedule and any explicitly supplied group match the frozen roster. New freezes write schema 3 transfer bindings. Historical schema 1 and 2 bindings remain readable for replay and archived development checks.
+
+When developing alongside a schema 3 freeze, pass its exact frozen registration via `-ProtectedRegistration` and its shared journal through `-DevelopmentUseJournal` in `Run-QuickBenchmarks.ps1`. The separate development approval binds `protected_registry_sha256` and `protected_registration_sha256`, and only complete reserved families excluded by the freeze can run. Equivalent VersionRAG import options are `--protected-registration` and `--development-use-journal`. Keep registry, journal, membership and approval files private. Authority to use data comes from the independently supplied approval and its trusted digest.

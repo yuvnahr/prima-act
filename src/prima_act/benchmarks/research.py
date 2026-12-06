@@ -104,6 +104,8 @@ def main():
     parser.add_argument("--public-only", action="store_true")
     parser.add_argument("--study-attestation", type=Path)
     parser.add_argument("--study-attestation-sha256")
+    parser.add_argument("--exposure-registry", type=Path)
+    parser.add_argument("--development-use-journal", type=Path)
     options = parser.parse_args()
     if min(options.seconds, options.storage_bytes, options.preparation_seconds, options.model_seconds) < 0:
         parser.error("budgets must be nonnegative")
@@ -111,6 +113,8 @@ def main():
         parser.error("private archive import needs --archive and --archive-sha256")
     if bool(options.study_attestation) != bool(options.study_attestation_sha256):
         parser.error("scoped study verification needs its attestation and trusted digest")
+    if bool(options.exposure_registry) != bool(options.development_use_journal):
+        parser.error("protected transfer verification needs its registry and use journal")
     output = options.output.resolve()
     path = output / "public-inputs.json"
     workflow = output / "readiness.json"

@@ -79,8 +79,11 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
         require(type(row["observed_harm"]) is int and row["observed_harm"] == 0 and type(row["missing_pairs"]) is int
                 and row["missing_pairs"] == 0 and row["decision"] in {"gain", "efficiency"}
                 and PIN.fullmatch(row["audited_decision_sha256"]), "audited campaign does not support the registered claim")
-    return dict(receipt_sha256=link["sha256"], scope=attestation["scope"], observed=observed, required=required,
-                evidence="authenticated independent attestation")
+    receipt = dict(receipt_sha256=link["sha256"], scope=attestation["scope"], observed=observed, required=required,
+                   evidence="authenticated independent attestation")
+    if name == "protected replay and exclusions":
+        receipt["identity_frame_sha256"] = row["identity_frame_sha256"]
+    return receipt
 
 
 def study_state(stages, mode):

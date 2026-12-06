@@ -356,27 +356,47 @@ def test_exact_evidence_separates_graph_from_cap_and_keeps_timeout_unresolved():
     assert result["category"] == "exact_unresolved" and result["closed_coordinates"] is None
 
 
-def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_path, monkeypatch):
+@pytest.mark.parametrize("scoped", [False, True])
+def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_path, monkeypatch, scoped):
     raw = tmp_path / "hotpot.json"
     write_json(raw, [dict(_id=str(i), question=f"Question {i}?", answer="P1", supporting_facts=[[f"S{i}-0", 0]],
                           context=[[f"S{i}-{j}", ["P1 is the answer."]] for j in range(10)]) for i in range(10)])
 
     class Engine:
         def attempt(self, demand, visible, snapshot, arm, caps, account, phase):
+            if scoped:
+                assert len(demand["id"]) == 64 and not (stage / "gold-subset.json").exists()
             size = 10 if arm["retrieval"] == "native_dense" else 100
             return dict(frontier=snapshot, dense_pool=sorted(visible)[:size], charges={}, reason="fixture_decline", approved=None)
 
     run = tmp_path / "run"
     stage = run / "B05"
-    panel = hotpot_panel(raw, stage, Engine(), count=1)
-    assert panel["offered"] == 1 and "exposure" in panel["coverage_reason"]
-    assert len(list((stage / "traces").glob("*.json"))) == len(panel["prediction_hashes"]) == 6
+    count = 2 if scoped else 1
+    if scoped:
+        from prima_act.benchmarks import components
+        original_support = components.hotpot_support
+
+        def support(*args):
+            assert len(list((stage / "traces").glob("*.json"))) == count * 6
+            return original_support(*args)
+
+        monkeypatch.setattr(components, "hotpot_support", support)
+    panel = hotpot_panel(raw, stage, Engine(), count=count, panel_ids=["0", "1"] if scoped else None)
+    assert panel["offered"] == count and "exposure" in panel["coverage_reason"]
+    assert len(list((stage / "traces").glob("*.json"))) == count * 6 and len(panel["prediction_hashes"]) == 6
     write_json(run / "matrix.json", [dict(id="B05", status="partial")])
     monkeypatch.setattr("prima_act.benchmarks.plots.render_tables", lambda *_: [])
     campaign_report(run, tmp_path / "report")
     tables = json.loads((tmp_path / "report/summary.json").read_bytes())["tables"]
-    assert len(tables["evidence"]) == len(tables["evidence_arms"]) == 6
-    assert all(row["offered"] == row["count_retrieval_omission"] == 1 for row in tables["evidence_arms"])
+    assert len(tables["evidence"]) == count * 6 and len(tables["evidence_arms"]) == 6
+    assert all(row["offered"] == row["count_retrieval_omission"] == count for row in tables["evidence_arms"])
+    if scoped:
+        grid = stage / "public-grid.json"
+        raw_grid = grid.read_bytes()
+        grid.write_bytes(b"{}")
+        with pytest.raises(ValueError, match="public grid differs"):
+            campaign_report(run, tmp_path / "bad-grid")
+        grid.write_bytes(raw_grid)
     (stage / "expanded.predictions.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="Hotpot prediction file changed"):
         campaign_report(run, tmp_path / "edited-report")

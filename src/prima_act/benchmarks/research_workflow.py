@@ -17,7 +17,7 @@ from .research_archive import import_archive
 from .research_assurance import STAGE_REQUIREMENTS, attested_stage, open_attestation, study_state
 from .research_bundle import verify_bundle
 from .research_history import RUN, raw_seals
-from .research_reservations import build as reserve
+from .research_reservations import build as reserve, verify_exposure_registry
 from .versionqa_sources import coordinates, verify_saved
 from .quick_process import atomic_json
 
@@ -135,9 +135,21 @@ def assess(options, rows, project):
         getattr(options, "study_attestation_sha256", None), source)
     scoped_cards = tuple(attestation["scope"]) if attestation else STAGES
     require(set(scoped_cards) <= set(STAGES), "study attestation names unregistered panels")
+    def verify_stage(name):
+        evidence = attested_stage(attestation, authority_dir, name, portable_sha256=file_hash(portable / "manifest.json"))
+        if name == "protected replay and exclusions" and (sources := attestation["plan"].get("transfer_exposure_sources")):
+            registry, journal = options.exposure_registry, options.development_use_journal
+            if not (registry and journal):
+                raise FileNotFoundError("protected transfer requires the attested exposure registry and private use journal")
+            verified = verify_exposure_registry(data, registry, evidence["identity_frame_sha256"], journal,
+                study=attestation["plan"]["id"], purpose=attestation["mode"], panel_sources=sources)
+            evidence["transfer"] = dict(registry_sha256=verified["registry_sha256"], journal_sha256=verified["journal_sha256"],
+                panels={panel: dict(locked=len(row["locked_ids"]), excluded=len(row["excluded_ids"]))
+                        for panel, row in verified["panels"].items()})
+        return evidence
+
     for evidence in STAGE_REQUIREMENTS:
-        stage(evidence, scoped_cards, lambda evidence=evidence: attested_stage(
-            attestation, authority_dir, evidence, portable_sha256=file_hash(portable / "manifest.json")))
+        stage(evidence, scoped_cards, lambda evidence=evidence: verify_stage(evidence))
 
     def strict_gate():
         required = {"independent semantic reviews", "protected replay and exclusions", "independent host replay",

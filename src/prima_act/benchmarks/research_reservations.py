@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 import csv
 from datetime import datetime, timezone
+from os import fsync
 from pathlib import Path
 import re
 from uuid import uuid4
@@ -153,24 +154,31 @@ def frame_commitment(panel, source_pin, rows):
     return digest(encode(dict(adapter="transfer-identity-v1", panel=panel, source_sha256=source_pin, rows=frame)))
 
 
-def verify_panel(data, panel, item, *, allow_oversized=False):
-    require(panel in PANELS, "no pinned native identity adapter for the reserved panel")
+def panel_frame(data, panel):
+    require(panel in PANELS, "no pinned native identity adapter for the panel")
     raw = pinned(data, PANELS[panel][0])
-    require(item["source_sha256"] == file_hash(raw) and type(item["groups"]) is dict and item["groups"],
-            "reservation release pin or group coverage differs")
+    source_sha = file_hash(raw)
     rows = list(identities(data, panel, raw))
     by_root = connected_groups([row[0] for row in rows], [(row[0], row[1]) for row in rows])
     groups = defaultdict(list)
     for row in rows:
         groups[by_root[row[0]]].append(row)
     universe = {digest(encode([panel, sorted(row[0] for row in family)])): family for family in groups.values()}
+    return source_sha, frame_commitment(panel, source_sha, rows), universe
+
+
+def verify_panel(data, panel, item, *, allow_oversized=False):
+    source_sha, frame, universe = panel_frame(data, panel)
+    require(item["source_sha256"] == source_sha and type(item["groups"]) is dict and item["groups"],
+            "reservation release pin or group coverage differs")
+    native_count = sum(len(group) for group in universe.values())
     for key, selection in item["groups"].items():
         family = universe.get(key)
         require(family and all(row[2] for row in family) and type(selection) is list
                 and all(type(id) is str for id in selection) and sorted(selection) == sorted(row[0] for row in family),
                 "partial or unresolved reservation family")
-        require(allow_oversized or len(family) <= max(10, len(rows) // 5), "oversized reservation family")
-    return universe, frame_commitment(panel, item["source_sha256"], rows)
+        require(allow_oversized or len(family) <= max(10, native_count // 5), "oversized reservation family")
+    return universe, frame
 
 
 def require_development_approval(path, expected_sha256, manifest):
@@ -203,6 +211,74 @@ def record_development_use(directory, approval, approval_sha256, panel, frame_sh
                    exposed_utc=datetime.now(timezone.utc).isoformat())
     with (path / f"{uuid4().hex}.json").open("xb") as stream:
         stream.write(encode(receipt))
+        stream.flush()
+        fsync(stream.fileno())
+
+
+def identity_list(values):
+    return (type(values) is list and all(type(value) is str and value.strip() for value in values)
+            and len(set(values)) == len(values))
+
+
+def verified_journal(journal):
+    require(journal.is_dir() and not journal.is_symlink(), "protected transfer use journal is unavailable")
+    entries, observed = {}, defaultdict(set)
+    for entry in sorted(journal.glob("*.json")):
+        require(entry.is_file() and not entry.is_symlink(), "invalid private use journal member")
+        data_bytes = entry.read_bytes()
+        record = read_json(data_bytes)
+        require(type(record["schema"]) is int and record["schema"] == 1 and record["purpose"] == "development_only"
+                and record["status"] in {"authorized_development_reservation", "authorized_exposed_replication"}
+                and record["panel"] in PANELS and identity_list(record["selected_ids"]) and record["selected_ids"]
+                and all(re.fullmatch(r"[0-9a-f]{64}", record[field]) for field in ("frame_sha256", "approval_sha256"))
+                and datetime.fromisoformat(record["exposed_utc"]).utcoffset() == timezone.utc.utcoffset(None),
+                "invalid private use journal receipt")
+        entries[entry.name] = digest(data_bytes)
+        observed[record["panel"]].update(record["selected_ids"])
+    return entries, observed
+
+
+def verify_exposure_registry(data, path, expected_sha, journal, *, study, purpose, panel_sources):
+    require(path is not None and journal is not None and panel_sources, "protected transfer needs an exposure registry and private use journal")
+    raw = path.read_bytes()
+    require(digest(raw) == expected_sha, "exposure registry differs from the attested identity frame")
+    registry = read_json(raw)
+    require(registry.keys() == {"schema", "kind", "study", "purpose", "custodian", "verified_utc", "panels", "journal_sha256"}
+            and type(registry["schema"]) is int and registry["schema"] == 1 and registry["kind"] == "prima-act-protected-exposure"
+            and registry["study"] == study and registry["purpose"] == purpose and purpose in {"confirmation", "estimation"}
+            and isinstance(registry["custodian"], str) and registry["custodian"].strip()
+            and datetime.fromisoformat(registry["verified_utc"]).utcoffset() == timezone.utc.utcoffset(None)
+            and registry["panels"].keys() == panel_sources.keys(), "exposure registry differs from the authorized study or panel scope")
+    entries, observed = verified_journal(journal)
+    journal_sha = digest(encode(entries))
+    require(registry["journal_sha256"] == journal_sha, "private use journal changed since independent approval")
+    bindings = {}
+    for panel, item in registry["panels"].items():
+        source_sha, frame, universe = panel_frame(data, panel)
+        require(item.keys() == {"source_sha256", "frame_sha256", "locked_ids", "history"}
+                and item["source_sha256"] == source_sha and item["frame_sha256"] == frame
+                and identity_list(item["locked_ids"]) and item["locked_ids"], "protected release, frame or locked identities differ")
+        history = item["history"]
+        sources = panel_sources[panel]
+        require(identity_list(sources) and sources and history.keys() == set(sources), "protected exposure history is missing a required source")
+        exposed_ids, exposed_terms = observed[panel].copy(), set()
+        for row in history.values():
+            require(row.keys() == {"native_ids", "family_keys", "evidence_sha256"}
+                    and identity_list(row["native_ids"]) and identity_list(row["family_keys"])
+                    and re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"]), "protected exposure history is unresolved")
+            exposed_ids.update(row["native_ids"])
+            exposed_terms.update(row["family_keys"])
+        locked, eligible, excluded = set(item["locked_ids"]), {}, set()
+        for key, family in universe.items():
+            ids = {id for id, _, _ in family}
+            if ids & exposed_ids or any(terms & exposed_terms for _, terms, _ in family):
+                excluded.update(ids)
+            elif all(resolved for _, _, resolved in family):
+                eligible.update(dict.fromkeys(ids, key))
+        require(locked <= eligible.keys(), "protected roster includes unknown, unresolved or previously exposed families")
+        bindings[panel] = dict(source_sha256=source_sha, frame_sha256=frame, excluded_ids=sorted(excluded), locked_ids=sorted(locked),
+                               locked_groups={key: eligible[key] for key in sorted(locked)})
+    return dict(schema=3, registry_sha256=expected_sha, journal_sha256=journal_sha, panels=bindings)
 
 
 def freeze_exclusions(data, manifest, locks):
@@ -231,10 +307,10 @@ def campaign_exclusions(registration, panel, raw):
     scope = registration.get("transfer_development")
     if scope is None or panel not in scope["panels"]:
         return set()
-    require(type(scope["schema"]) is int and scope["schema"] in (1, 2), "unsupported transfer reservation scope")
+    require(type(scope["schema"]) is int and scope["schema"] in (1, 2, 3), "unsupported transfer reservation scope")
     binding = scope["panels"][panel]
     excluded, locked = set(binding["excluded_ids"]), set(binding["locked_ids"])
-    require(binding["source_sha256"] == file_hash(raw) and excluded and not (excluded & locked),
+    require(binding["source_sha256"] == file_hash(raw) and (excluded or scope["schema"] == 3) and not (excluded & locked),
             "invalid or overlapping campaign transfer exclusions")
     return excluded
 
@@ -244,9 +320,18 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("datasets"))
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--use-journal", type=Path, help="verify a private use journal and print its commitment")
     parser.add_argument("--locked-identities", type=Path)
     args = parser.parse_args()
+    if args.use_journal:
+        if args.out or args.locked_identities:
+            parser.error("use-journal verification takes no reservation output or lock file")
+        entries, _ = verified_journal(args.use_journal)
+        print(json.dumps(dict(journal_sha256=digest(encode(entries)), entries=len(entries))))
+        return
+    if args.out is None:
+        parser.error("reservation preparation needs --out")
     locked = read_json(args.locked_identities.read_bytes()) if args.locked_identities else None
     result = build(args.data, args.out, locked)
     print(json.dumps({name: {k: v for k, v in row.items() if k != "exact_locked_intersections"}

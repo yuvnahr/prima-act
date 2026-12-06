@@ -39,6 +39,7 @@ def main():
     parser.add_argument("--development-approval", type=Path, required=True)
     parser.add_argument("--development-approval-sha256", required=True)
     parser.add_argument("--development-use-journal", type=Path, required=True)
+    parser.add_argument("--protected-registration", type=Path)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -51,6 +52,7 @@ def main():
                              development_approval=args.development_approval,
                              development_approval_sha256=args.development_approval_sha256,
                              development_use_journal=args.development_use_journal,
+                             protected_registration=args.protected_registration, shared_use_journal=True,
                              locked_public_campaign=(args.data / "registration.json").is_file()),
                         panel, raw, len(manifest["panels"][panel]["groups"])))
     questions = {row["id"]: row["question"] for row in versionqa(raw, ids)}

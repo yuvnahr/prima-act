@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from ..native import Native
 from ..wire import digest, encode, read_json, require
-from .cells import run_primary, score_cell, verify_cell
+from .cells import run_primary, score_cell, seal, verify_cell
 from .components import beir_inputs, correction_panel, hotpot_panel, retrieval_panel
 from .data import file_hash, prepare_wiki
 from .datasets import acquire, verify_cache
@@ -25,7 +25,7 @@ from .provision import acquire_alternate, acquire_models
 from .races import run_races
 from .registration import calibration, calibration_report, freeze
 from .research_assurance import attested_stage, open_attestation
-from .research_reservations import campaign_exclusions
+from .research_reservations import campaign_exclusions, verify_exposure_registry
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
@@ -44,6 +44,11 @@ def add_study_attestation_arguments(parser):
     parser.add_argument("--study-attestation-sha256")
 
 
+def add_transfer_exposure_arguments(parser):
+    parser.add_argument("--exposure-registry", type=Path)
+    parser.add_argument("--development-use-journal", type=Path)
+
+
 def authorize_protected(args):
     name = args.command
     cohorts = {"beir": "B04", "hotpot": "B05", "musique": "B05", "primary": "B07", "paired-study": "B07", "freeze": "B07",
@@ -58,7 +63,7 @@ def authorize_protected(args):
     stage = "approval to execute"
     attested_stage(approved, root, stage, portable_sha256=None)
     require(cohorts[name] in approved["scope"] and name in approved["plan"]["operations"], "operation is outside the authorized study scope")
-    attested_stage(approved, root, "protected replay and exclusions", portable_sha256=None)
+    identity = attested_stage(approved, root, "protected replay and exclusions", portable_sha256=None)
     if name == "paired-study":
         require(approved["mode"] == "estimation", "paired-strict study needs its own estimation authorization")
     if name == "primary":
@@ -67,7 +72,7 @@ def authorize_protected(args):
                 "historical primary registration and authorization modes differ")
     if name == "freeze":
         require(args.estimation_only == (approved["mode"] == "estimation"), "freeze and authorization modes differ")
-    if name in {"primary", "paired-study", "versionqa", "history", "natural"}:
+    if name in {"primary", "paired-study", "hotpot", "versionqa", "history", "natural"}:
         attested_stage(approved, root, "independent semantic reviews", portable_sha256=None)
     if name == "primary" and approved["mode"] == "confirmation":
         portable = file_hash(project / "benchmark-readiness/20261204-acquisition/manifest.json")
@@ -78,7 +83,7 @@ def authorize_protected(args):
     parameters = {}
     for key in ("registration", "dataset", "models", "library", "worker_python", "annotations", "transfer_schedule", "exposure", "oracle", "alternate_models", "versionrag_results",
                 "public", "truth", "source_manifest", "calibration", "race_gate", "natural_public", "natural_truth",
-                "development_reservations", "reservation_lock_identities"):
+                "development_reservations", "reservation_lock_identities", "exposure_registry"):
         path = getattr(args, key, None)
         if path is not None:
             if key == "dataset" and name == "versionqa":
@@ -106,6 +111,60 @@ def authorize_protected(args):
             parameters[key] = getattr(args, key)
     require(action["inputs"] == {key: file_hash(path) for key, path in paths.items()} and action["parameters"] == parameters,
             "protected input bytes or operation parameters differ from the authorized plan")
+    return approved, identity["identity_frame_sha256"]
+
+
+def protected_transfer(args, authorization):
+    if args.command not in {"freeze", "hotpot", "versionqa", "history"}:
+        return None, None
+    approved, registry_pin = authorization
+    plan = approved["plan"]
+    sources = plan.get("transfer_exposure_sources", {})
+    cards = {"HotpotQA": "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
+    require(sources.keys() <= cards.keys() and all(cards[panel] in approved["scope"] for panel in sources),
+            "transfer exposure roster is outside the authorized scope")
+    if args.command == "freeze":
+        transfers = set(approved["scope"]) & {"B08a", "B08b"}
+        if "hotpot" in plan["operations"]:
+            transfers.add("B05")
+        require(transfers == {cards[panel] for panel in sources}, "freeze is missing required protected transfer histories")
+        if not sources:
+            require(not any((args.exposure_registry, args.development_use_journal, args.reservation_data,
+                             args.development_reservations, args.reservation_lock_identities)),
+                    "freeze transfer inputs were supplied outside the authorized scope")
+            return None, None
+        require(args.reservation_data is not None and not args.development_reservations and not args.reservation_lock_identities,
+                "new protected transfer freeze needs a pinned dataset root and one authenticated exposure registry")
+        require(plan["id"] == args.study, "transfer registry belongs to another study")
+        data = args.reservation_data
+    else:
+        panel = ({"hotpot": "HotpotQA", "history": "LongMemEval"}.get(args.command)
+                 or ("VersionQA Legal" if args.legal else "VersionQA Software"))
+        require(panel in sources and args.registration is not None, "protected transfer needs a registered exposure frame and cohort")
+        raw = args.dataset / "evaluation.csv" if args.command == "versionqa" else args.dataset
+        data = raw.parent.parent
+    binding = verify_exposure_registry(data, args.exposure_registry, registry_pin, args.development_use_journal,
+                                       study=plan["id"], purpose=approved["mode"], panel_sources=sources)
+    if args.command == "freeze":
+        return binding, None
+    registration = read_json(args.registration.read_bytes())
+    require(registration["status"] == "frozen" and registration["study"] == plan["id"]
+            and registration.get("transfer_development") == binding, "protected transfer differs from its frozen exposure registry")
+    excluded = campaign_exclusions(registration, panel, raw)
+    verified_panel = binding["panels"][panel]
+    locked = verified_panel["locked_ids"]
+    if args.command == "hotpot":
+        require(args.count == len(locked), "HotpotQA offer count differs from the locked cohort")
+        if args.exposure:
+            require(set(read_json(args.exposure.read_bytes())) <= excluded, "HotpotQA exposure is outside the frozen registry")
+        return binding, locked
+    schedule = transfer_schedule(args.transfer_schedule)
+    require(schedule.keys() == set(locked), "public transfer schedule differs from the independently locked cohort")
+    for key, case in schedule.items():
+        family = verified_panel["locked_groups"][key]
+        require(case.get("group", family) == family, "public transfer schedule splits a protected family")
+        case["group"] = family
+    return binding, schedule
 
 
 def serving_worker(args, manifest=None):
@@ -199,6 +258,7 @@ def main(*, paired_session=None):
     hotpot.add_argument("--count", type=int, default=200)
     hotpot.add_argument("--exposure", type=Path)
     hotpot.add_argument("--registration", type=Path, help="enforce the frozen development separation for fresh claims")
+    add_transfer_exposure_arguments(hotpot)
     musique = with_model(commands, "musique", "run the B05 MuSiQue-Full paired sufficiency benchmark")
     musique.add_argument("--dataset-root", type=Path, required=True)
     musique.add_argument("--count", type=int, default=100)
@@ -243,6 +303,7 @@ def main(*, paired_session=None):
     lock.add_argument("--development-reservations", type=Path)
     lock.add_argument("--reservation-lock-identities", type=Path)
     add_study_attestation_arguments(lock)
+    add_transfer_exposure_arguments(lock)
     versionqa = with_model(commands, "versionqa", "run B08a versioned document transfer")
     versionqa.add_argument("--dataset", type=Path, required=True)
     versionqa.add_argument("--legal", action="store_true")
@@ -251,6 +312,7 @@ def main(*, paired_session=None):
     versionqa.add_argument("--versionrag-results", type=Path, help="compare a pinned upstream VersionRAG run offline")
     versionqa.add_argument("--count", type=int)
     versionqa.add_argument("--registration", type=Path, required=True)
+    add_transfer_exposure_arguments(versionqa)
     history = with_model(commands, "history", "run B08b native LongMemEval history transfer")
     history.add_argument("--dataset", type=Path, required=True)
     history.add_argument("--oracle", type=Path, help="retain the matched offline oracle session bound")
@@ -259,6 +321,7 @@ def main(*, paired_session=None):
     history.add_argument("--transfer-schedule", type=Path, required=True)
     history.add_argument("--count", type=int, default=200)
     history.add_argument("--registration", type=Path, required=True)
+    add_transfer_exposure_arguments(history)
     secondary = with_model(commands, "secondary", "run B09, B10 or B11 paired experiment cells")
     secondary.add_argument("--card", choices=("B09", "B10", "B11"), required=True)
     secondary.add_argument("--prepared", type=Path, required=True)
@@ -282,18 +345,8 @@ def main(*, paired_session=None):
     score.add_argument("--truth", required=True, type=Path)
     args = parser.parse_args()
     try:
-        authorize_protected(args)
-        schedule = None
-        if args.command in {"versionqa", "history"}:
-            schedule = transfer_schedule(args.transfer_schedule)
-            registration = read_json(args.registration.read_bytes())
-            panel = ("LongMemEval" if args.command == "history" else
-                     "VersionQA Legal" if args.legal else "VersionQA Software")
-            raw = args.dataset if args.command == "history" else args.dataset / "evaluation.csv"
-            excluded = campaign_exclusions(registration, panel, raw)
-            binding = registration.get("transfer_development", {}).get("panels", {}).get(panel)
-            require(binding and schedule.keys() <= set(binding["locked_ids"]) and not schedule.keys() & excluded,
-                    "public transfer offer is outside the independently locked cohort")
+        authorization = authorize_protected(args)
+        transfer_binding, schedule = protected_transfer(args, authorization)
         if args.command == "datasets":
             receipt = verify_cache(args.root) if args.verify_only else acquire(args.root)
             result = dict(root=str(args.root.resolve()), files=len(receipt["files"]))
@@ -332,9 +385,7 @@ def main(*, paired_session=None):
                             code_revision=code, count=args.count, design_effect=args.design_effect,
                             estimation_only=args.estimation_only, race_gate=args.race_gate,
                             alternate_models=args.alternate_models, natural_public=args.natural_public,
-                            natural_truth=args.natural_truth, reservation_data=args.reservation_data,
-                            development_reservations=args.development_reservations,
-                            reservation_lock_identities=args.reservation_lock_identities)
+                            natural_truth=args.natural_truth, transfer_development=transfer_binding)
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)
@@ -377,13 +428,11 @@ def main(*, paired_session=None):
                     elif args.command == "check-models":
                         result = model_check(args.prepared, args.out, serving)
                     elif args.command == "hotpot":
-                        exposure = read_json(args.exposure.read_bytes()) if args.exposure else []
-                        if args.registration:
-                            registration = read_json(args.registration.read_bytes())
-                            require(registration["status"] == "frozen" and registration["model"] == worker.provenance,
-                                    "HotpotQA model or registration differs from the frozen campaign")
-                            exposure = set(exposure) | campaign_exclusions(registration, "HotpotQA", args.dataset)
-                        receipt = hotpot_panel(args.dataset, args.out, serving, count=args.count, external=exposure)
+                        registration = read_json(args.registration.read_bytes())
+                        require(registration["model"] == worker.provenance, "HotpotQA model differs from the frozen campaign")
+                        panel = transfer_binding["panels"]["HotpotQA"]
+                        receipt = hotpot_panel(args.dataset, args.out, serving, count=args.count,
+                                              external=panel["excluded_ids"], panel_ids=schedule, protected_panel=panel)
                         result = {key: receipt[key] for key in ("offered", "metrics")}
                     elif args.command == "musique":
                         require(not args.candidate_order or args.retained_train,
@@ -417,6 +466,10 @@ def main(*, paired_session=None):
                         elif args.command == "natural":
                             result = natural_panel(args.public, args.truth, registration, args.out, serving,
                                                    source_manifest=args.source_manifest)
+        if args.command in {"hotpot", "versionqa", "history"}:
+            seal(args.out, "exposure.json", dict(schema=1, study_attestation_sha256=args.study_attestation_sha256,
+                registry_sha256=transfer_binding["registry_sha256"], journal_sha256=transfer_binding["journal_sha256"],
+                frames={panel: row["frame_sha256"] for panel, row in transfer_binding["panels"].items()}))
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         parser.exit(1, f"{args.command} failed: {exc}\n")
     print(json.dumps(result, indent=2))

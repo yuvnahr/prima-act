@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from prima_act.benchmarks import research_assurance as assurance
@@ -69,18 +71,46 @@ def test_transfer_refuses_schedule_outside_the_locked_panel_before_worker(tmp_pa
     raw = tmp_path / "evaluation.csv"
     raw.write_bytes(b"pinned transfer release")
     registration = tmp_path / "registration.json"
-    binding = dict(source_sha256=digest(raw.read_bytes()), excluded_ids=["seen"], locked_ids=["authorized"])
-    registration.write_bytes(encode({"transfer_development": {"schema": 2, "panels": {"VersionQA Software": binding}}}))
+    panel = "VersionQA Software"
+    binding = dict(source_sha256=digest(raw.read_bytes()), excluded_ids=["seen"], locked_ids=["authorized"], locked_groups={"authorized": "family"})
+    exposure = {"schema": 3, "panels": {panel: binding}}
+    registration.write_bytes(encode({"status": "frozen", "study": "fixture", "transfer_development": exposure}))
     schedule = tmp_path / "schedule.json"
     schedule.write_bytes(encode({"schema": 1, "cases": {"unregistered": {}}}))
-    monkeypatch.setattr(benchmark_cli, "authorize_protected", lambda _: None)
+    authorization = {"scope": ["B08a"], "mode": "estimation", "plan": {"id": "fixture", "transfer_exposure_sources": {panel: ["source registry"]}}}
+    monkeypatch.setattr(benchmark_cli, "authorize_protected", lambda _: (authorization, "c" * 64))
+    monkeypatch.setattr(benchmark_cli, "verify_exposure_registry", lambda *_, **__: exposure)
     monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("unreserved transfer reached inference"))
     monkeypatch.setattr("sys.argv", ["benchmarks", "versionqa", "--dataset", str(tmp_path), "--registration", str(registration),
                                    "--transfer-schedule", str(schedule), "--models", str(tmp_path / "models"),
                                    "--worker-python", str(tmp_path / "python"), "--device", "cpu", "--out", str(tmp_path / "out")])
     with pytest.raises(SystemExit):
         benchmark_cli.main()
-    assert "outside the independently locked cohort" in capsys.readouterr().err
+    assert "differs from the independently locked cohort" in capsys.readouterr().err
+    schedule.write_bytes(encode({"schema": 1, "cases": {"authorized": {"group": "fake group"}}}))
+    with pytest.raises(SystemExit):
+        benchmark_cli.main()
+    assert "splits a protected family" in capsys.readouterr().err
+
+
+def test_hotpot_requires_frozen_exposure_before_worker(tmp_path, monkeypatch, capsys):
+    authorization = {"scope": ["B05"], "mode": "estimation", "plan": {"id": "fixture", "transfer_exposure_sources": {"HotpotQA": ["existing study"]}}}
+    monkeypatch.setattr(benchmark_cli, "authorize_protected", lambda _: (authorization, "c" * 64))
+    monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("unlocked HotpotQA reached inference"))
+    monkeypatch.setattr("sys.argv", ["benchmarks", "hotpot", "--dataset", str(tmp_path / "protected"), "--models", str(tmp_path / "models"),
+                                   "--worker-python", str(tmp_path / "python"), "--device", "cpu", "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit):
+        benchmark_cli.main()
+    assert "needs a registered exposure frame and cohort" in capsys.readouterr().err
+
+
+def test_transfer_freeze_cannot_omit_all_exposure_inputs():
+    args = SimpleNamespace(command="freeze", exposure_registry=None, development_use_journal=None, reservation_data=None,
+                           development_reservations=None, reservation_lock_identities=None)
+    authorization = {"scope": ["B07", "B08b"], "mode": "estimation", "plan": {"operations": {"freeze": {}}}}
+    with pytest.raises(ValueError, match="missing required protected transfer histories"):
+        benchmark_cli.protected_transfer(args, (authorization, "a" * 64))
+    assert benchmark_cli.protected_transfer(args, (authorization | {"scope": ["B07"]}, "a" * 64)) == (None, None)
 
 
 def test_claim_approval_binds_the_exact_recomputed_subject(tmp_path):

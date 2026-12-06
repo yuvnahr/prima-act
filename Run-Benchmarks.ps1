@@ -6,6 +6,8 @@ param(
     [string]$Registration,
     [string]$StudyAttestation,
     [string]$StudyAttestationSha256,
+    [string]$TransferExposureRegistry,
+    [string]$DevelopmentUseJournal,
     [string]$PilotCheckpoint,
     [string]$Study,
     [string]$ApprovedBy,
@@ -321,6 +323,10 @@ try {
     $studyArgs = @()
     if ($StudyAttestation) { $studyArgs += @('--study-attestation', [IO.Path]::GetFullPath($StudyAttestation)) }
     if ($StudyAttestationSha256) { $studyArgs += @('--study-attestation-sha256', $StudyAttestationSha256) }
+    $transferIdentityArgs = @()
+    if ($TransferExposureRegistry) { $transferIdentityArgs += @('--exposure-registry', [IO.Path]::GetFullPath($TransferExposureRegistry)) }
+    if ($DevelopmentUseJournal) { $transferIdentityArgs += @('--development-use-journal', [IO.Path]::GetFullPath($DevelopmentUseJournal)) }
+    $missingTransferIdentity = if (!$TransferExposureRegistry -or !$DevelopmentUseJournal) { 'needs a protected exposure registry and private use journal' }
     $fixtureMissing = if (-not $setupOk) { 'CPython 3.14 environment unavailable' }
     $pipArgs = @('-m', 'pip', 'install', '--constraint', (Join-Path $root 'requirements-dev.txt'))
     if ($Wheelhouse) {
@@ -529,6 +535,7 @@ try {
             if ($EstimationOnly) { $freeze += '--estimation-only' }
             if ($AlternateModels) { $freeze += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
             if ($hasNatural) { $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth) }
+            if ($transferIdentityArgs.Count) { $freeze += @('--reservation-data', $DatasetRoot) + $transferIdentityArgs }
             $freeze += $studyArgs
             [void](Invoke-Stage -Id 'Freeze' -Name 'Verify the power calculation and write signed-off registration' -Exe $py `
                 -Arguments $freeze -Estimate 10 -Artifact $Registration)
@@ -558,11 +565,17 @@ try {
                     '--matched', $match, '--out', $destination) + $workerArgs))
         }
         $hotpotPath = Join-Path $run 'B05'
-        $hotpotArgs = $bench + @('hotpot', '--dataset', (Join-Path $DatasetRoot 'hotpotqa/dev-distractor.json'), '--out', $hotpotPath)
+        $hotpotCount = if ($registered -and $signed.transfer_development.panels.HotpotQA) {
+            @($signed.transfer_development.panels.HotpotQA.locked_ids).Count
+        }
+        $hotpotArgs = $bench + @('hotpot', '--dataset', (Join-Path $DatasetRoot 'hotpotqa/dev-distractor.json'),
+            '--out', $hotpotPath, '--registration', $Registration, '--count', "$hotpotCount") + $transferIdentityArgs
         $hotpotExposure = Join-Path $DatasetRoot 'labels/hotpot-exposure.json'
         if (Test-Path -LiteralPath $hotpotExposure) { $hotpotArgs += @('--exposure', $hotpotExposure) }
+        $hotpotMissing = if ($needsFreeze) { $needsFreeze } elseif ($missingTransferIdentity) { $missingTransferIdentity } `
+            elseif (!$hotpotCount) { 'needs an authenticated frozen HotpotQA cohort' }
         [void](Invoke-Stage -Id 'B05' -Name 'HotpotQA evidence selection and cited answers' -Exe $py -Gpu $gpu `
-            -Hardware $modelHardware -Datasets $dataLabel -Missing $needsData -Estimate 14400 `
+            -Hardware $modelHardware -Datasets $dataLabel -Missing $hotpotMissing -Estimate 14400 `
             -Arguments ($hotpotArgs + $workerArgs) -Artifact (Join-Path $hotpotPath 'receipt.json'))
         $musiquePath = Join-Path $run 'B05-MuSiQue'
         [void](Invoke-Stage -Id 'B05-MuSiQue' -Name 'MuSiQue-Full paired paragraph sufficiency' -Exe $py -Gpu $gpu `
@@ -594,10 +607,11 @@ try {
             if (Test-Path -LiteralPath $publishedVersionRag -PathType Leaf) {
                 $transfer += @('--versionrag-results', $publishedVersionRag)
             }
-            $missingTransfer = @($needsFreeze) + @(if (!(Test-Path -LiteralPath $schedule -PathType Leaf)) { $schedule })
+            $missingTransfer = if ($needsFreeze) { $needsFreeze } elseif ($missingTransferIdentity) { $missingTransferIdentity } `
+                elseif (!(Test-Path -LiteralPath $schedule -PathType Leaf)) { $schedule }
             [void](Invoke-Stage -Id "B08a-$domain" -Name "VersionQA $domain transfer" -Exe $py -Gpu $gpu -Hardware $modelHardware `
                 -Datasets $dataLabel -Missing $missingTransfer -Estimate 14400 `
-                -Arguments ($transfer + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
+                -Arguments ($transfer + $transferIdentityArgs + $workerArgs) -Artifact (Join-Path $destination 'receipt.json'))
         }
         $history = Join-Path $run 'B08b'
         $historySchedule = Join-Path $DatasetRoot 'schedules/longmemeval.json'
@@ -609,10 +623,11 @@ try {
         $coverage = 'native history track only; independent turn and as-of labels unavailable'
         if (Test-Path -LiteralPath $historyLabels) { $historyArgs += @('--annotations', $historyLabels); $coverage = '' }
         if (Test-Path -LiteralPath $historyExposure) { $historyArgs += @('--exposure', $historyExposure) }
-        $missingHistory = @($needsFreeze) + @(if (!(Test-Path -LiteralPath $historySchedule -PathType Leaf)) { $historySchedule })
+        $missingHistory = if ($needsFreeze) { $needsFreeze } elseif ($missingTransferIdentity) { $missingTransferIdentity } `
+            elseif (!(Test-Path -LiteralPath $historySchedule -PathType Leaf)) { $historySchedule }
         [void](Invoke-Stage -Id 'B08b' -Name 'LongMemEval history transfer' -Exe $py -Gpu $gpu -Hardware $modelHardware `
             -Datasets $dataLabel -Missing $missingHistory -Estimate 10800 -Partial $coverage `
-            -Arguments ($historyArgs + $workerArgs) -Artifact (Join-Path $history 'receipt.json'))
+            -Arguments ($historyArgs + $transferIdentityArgs + $workerArgs) -Artifact (Join-Path $history 'receipt.json'))
         $secondary = [ordered]@{ B09 = 'Load and tail latency'; B10 = 'Factorial ablations'; B11 = 'Robustness and model portability' }
         foreach ($card in $secondary.Keys) {
             $destination = Join-Path $run $card

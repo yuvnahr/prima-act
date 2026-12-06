@@ -131,7 +131,8 @@ def arguments():
         parser.add_argument("--" + name, required=True, type=int)
     for name in ("controller", "run", "root", "data"):
         parser.add_argument("--" + name, required=True, type=Path)
-    for name in ("worker-python", "prepared", "wheelhouse", "library", "panels", "alternate-models", "development-approval"):
+    for name in ("worker-python", "prepared", "wheelhouse", "library", "panels", "alternate-models", "development-approval",
+                 "protected-registration", "development-use-journal"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--development-approval-sha256")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")

@@ -144,14 +144,14 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS):
 def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by, code_revision, count=1024,
            design_effect=1.0, estimation_only=False, race_gate=None, alternate_models=None,
            natural_public=None, natural_truth=None, reservation_data=None, development_reservations=None,
-           reservation_lock_identities=None):
+           reservation_lock_identities=None, transfer_development=None):
     prepared, pilot_root, output = Path(prepared), Path(pilot_root), Path(output)
     require(study.strip() and approved_by.strip() and len(code_revision) == 40, "study, signoff and code revision are required")
     require(bool(natural_public) == bool(natural_truth), "B12 needs both public input and independent truth to freeze")
     reservation_inputs = (reservation_data, development_reservations, reservation_lock_identities)
     require(not any(reservation_inputs) or all(reservation_inputs), "transfer reservations need data, manifest and locked identities")
-    transfer_development = None
     if development_reservations:
+        require(transfer_development is None, "use the authenticated exposure registry for new protected transfers")
         manifest, locks = (read_json(Path(path).read_bytes()) for path in (development_reservations, reservation_lock_identities))
         transfer_development = freeze_exclusions(Path(reservation_data), manifest, locks)
     require(race_gate is not None, "a verified B03 result is required before freeze")

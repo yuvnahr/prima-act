@@ -7,7 +7,7 @@ import re
 
 from ..wire import digest, encode, read_json, require
 from .cells import audit_inference
-from .components import confirmation_totals, evidence_outcome, hotpot_inputs, timed_decision
+from .components import confirmation_totals, evidence_outcome, hotpot_inputs, hotpot_serving_id, timed_decision
 from .data import file_hash, write_json
 from .musique import musique_report
 from .natural import natural_tables
@@ -517,6 +517,13 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     and len(census["offered"]) == len(gold) and set(census["offered"]) == gold.keys(),
                     "Hotpot offers and gold subset differ")
             methods = ("closure", "sentence", "coalesced")
+            blinded = panel.get("public_grid_sha256") is not None
+            if blinded:
+                grid_path = directory / "public-grid.json"
+                require(file_hash(grid_path) == panel["public_grid_sha256"] and read(grid_path) == dict(schema=1,
+                    source_sha256=census["raw_sha256"], cells=[[hotpot_serving_id(key), track, method]
+                    for key in census["offered"] for track in ("native", "expanded") for method in methods]),
+                    "Hotpot public grid differs from its sealed roster")
             predictions = {}
             for track in ("native", "expanded"):
                 for method in methods:
@@ -540,7 +547,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     require(arm["trace"] == filename and file_hash(trace_path) == arm["trace_sha256"], "Hotpot release trace changed")
                     artifact = read(trace_path)
                     spec, trace = artifact["inputs"], artifact["trace"]
-                    require(len(spec["demands"]) == 1 and spec["demands"][0]["id"] == identity
+                    serving_id = hotpot_serving_id(identity) if blinded else identity
+                    require(len(spec["demands"]) == 1 and spec["demands"][0]["id"] == serving_id
                             and spec["arm"]["strict"] and spec["arm"]["packing"] == method
                             and spec["arm"]["retrieval"] == ("native_dense" if track == "native" else "prefix")
                             and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == artifact["audit"],

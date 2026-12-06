@@ -380,13 +380,21 @@ def evidence_outcome(terminal, item, sentences, support, diagnostic, *, packing)
                 greedy_utility=greedy_utility, optimal_utility=optimum[0] if optimum and diagnostic["exhaustive"] else None)
 
 
+def hotpot_serving_id(key):
+    return digest(encode(["hotpot-public-v1", key]))
+
+
 def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, expansion_count=300,
-                 panel_ids=None, exact_panel_ns=None):
+                 panel_ids=None, exact_panel_ns=None, protected_panel=None):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
     out.mkdir(parents=True)
     trace_root = out / "traces"
     trace_root.mkdir()
-    raw_rows = read_json(Path(raw).read_bytes())
+    raw_bytes = Path(raw).read_bytes()
+    source_sha = digest(raw_bytes)
+    require(protected_panel is None or source_sha == protected_panel["source_sha256"], "HotpotQA release changed after authorization")
+    raw_rows = read_json(raw_bytes)
+    scoped = panel_ids is not None
     require(len({row["_id"] for row in raw_rows}) == len(raw_rows), "duplicate Hotpot question ID")
     by_id, expansion, census = {}, {}, Counter()
     for item in raw_rows:
@@ -405,15 +413,20 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
                 census["conflicting_expansion_occurrences"] += 1
             if previous is None or record["revision"] < previous["revision"]:
                 expansion[record["source_id"]] = record
-        try:
-            support = hotpot_support(item, sentences)
-        except (KeyError, TypeError, ValueError, IndexError):
-            census["malformed_offsets"] += 1
-            continue
+        support = None
+        if not scoped:
+            try:
+                support = hotpot_support(item, sentences)
+            except (KeyError, TypeError, ValueError, IndexError):
+                census["malformed_offsets"] += 1
+                continue
         by_id[key] = item, records, sentences, support
     groups = connected_groups(list(by_id), ((key, ["p:" + normalize(item["question"]),
                               *("t:" + record["source_id"] for record in records)])
                              for key, (item, records, _, _) in by_id.items()))
+    if protected_panel is not None:
+        require(set(panel_ids) == protected_panel["locked_groups"].keys(), "HotpotQA protected family assignment differs")
+        groups.update(protected_panel["locked_groups"])
     ordered = sorted(by_id, key=lambda key: (digest(encode([17, groups[key], key])), key))
     if panel_ids is not None:
         require(set(panel_ids) <= by_id.keys(), "development Hotpot panel contains an ineligible question")
@@ -422,37 +435,64 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
     require(len(selected) == count, "Hotpot eligible cohort smaller than registered count")
     census["eligible"] = len(ordered)
     census["independent_groups_selected"] = len({groups[key] for key in selected})
-    write_json(out / "census.json", dict(counts=dict(census), grouped=groups, offered=selected, raw_sha256=file_hash(raw),
-                                        external_registry_supplied=bool(external)))
+    write_json(out / "census.json", dict(counts=dict(census), grouped=groups, offered=selected, raw_sha256=source_sha,
+                                        external_registry_supplied=bool(external) or protected_panel is not None))
     methods = ("closure", "sentence", "coalesced")
     predictions = {(track, packing): {"answer": {}, "sp": {}}
                    for track in ("native", "expanded") for packing in methods}
-    results = []
-    for ordinal, key in enumerate(selected, 1):
-        exact_spent = 0
-        print(f"Progress {ordinal}/{count} {key}", flush=True)
-        item, records, sentences, support = by_id[key]
+    def tracks(records, key):
         contextual = {(r["source_id"], r["revision"]): r for r in records}
         extras = sorted(expansion, key=lambda title: digest(encode([17, key, title])))
         titles = {record["source_id"] for record in records}
         expanded = contextual | {(title, expansion[title]["revision"]): expansion[title] for title in extras[:expansion_count] if title not in titles}
+        return (("native", contextual, "native_dense"), ("expanded", expanded, "prefix"))
+
+    def capture(key, demand, track, policy, packing, corpus):
+        public = list(corpus.values())
+        require(track == "native" or len(public) >= 100, "Hotpot expansion needs 100 distinct public documents")
+        arm = ARMS["C"] | {"retrieval": policy, "packing": packing}
+        spec = dict(demands=[demand], events=[], arm=arm, caps=LIMITS, corpus_sha256=digest(encode(public)))
+        trace = run_trace(public, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False, ready_delay_ns=0)
+        audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
+        audit_inference(trace, spec, public)
+        filename = digest(encode([key, track, packing])) + ".json"
+        seal(trace_root, filename, dict(inputs=spec, trace=trace, audit=audit))
+        return trace["rows"][0], filename
+
+    captured = {}
+    if scoped:
+        seal(out, "public-grid.json", dict(schema=1, source_sha256=source_sha, cells=[
+            [hotpot_serving_id(key), track, packing] for key in selected for track in ("native", "expanded") for packing in methods]))
+        for ordinal, key in enumerate(selected, 1):
+            item, records, _, _ = by_id[key]
+            demand = dict(id=hotpot_serving_id(key), question=item["question"], arrival=0, deadline=24 * 3600 * NS)
+            print(f"Progress {ordinal}/{count} {demand['id']}", flush=True)
+            for track, corpus, policy in tracks(records, key):
+                for packing in methods:
+                    _, filename = capture(key, demand, track, policy, packing, corpus)
+                    captured[key, track, packing] = filename, file_hash(trace_root / filename)
+
+    results = []
+    for ordinal, key in enumerate(selected, 1):
+        exact_spent = 0
+        item, records, sentences, support = by_id[key]
+        if scoped:
+            support = hotpot_support(item, sentences)
+        else:
+            print(f"Progress {ordinal}/{count} {key}", flush=True)
         question = item["question"]
         demand = dict(id=key, question=question, arrival=0, deadline=24 * 3600 * NS)
         required = coordinates(support)
-        for track, corpus, policy in (("native", contextual, "native_dense"), ("expanded", expanded, "prefix")):
+        for track, corpus, policy in tracks(records, key):
             observed, diagnostics = {}, {}
-            public = list(corpus.values())
-            require(track == "native" or len(public) >= 100, "Hotpot expansion needs 100 distinct public documents")
-            corpus_hash = digest(encode(public))
             for packing in methods:
-                arm = ARMS["C"] | {"retrieval": policy, "packing": packing}
-                spec = dict(demands=[demand], events=[], arm=arm, caps=LIMITS, corpus_sha256=corpus_hash)
-                trace = run_trace(public, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False, ready_delay_ns=0)
-                audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
-                audit_inference(trace, spec, public)
-                filename = digest(encode([key, track, packing])) + ".json"
-                seal(trace_root, filename, dict(inputs=spec, trace=trace, audit=audit))
-                terminal, = trace["rows"]
+                if scoped:
+                    filename, pin = captured[key, track, packing]
+                    raw_trace = (trace_root / filename).read_bytes()
+                    require(digest(raw_trace) == pin, "sealed HotpotQA capture changed before scoring")
+                    terminal, = read_json(raw_trace)["trace"]["rows"]
+                else:
+                    terminal, filename = capture(key, demand, track, policy, packing, corpus)
                 attempt, = terminal["attempts"]
                 ranking = tuple(tuple(ref) for ref in attempt.get("ranking", ()))
                 if ranking and ranking not in diagnostics:
@@ -493,7 +533,9 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
                    packing_metrics=dict(results_summary), rows=results,
                    gold_sha256=file_hash(out / "gold-subset.json"), census_sha256=file_hash(out / "census.json"),
                    prediction_hashes=prediction_hashes,
-                   coverage_reason=None if external else "upstream Hotpot exposure registry unavailable")
+                   coverage_reason=None if external or protected_panel is not None else "upstream Hotpot exposure registry unavailable")
+    if scoped:
+        receipt["public_grid_sha256"] = file_hash(out / "public-grid.json")
     write_json(out / "receipt.json", receipt)
     return receipt
 
