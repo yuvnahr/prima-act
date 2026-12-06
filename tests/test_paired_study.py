@@ -11,7 +11,7 @@ from prima_act.benchmarks.serve import LIMITS
 from prima_act.wire import digest, encode, read_json
 
 
-def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats():
+def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats(tmp_path, monkeypatch, capsys):
     def opaque(text):
         return digest(text.encode())
 
@@ -35,8 +35,31 @@ def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats():
     independent = estimates[0]
     assert independent["offered_pairs"] == 4 and independent["observed_pairs"] == 0
     assert independent["bounds"] == [-1.0, 0.75]
+    from prima_act.benchmarks import __main__ as cli
+
+    public_path, lock_path = tmp_path / "public.json", tmp_path / "registration.json"
+    public_path.write_bytes(encode(public))
+    lock_path.write_bytes(encode(registration))
+    monkeypatch.setattr(cli, "serving_worker", lambda *_: pytest.fail("public planning reached the model worker"))
+    monkeypatch.setattr(sys, "argv", ["benchmarks", "paired-study", "--plan-only", "--public", str(public_path),
+                        "--registration", str(lock_path), "--truth", str(tmp_path / "unavailable-private-truth"),
+                        "--models", "unavailable-models", "--worker-python", "unavailable-worker", "--device", "cpu", "--out", "unused"])
+    cli.main()
+    assert read_json(capsys.readouterr().out)["offers"] == 20
+
+    blocks[1]["source_families"] = [opaque("another declared family")]
+    for row in blocks[1]["demands"]:
+        row["question"] = "A differently worded question about the edited source?"
+    registration["data"]["public_sha256"] = digest(encode(public))
+    assert len({spec["group"] for spec in study_grid(public, registration)}) == 1
     with pytest.raises(ValueError, match="independent study groups"):
         study_grid(public, registration | {"independent_groups": 2})
+    original_id = blocks[1]["demands"][0]["id"]
+    blocks[1]["demands"][0]["id"] = blocks[0]["demands"][0]["id"]
+    registration["data"]["public_sha256"] = digest(encode(public))
+    with pytest.raises(ValueError, match="repeated offer changes"):
+        study_grid(public, registration)
+    blocks[1]["demands"][0]["id"] = original_id
     blocks[0]["demands"][0]["gold"] = "offline-only"
     registration["data"]["public_sha256"] = digest(encode(public))
     with pytest.raises(ValueError, match="invalid public demand"):

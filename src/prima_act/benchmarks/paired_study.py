@@ -14,7 +14,7 @@ from uuid import uuid4
 from ..wire import digest, encode, read_json, require
 from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
-from .data import connected_groups, file_hash, validate_source
+from .data import connected_groups, file_hash, normalize, validate_source
 from .quick_plan import V2_POLICY
 from .quick_process import NS, monotonic_clock, run_owned
 from .serve import ARMS, LIMITS
@@ -34,7 +34,9 @@ def study_grid(public, registration):
     require(registration["mode"] == "estimation" and registration["status"] == "frozen" and
             registration["data"]["public_sha256"] == digest(encode(public)), "study inputs differ from the frozen estimation design")
     records = public["initial"]
-    require(len(records) >= 100, "the comparison requires at least 100 visible sources")
+    require(len({row["source_id"] for row in records}) >= 100 and
+            len(records) == len({(row["source_id"], row["revision"]) for row in records}),
+            "the comparison requires 100 visible sources and unique original revisions")
     for row in records:
         validate_source(row)
     caps = registration["caps"]
@@ -42,11 +44,7 @@ def study_grid(public, registration):
             "invalid frozen study caps")
     blocks = public["blocks"]
     require(blocks and len({row["id"] for row in blocks}) == len(blocks), "duplicate or empty stream blocks")
-    groups = connected_groups([row["id"] for row in blocks],
-        [(block["id"], {offer["group"] for offer in block["demands"]} | set(block["source_families"])) for block in blocks])
-    expected_groups = registration["independent_groups"]
-    require(type(expected_groups) is int and len(set(groups.values())) == expected_groups, "independent study groups differ from the plan")
-    result = []
+    histories, demand_identity = [], {}
     for block in blocks:
         name, offers, events, depth = block["id"], block["demands"], block["events"], block["retrieval"]
         require(block.keys() == {"id", "demands", "events", "retrieval", "order", "source_families", "window_ns", "seed"}
@@ -61,10 +59,24 @@ def study_grid(public, registration):
                     and row["question"].strip() and type(row["arrival"]) is type(row["deadline"]) is int
                     and 0 <= row["arrival"] < row["deadline"] <= block["window_ns"]
                     and type(row["stratum"]) is str and row["stratum"], "invalid public demand or time")
+            identity = (row["group"], row["question"])
+            require(demand_identity.setdefault(row["id"], identity) == identity, "repeated offer changes its public question or family")
+        require(len(events) == len({row["id"] for row in events}), "duplicate public edit identity within a stream")
         for row in events:
             require(row.keys() == {"id", "arrival", "record"} and type(row["arrival"]) is int
                     and 0 <= row["arrival"] < block["window_ns"] and OPAQUE.fullmatch(row["id"]), "invalid public edit")
             validate_source(row["record"])
+        histories.append((name, {"family:" + key for key in block["source_families"]} |
+            {"family:" + row["group"] for row in offers} | {"query:" + normalize(row["question"]) for row in offers} |
+            {"edited:" + row["record"]["source_id"] for row in events}))
+    groups = connected_groups([row["id"] for row in blocks], histories)
+    expected_groups = registration["independent_groups"]
+    require(type(expected_groups) is int and len(set(groups.values())) == expected_groups, "independent study groups differ from the plan")
+
+    result = []
+    corpus_pin, registration_pin = digest(encode(records)), digest(encode(registration))
+    for block in blocks:
+        name, offers, events, depth = block["id"], block["demands"], block["events"], block["retrieval"]
         for policy in block["order"]:
             selected = POLICIES[policy]
             settings = dict(V2_POLICY, min_reader_ns=registration["min_alternate_reader_ns"], strict_reuse=selected is not None)
@@ -74,7 +86,7 @@ def study_grid(public, registration):
             result.append(dict(key=f"{name}-{policy}", arm_name=policy, block=name, group=groups[name], seed=block["seed"],
                                arm=arm, events=events, demands=offers, caps=caps, model=registration["model"],
                                reader_output_cap=registration["reader_output_cap"], certificate=configuration(arm, caps),
-                               registration_sha256=digest(encode(registration)), corpus_sha256=digest(encode(records)),
+                               registration_sha256=registration_pin, corpus_sha256=corpus_pin,
                                settings={}, worker="registered", source_window_ns=block["window_ns"], drain=False))
     return result
 
