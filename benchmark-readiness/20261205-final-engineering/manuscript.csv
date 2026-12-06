@@ -14,5 +14,6 @@ retrieval,"Controlled, exposed, descriptive",development/observations.json,New s
 rank-only-v1,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
 legacy,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
 source-balanced-v1,Same exposed answerable and insufficient group,packing-observations.json,New fixed-cap MuSiQue,0/2 publications
+Any family decision under the joint null,Synthetic fixed-block planning scenario,full-decision-simulation-v2.json,Prospective planning fixture,0/64 simulated campaigns
 Strict causal contrast,Later authorized measurements,task-ledger.json,Independent estimation,NR
 Strict causal contrast,Later authorized measurements,task-ledger.json,Original confirmation,NR

@@ -472,6 +472,10 @@
         "natural_review_and_confirmation_gate_source": "44d40e668d5b7948352e07d1e8c270679b79a9e0",
         "natural_review_and_confirmation_gate_windows_passed": 268,
         "b12_verified_synthetic_admissions": {"registered_cells": 12, "quick_matched_cells": 2, "real_approved_cohorts": 0},
+        "full_decision_simulation": {"source": "7d6a4d1e6d4f5bb4767c8b9223e98f0626f58161", "windows_python_passed": 270,
+            "protocol_sha256": "ca37e3ff86c419d0586a333b3039e27a428f09b3a24aa1453fec0c84ae1b0c77",
+            "result_sha256": "ce6b9ec6f2c282080cd764c68c62b941ca78627ab0b914c7d38a66136e7f3b9a",
+            "wall_seconds": 41.4736379, "evidence": "full-decision-simulation-v2.json", "synthetic_only": true},
         "pinned_transfer_frame_counts": {"HotpotQA": [7405, 3183], "VersionQA Software": [869, 278],
             "VersionQA Legal": [547, 51], "LongMemEval": [500, 1]},
         "additional_model_wall_ns": 0
@@ -490,7 +494,7 @@
          "remaining_engineering": "Validate upstream matched indexing, response attribution and score import end to end on the pinned service.",
          "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."},
         {"id": "prospective-decision", "status": "PARTIAL", "owner_role": "statistical reviewer and engineering",
-         "remaining_engineering": "Exercise the complete registered multi-contrast decision, uncertainty, missingness and stopping procedure with power and coverage checks.",
+         "remaining_engineering": "Validate interval coverage and the complete decision procedure at the larger prespecified design, with realistic dependence among the actual contrasts and a justified independent-block count.",
          "remaining_external": "A signed analysis protocol, independent group counts and authorized calibration and confirmation data."}
     ],
     "new_acceptance_checks":  [
