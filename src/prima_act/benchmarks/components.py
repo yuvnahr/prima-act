@@ -43,8 +43,10 @@ def beir_judgments(path, name, split, selected, ids):
     return qrels
 
 
-def beir_inputs(path, name, *, split="test", defer_qrels=False):
+def beir_inputs(path, name, *, split="test", defer_qrels=False, selected_ids=None, expected_sha256=None):
     require(split in {"test", "train"}, "unsupported BEIR split")
+    source_sha = file_hash(path) if defer_qrels or expected_sha256 else None
+    require(expected_sha256 is None or source_sha == expected_sha256, "BEIR source changed after cohort approval")
     with ZipFile(path) as archive:
         corpus = beir_corpus(archive, name)
         with archive.open(f"{name}/queries.jsonl") as stream:
@@ -56,12 +58,15 @@ def beir_inputs(path, name, *, split="test", defer_qrels=False):
             with archive.open(f"{name}/qrels/test.tsv") as stream:
                 next(stream)
                 members.difference_update(line.split(b"\t", 1)[0].decode("utf-8") for line in stream)
+    if selected_ids is not None:
+        requested = set(selected_ids)
+        require(requested and len(requested) == len(selected_ids) and requested <= members,
+                "BEIR locked roster differs from the pinned split membership")
+        members = requested
     questions = {row["_id"]: row["text"] for row in queries if row["_id"] in members}
     require(len({row["_id"] for row in queries}) == len(queries) and questions.keys() == members, "invalid BEIR query identities")
     ids = {row["source_id"] for row in corpus}
     require(len(ids) == len(corpus), "duplicate BEIR corpus identities")
-    source_sha = file_hash(path) if defer_qrels else None
-
     def qrels():
         require(source_sha is None or file_hash(path) == source_sha, "BEIR source changed before offline scoring")
         return beir_judgments(path, name, split, members, ids)
@@ -115,7 +120,8 @@ def verify_beir_capture(directory, receipt):
     return capture
 
 
-def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10, profile="legacy-v1"):
+def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10, profile="legacy-v1",
+                    protected_scope=None):
     require(matched in FIXED and len(records) >= 100 and queries and (callable(qrels) or queries.keys() == qrels.keys())
             and profile in BEIR_PROFILES and type(live_stride) is int and live_stride >= 0,
             "invalid matched depth, corpus or query judgments")
@@ -173,6 +179,8 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                     fsync(stream.fileno())
     captures = dict(schema=1, profile=profile, matched=matched, live_stride=live_stride, offered=sorted(queries),
                     cached_sha256=file_hash(cache_path), ranking_sha256=file_hash(capture_path))
+    if protected_scope is not None:
+        captures["protected_scope"] = protected_scope
     seal(out, "inference.json", captures)
     capture_pins = dict(cached_sha256=captures["cached_sha256"], inference_sha256=file_hash(out / "inference.json"),
                         timing_profile=profile)

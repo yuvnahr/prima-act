@@ -1,10 +1,51 @@
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
 from prima_act.benchmarks import research_assurance as assurance
 from prima_act.benchmarks import __main__ as benchmark_cli
+from prima_act.benchmarks import research_reservations
+from prima_act.benchmarks.components import beir_inputs
+from prima_act.benchmarks.data import file_hash
 from prima_act.wire import digest, encode
+
+
+def test_protected_beir_binds_complete_public_family_before_loading_judgments(tmp_path, monkeypatch):
+    raw = tmp_path / "beir/scifact.zip"
+    raw.parent.mkdir()
+    with ZipFile(raw, "w") as bundle:
+        bundle.writestr("scifact/queries.jsonl", b"\n".join(encode(dict(_id=id, text=text)) for id, text in
+            (("a", "Same question"), ("b", " same question "), ("train", "Training only"))))
+        bundle.writestr("scifact/corpus.jsonl", b'{"_id":"doc","text":"Public text"}\n')
+        bundle.writestr("scifact/qrels/test.tsv", "query-id\tcorpus-id\tscore\na\tdoc\tdeferred\nb\tdoc\tdeferred\n")
+    monkeypatch.setattr(research_reservations, "pinned", lambda *_: raw)
+    panel = "BEIR scifact"
+    source_pin, frame, _ = research_reservations.panel_frame(tmp_path, panel)
+    journal = tmp_path / "use"
+    journal.mkdir()
+    path = tmp_path / "exposure.json"
+    item = dict(source_sha256=source_pin, frame_sha256=frame, locked_ids=["a"], history={
+        "sister": dict(native_ids=[], family_keys=[], evidence_sha256="e" * 64)})
+    registry = dict(schema=1, kind="prima-act-protected-exposure", study="fixture", purpose="estimation",
+                    custodian="test custodian", verified_utc="2026-01-01T00:00:00Z",
+                    journal_sha256=digest(encode({})), panels={panel: item})
+    approved = dict(mode="estimation", scope=["B04"], plan=dict(id="fixture", transfer_exposure_sources={panel: ["sister"]}))
+    args = SimpleNamespace(command="beir", name="scifact", dataset=raw, exposure_registry=path, development_use_journal=journal)
+
+    def locked_roster():
+        path.write_bytes(encode(registry))
+        _, locked = benchmark_cli.protected_transfer(args, (approved, file_hash(path)))
+        return locked
+
+    with pytest.raises(ValueError, match="partial family"):
+        locked_roster()
+    item["locked_ids"] = ["a", "b"]
+    _, queries, qrels = beir_inputs(raw, "scifact", defer_qrels=True, selected_ids=locked_roster())
+    assert set(queries) == {"a", "b"} and callable(qrels)
+    item["locked_ids"] = ["train"]
+    with pytest.raises(ValueError, match="split membership"):
+        beir_inputs(raw, "scifact", defer_qrels=True, selected_ids=locked_roster())
 
 
 def test_study_readiness_allows_start_before_results_and_preserves_scope(tmp_path):

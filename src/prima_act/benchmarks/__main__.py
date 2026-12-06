@@ -25,7 +25,7 @@ from .provision import acquire_alternate, acquire_models
 from .races import run_races
 from .registration import calibration, calibration_report, freeze
 from .research_assurance import attested_stage, open_attestation
-from .research_reservations import campaign_exclusions, verify_exposure_registry
+from .research_reservations import BEIR_PANELS, campaign_exclusions, verify_exposure_registry
 from .report import campaign_report
 from .secondary import alternate_factor, cell_corpus, cell_labels, run_secondary
 from .serve import Serving
@@ -123,18 +123,21 @@ def authorize_protected(args):
 
 
 def protected_transfer(args, authorization):
-    if args.command not in {"freeze", "hotpot", "versionqa", "history"}:
+    if args.command not in {"freeze", "beir", "hotpot", "versionqa", "history"}:
         return None, None
     approved, registry_pin = authorization
     plan = approved["plan"]
     sources = plan.get("transfer_exposure_sources", {})
-    cards = {"HotpotQA": "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
+    cards = ({"HotpotQA": "B05", "VersionQA Software": "B08a", "VersionQA Legal": "B08a", "LongMemEval": "B08b"}
+             | dict.fromkeys(BEIR_PANELS, "B04"))
     require(sources.keys() <= cards.keys() and all(cards[panel] in approved["scope"] for panel in sources),
             "transfer exposure roster is outside the authorized scope")
     if args.command == "freeze":
         transfers = set(approved["scope"]) & {"B08a", "B08b"}
         if "hotpot" in plan["operations"]:
             transfers.add("B05")
+        if "beir" in plan["operations"]:
+            transfers.add("B04")
         require(transfers == {cards[panel] for panel in sources}, "freeze is missing required protected transfer histories")
         if not sources:
             require(not any((args.exposure_registry, args.development_use_journal, args.reservation_data,
@@ -146,15 +149,22 @@ def protected_transfer(args, authorization):
         require(plan["id"] == args.study, "transfer registry belongs to another study")
         data = args.reservation_data
     else:
-        panel = ({"hotpot": "HotpotQA", "history": "LongMemEval"}.get(args.command)
-                 or ("VersionQA Legal" if args.legal else "VersionQA Software"))
-        require(panel in sources and args.registration is not None, "protected transfer needs a registered exposure frame and cohort")
+        if args.command == "beir":
+            panel = f"BEIR {args.name}"
+        else:
+            panel = ({"hotpot": "HotpotQA", "history": "LongMemEval"}.get(args.command)
+                     or ("VersionQA Legal" if args.legal else "VersionQA Software"))
+        require(panel in sources and (args.command == "beir" or args.registration is not None),
+                "protected transfer needs a registered exposure frame and cohort")
         raw = args.dataset / "evaluation.csv" if args.command == "versionqa" else args.dataset
         data = raw.parent.parent
     binding = verify_exposure_registry(data, args.exposure_registry, registry_pin, args.development_use_journal,
                                        study=plan["id"], purpose=approved["mode"], panel_sources=sources)
     if args.command == "freeze":
         return binding, None
+    if args.command == "beir":
+        campaign_exclusions({"transfer_development": binding}, panel, raw)
+        return binding, binding["panels"][panel]["locked_ids"]
     registration = read_json(args.registration.read_bytes())
     require(registration["status"] == "frozen" and registration["study"] == plan["id"]
             and registration.get("transfer_development") == binding, "protected transfer differs from its frozen exposure registry")
@@ -262,6 +272,7 @@ def main(*, paired_session=None):
     beir.add_argument("--matched", default="fixed64")
     beir.add_argument("--live-stride", type=int, default=10)
     beir.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
+    add_transfer_exposure_arguments(beir)
     hotpot = with_model(commands, "hotpot", "run B05 HotpotQA packing and answer panels")
     hotpot.add_argument("--dataset", type=Path, required=True)
     hotpot.add_argument("--count", type=int, default=200)
@@ -414,15 +425,22 @@ def main(*, paired_session=None):
             else:
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
                                          args.study_attestation_sha256, sys.argv[1:])
+        elif args.command == "beir":
+            panel = transfer_binding["panels"][f"BEIR {args.name}"]
+            source_pin = panel["source_sha256"]
+            inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule, expected_sha256=source_pin)
+            protected_scope = dict(attestation_sha256=args.study_attestation_sha256, source_sha256=source_pin,
+                                   frame_sha256=panel["frame_sha256"], registry_sha256=transfer_binding["registry_sha256"],
+                                   journal_sha256=transfer_binding["journal_sha256"])
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with serving_worker(args) as worker:
+                receipt = retrieval_panel(*inputs, worker, args.out, matched=args.matched,
+                                          live_stride=args.live_stride, profile=args.timing_profile, protected_scope=protected_scope)
+            result = {key: receipt[key] for key in ("queries", "corpus", "fixtures")}
         else:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
-                if args.command == "beir":
-                    inputs = beir_inputs(args.dataset, args.name, defer_qrels=True)
-                    receipt = retrieval_panel(*inputs, worker, args.out, matched=args.matched,
-                                              live_stride=args.live_stride, profile=args.timing_profile)
-                    result = {key: receipt[key] for key in ("queries", "corpus", "fixtures")}
-                elif args.command == "calibrate":
+                if args.command == "calibrate":
                     receipt = calibration(args.prepared, args.out, worker)
                     result = {key: receipt[key] for key in ("groups", "harms", "upper95", "gate_passed")}
                 else:

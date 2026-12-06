@@ -7,10 +7,11 @@ from os import fsync
 from pathlib import Path
 import re
 from uuid import uuid4
+from zipfile import ZipFile
 
 from ..wire import digest, encode, read_json, require
 from .data import connected_groups, file_hash, normalize
-from .datasets import checksum, parquet_records, sources
+from .datasets import BEIR, checksum, parquet_records, sources
 from .quick_plan import SEED
 from .quick_process import atomic_json
 
@@ -21,6 +22,8 @@ PANELS = {
     "VersionQA Legal": ("versionqa-legal/evaluation.csv", 1),
     "LongMemEval": ("longmemeval/s.json", 3),
 }
+BEIR_PANELS = {f"BEIR {name}": f"beir/{name}.zip" for name in BEIR}
+PANEL_SOURCES = {panel: name for panel, (name, _) in PANELS.items()} | BEIR_PANELS
 LEGAL_NAMES = {
     "data_protection_act_2018": "data protection act 2018",
     "equality_act_2010": "equality act 2010",
@@ -68,6 +71,15 @@ def version_rows(data, raw, *, legal):
 
 
 def identities(data, panel, raw):
+    if panel in BEIR_PANELS:
+        name = panel.removeprefix("BEIR ")
+        with ZipFile(raw) as archive, archive.open(f"{name}/queries.jsonl") as stream:
+            for line in stream:
+                row = read_json(line)
+                identity, question = row["_id"], normalize(row["text"])
+                require(isinstance(identity, str) and identity and question, "incomplete BEIR public identity")
+                yield identity, {"query:" + question}, True
+        return
     if panel.startswith("VersionQA"):
         yield from version_rows(data, raw, legal=panel.endswith("Legal"))
         return
@@ -155,8 +167,8 @@ def frame_commitment(panel, source_pin, rows):
 
 
 def panel_frame(data, panel):
-    require(panel in PANELS, "no pinned native identity adapter for the panel")
-    raw = pinned(data, PANELS[panel][0])
+    require(panel in PANEL_SOURCES, "no pinned native identity adapter for the panel")
+    raw = pinned(data, PANEL_SOURCES[panel])
     source_sha = file_hash(raw)
     rows = list(identities(data, panel, raw))
     by_root = connected_groups([row[0] for row in rows], [(row[0], row[1]) for row in rows])
@@ -229,7 +241,7 @@ def verified_journal(journal):
         record = read_json(data_bytes)
         require(type(record["schema"]) is int and record["schema"] == 1 and record["purpose"] == "development_only"
                 and record["status"] in {"authorized_development_reservation", "authorized_exposed_replication"}
-                and record["panel"] in PANELS and identity_list(record["selected_ids"]) and record["selected_ids"]
+                and record["panel"] in PANEL_SOURCES and identity_list(record["selected_ids"]) and record["selected_ids"]
                 and all(re.fullmatch(r"[0-9a-f]{64}", record[field]) for field in ("frame_sha256", "approval_sha256"))
                 and datetime.fromisoformat(record["exposed_utc"]).utcoffset() == timezone.utc.utcoffset(None),
                 "invalid private use journal receipt")
