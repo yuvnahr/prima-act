@@ -5,6 +5,7 @@ import subprocess
 import sys
 from time import perf_counter_ns
 
+from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.quick_panels import beir_development
 from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
@@ -16,6 +17,11 @@ PLAN = {
     "nfcorpus": (8, "2a6ab32e9e57330907bcbf533a86a22a701d5286ab328e0f4de94d3ff79be627"),
     "fiqa": (8, "8298bc487b77b5a21d5fb486a614eaedda7ccc9e56b3ba5f43d7626b7e365e70"),
 }
+COUNTERBALANCED_PLAN = {
+    "scifact": (18, "42927582804720856fa6305e8c477b251c4482288ca9e5713e711dc16f4fb50f"),
+    "nfcorpus": (18, "7e806c5f91573804c1b8e73ccd5ba54cdb33b0c3e05cafaeaf9d9b0f14b12132"),
+    "fiqa": (18, "5b07210deacfcff9b6e00932e25f0171431dff9751d76130d8a1964eb58688eb"),
+}
 
 
 def main():
@@ -23,18 +29,28 @@ def main():
     for field in ("data", "out", "model-check", "models", "worker-python", "pilot"):
         parser.add_argument(f"--{field}", type=Path, required=True)
     parser.add_argument("--retry-expired", type=Path, help="execution receipt whose timed-out corpora need recovery")
+    parser.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
+    parser.add_argument("--index-parity", action="store_true", help="verify cold-versus-restored top-100 parity only")
     args = parser.parse_args()
-    selected = list(PLAN)
+    counterbalanced = args.timing_profile == "counterbalanced-v2"
+    if args.index_parity and (counterbalanced or args.retry_expired):
+        parser.error("--index-parity is a separate bounded diagnostic")
+    if counterbalanced and args.retry_expired:
+        parser.error("the bounded counterbalanced plan has no recovery allocation")
+    plan, groups, skip = (COUNTERBALANCED_PLAN, 18, 8) if counterbalanced else (PLAN, 8, 0)
+    selected = list(plan)
     if args.retry_expired:
         prior = read_json(args.retry_expired.read_bytes())
-        require(prior["stages"].keys() == PLAN.keys(), "retry requires the terminal three-corpus execution receipt")
+        require(prior.get("timing_profile", "legacy-v1") == args.timing_profile and prior["stages"].keys() == PLAN.keys(),
+                "retry requires the terminal legacy three-corpus execution receipt")
         require(all(row["exit_code"] in (0, None) and row["remaining_job_processes"] == 0 for row in prior["stages"].values()),
                 "only expired, reaped processes can be retried")
         selected = [name for name in PLAN if prior["stages"][name]["exit_code"] is None]
         require(selected, "no expired corpora to retry")
     for name in selected:
-        count, commitment = PLAN[name]
-        _, split, _, queries, _ = beir_development(args.data, name, {"panels": None}, 8)
+        count, commitment = plan[name]
+        _, split, _, queries, _ = beir_development(args.data, name, {"panels": None}, groups, defer_qrels=True,
+                                                   skip_groups=skip)
         require(split == "train" and len(queries) == count and digest(encode(sorted(queries))) == commitment,
                 f"{name} training membership differs from the precommitted plan")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -43,19 +59,38 @@ def main():
     preflight = args.out / "preflight.json"
     atomic_json(preflight, {"data": str(args.data.resolve()), "panels": None})
     results = {}
+    execution = dict(source_revision=revision, timing_profile=args.timing_profile, stages=results,
+                     prior_execution_sha256=file_hash(args.retry_expired) if args.retry_expired else None)
+    if args.index_parity:
+        execution["index_parity"] = "diverse-top100"
+    if counterbalanced:
+        execution["offers"] = {name: dict(projected=plan[name][0], timed=plan[name][0] // 2, roster_sha256=plan[name][1])
+                               for name in selected}
+    if counterbalanced or args.index_parity:
+        atomic_json(args.out / "execution.json", execution)
     for name in selected:
         print(f"Starting {name}", flush=True)
         started = perf_counter_ns()
         usage = {}
-        seconds = 1440 if args.retry_expired else 480
-        code = run_owned([sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", f"B04-{name}",
-                          "--count", 8, "--beir-live-all", "--out", args.out / name,
-                          "--preflight", preflight, "--pilot", args.pilot, "--model-check", args.model_check,
-                          "--models", args.models, "--worker-python", args.worker_python, "--device", "cuda"],
-                         started + seconds * NS, args.out / f"{name}.log", usage=usage)
+        seconds = 300 if args.index_parity else 1050 if counterbalanced else 1440 if args.retry_expired else 480
+        if counterbalanced or args.index_parity:
+            results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
+            atomic_json(args.out / "execution.json", execution)
+        timing = (["--beir-live-stride", "2", "--beir-timing-profile", args.timing_profile] if counterbalanced
+                  else ["--beir-live-all"])
+        if args.index_parity:
+            stage = ["prima_act.benchmarks.beir_index", name, "--data", args.data,
+                     "--verify-only", "--parity", "diverse-top100",
+                     "--log", args.out / f"{name}.worker.log", "--out", args.out / f"{name}.json"]
+        else:
+            stage = ["prima_act.benchmarks.quick_work", f"B04-{name}", "--count", groups, *timing,
+                     "--out", args.out / name, "--preflight", preflight, "--pilot", args.pilot,
+                     "--model-check", args.model_check]
+        code = run_owned([sys.executable, "-B", "-m", *stage, "--models", args.models,
+                          "--worker-python", args.worker_python, "--device", "cuda"], started + seconds * NS,
+                         args.out / f"{name}.log", usage=usage)
         results[name] = dict(exit_code=code, elapsed_ns=perf_counter_ns() - started, cap_seconds=seconds, **usage)
-        atomic_json(args.out / "execution.json", dict(source_revision=revision, stages=results,
-                                                      prior_execution_sha256=file_hash(args.retry_expired) if args.retry_expired else None))
+        atomic_json(args.out / "execution.json", execution)
     return 0 if all(row["exit_code"] == 0 for row in results.values()) else 2
 
 

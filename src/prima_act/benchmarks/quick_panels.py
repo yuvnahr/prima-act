@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from ..wire import digest, encode, read_json, require
 from .beir_index import install_index
-from .components import beir_corpus, hotpot_panel, retrieval_panel
+from .components import beir_corpus, beir_judgments, hotpot_panel, retrieval_panel
 from .data import file_hash, normalize, source, write_json
 from .datasets import checksum, sources
 from .musique import musique_panel, paired_musique
@@ -66,7 +66,7 @@ def panel_ids(state, name, raw, count):
     return ids
 
 
-def beir_development(data, name, state, count):
+def beir_development(data, name, state, count, *, defer_qrels=False, skip_groups=0):
     path = pinned(data, f"beir/{name}.zip")
     with ZipFile(path) as archive:
         def entries(filename):
@@ -74,8 +74,10 @@ def beir_development(data, name, state, count):
                 yield from (read_json(line) for line in stream if line.strip())
 
         corpus = beir_corpus(archive, name)
-        questions = {item["_id"]: item["text"] for item in entries("queries.jsonl")}
-        qrels = defaultdict(dict)
+        questions = {}
+        for item in entries("queries.jsonl"):
+            require(item["_id"] not in questions, "duplicate BEIR query identity")
+            questions[item["_id"]] = item["text"]
         split = next((split for split in ("train", "dev") if f"{name}/qrels/{split}.tsv" in archive.namelist()), None)
         require(split is not None, "development BEIR requires a pinned train or dev split")
         frozen_groups = set()
@@ -88,18 +90,26 @@ def beir_development(data, name, state, count):
         with archive.open(f"{name}/qrels/{split}.tsv") as stream:
             require(next(stream).decode("utf-8").strip().split("\t") == ["query-id", "corpus-id", "score"],
                     "unexpected BEIR qrels header")
-            for line in stream:
-                query, record, relevance = line.decode("utf-8").strip().split("\t")
-                if query in questions and normalize(questions[query]) not in frozen_groups:
-                    require(record not in qrels[query], "duplicate BEIR judgment")
-                    qrels[query][record] = int(relevance)
+            members = {line.split(b"\t", 1)[0].decode("utf-8") for line in stream}
     groups = defaultdict(list)
-    for id in qrels:
-        groups[normalize(questions[id])].append(id)
-    selected = {id for group in ordered(groups, name)[:count] for id in groups[group]}
-    require(selected and selected <= questions.keys() and selected <= qrels.keys(),
-            "ineligible BEIR development queries")
-    return path, split, corpus, {id: questions[id] for id in sorted(selected)}, {id: qrels[id] for id in sorted(selected)}
+    for id in members & questions.keys():
+        family = normalize(questions[id])
+        if family not in frozen_groups:
+            groups[family].append(id)
+    require(type(count) is int and count > 0 and type(skip_groups) is int and skip_groups >= 0,
+            "invalid BEIR group selection bounds")
+    selected_groups = ordered(groups, name)[skip_groups:skip_groups + count]
+    require(not skip_groups or len(selected_groups) == count, "incomplete disjoint BEIR group selection")
+    selected = {id for group in selected_groups for id in groups[group]}
+    require(selected, "ineligible BEIR development queries")
+    ids = {record["source_id"] for record in corpus}
+    require(len(ids) == len(corpus), "duplicate BEIR corpus identities")
+
+    def qrels():
+        pinned(data, f"beir/{name}.zip")
+        return beir_judgments(path, name, split, selected, ids)
+
+    return path, split, corpus, {id: questions[id] for id in sorted(selected)}, qrels if defer_qrels else qrels()
 
 
 def run_natural(args, state, serving, design):
@@ -174,17 +184,25 @@ def run_panel(args, worker, serving, design):
     count = args.count
     if card.startswith("B04-"):
         name = card.split("-", 1)[1]
-        path, split, corpus, queries, qrels = beir_development(data, name, state, count)
+        profile = getattr(args, "beir_timing_profile", "legacy-v1")
+        skip_groups = 8 if profile == "counterbalanced-v2" else 0
+        path, split, corpus, queries, qrels = beir_development(data, name, state, count, defer_qrels=True,
+                                                              skip_groups=skip_groups)
         pilot = read(args.pilot) if args.pilot.is_file() else {}
         source_sha = file_hash(path)
         index = data / "beir/index" / name
         dense = install_index(index, corpus, worker, source_sha) if (index / "manifests").is_dir() else None
         live_all = getattr(args, "beir_live_all", False)
-        require(not live_all or dense is not None, "all-query BEIR timing requires a verified prepared index")
+        stride = getattr(args, "beir_live_stride", None)
+        require(not (live_all or stride or profile == "counterbalanced-v2") or dense is not None,
+                "BEIR research timing requires a verified prepared index")
         receipt = retrieval_panel(corpus, queries, qrels, worker, args.out,
-                                  matched=pilot.get("selected_fixed", "full100"), live_stride=1 if live_all else len(queries))
+                                  matched=pilot.get("selected_fixed", "full100"),
+                                  live_stride=1 if live_all else stride or len(queries),
+                                  profile=profile)
         result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
-                      source_sha256=source_sha, query_ids=list(queries))
+                      source_sha256=source_sha, query_ids=list(queries), skipped_training_groups=skip_groups,
+                      requested_training_groups=count)
         if dense:
             result["prepared_dense_index"] = dense
         return result

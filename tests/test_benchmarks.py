@@ -453,6 +453,62 @@ def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monke
     assert probe["domains"] == 1 and not probe["efficient_on_all_three"]
 
 
+def test_beir_counterbalanced_capture_precedes_scoring_and_rejects_altered_ledger(tmp_path, monkeypatch):
+    from prima_act.benchmarks import beir_audit
+    from prima_act.benchmarks.components import beir_arms, beir_timing_order
+
+    profile = "counterbalanced-v2"
+    arms = beir_arms(profile)
+    schedule = [beir_timing_order(arms, i, profile) for i in range(len(arms))]
+    assert all(set(column) == arms.keys() for column in zip(*schedule))
+    records = [source(f"d{i:03}", "1", f"document {i}", "2000-01-01") for i in range(100)]
+    questions = {f"q{i:02}": f"question {i}" for i in range(18)}
+    archive = tmp_path / "archive.zip"
+    archive.write_bytes(b"training fixture")
+    snapshots = []
+    for grade in (0, 2):
+        output = tmp_path / str(grade)
+        scored = False
+
+        class Worker:
+            def rank(self, question, records, limit):
+                assert not scored
+                return [(i, float(limit - i)) for i in range(limit)]
+
+            def rerank(self, question, texts, *, details=False):
+                assert not scored
+                values = [float(text.split()[-1]) for text in texts]
+                return dict(logits=values, lengths=[8] * len(values), max_length=64) if details else values
+
+        def judgments():
+            nonlocal scored
+            assert (output / "inference.json").is_file()
+            assert not (output / "receipt.json").exists()
+            scored = True
+            return {query: {"d099": grade} for query in questions}
+
+        receipt = retrieval_panel(records, questions, judgments, Worker(), output, live_stride=2, profile=profile)
+        _, _, replays, timed, _ = beir_audit.audit_rankings(output, receipt, questions)
+        first = replays["q00"]
+        seeds = [tuple(first[name]["positions"][64:]) for name in arms if name.startswith("random68")]
+        assert len(set(seeds)) == 3 and all(len(tail) == 4 and min(tail) >= 64 for tail in seeds)
+        assert receipt["fixtures"]["random68-seed43"]["live_completed"] == len(timed) == 9
+        write_json(output / "quick-receipt.json", dict(split="train", query_ids=list(questions), skipped_training_groups=8,
+            requested_training_groups=18, source_sha256=file_hash(archive), prepared_dense_index=dict(
+                encoded_documents=0, restored_shards=1, shards=1, documents=len(records))))
+        monkeypatch.setattr(beir_audit, "beir_development", lambda *_, **__: (
+            archive, "train", records, questions, {query: {"d099": grade} for query in questions}))
+        verified = beir_audit.verify(tmp_path, output, "scifact")
+        assert verified["metrics"]["random68-seed29"]["live_pairs"] == 9 * 68
+        assert verified["paired_quality_vs_full100"]["random68-seed29"]["ndcg"]["lower95"] is None
+        snapshots.append(((output / "logits.jsonl").read_bytes(), (output / "full100.trec").read_bytes(),
+                          receipt["fixtures"]["full100"]["ndcg"]))
+        receipt["live"][0]["receipt"]["positions"] = []
+        with pytest.raises(ValueError, match="work differs from the seal"):
+            beir_audit.audit_rankings(output, receipt, questions)
+    assert snapshots[0][:2] == snapshots[1][:2] and snapshots[0][2] == 0 and snapshots[1][2] > 0
+
+
 def test_transfer_source_dates_and_model_visible_fields():
     history = dict(question_id="abc", question="What did I say?", question_type="knowledge-update",
                    question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["gold-visible-id"],

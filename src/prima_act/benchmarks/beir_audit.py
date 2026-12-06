@@ -5,10 +5,12 @@ from math import isclose, log2
 from pathlib import Path
 
 from ..wire import digest, encode, read_json, require
+from .components import beir_arms, beir_timing_order, verify_beir_capture
 from .data import connected_groups, file_hash, normalize
+from .pilot import quantile
 from .quick_panels import beir_development
 from .quick_process import atomic_json
-from .retrieval import FIXED
+from .retrieval import rerank
 from .statistics import bootstrap_cluster
 
 
@@ -35,10 +37,49 @@ def trec(path, arm, qrels):
     return rankings
 
 
-def verify(data, directory, corpus, count=8):
-    path, split, documents, queries, qrels = beir_development(data, corpus, {"panels": None}, count)
+def audit_rankings(directory, receipt, queries):
+    capture = verify_beir_capture(directory, receipt)
+    arms = beir_arms(capture["profile"] if capture else "legacy-v1")
+    cache = directory / "logits.jsonl"
+    with cache.open("rb") as stream:
+        rows = [read_json(line) for line in stream]
+    roster = sorted(queries)
+    require([row["query"] for row in rows] == roster, "B04 cached ranking roster differs")
+    stride = 1
+    if capture:
+        stride = capture["live_stride"]
+        require(capture["offered"] == roster and stride > 0, "B04 research audit requires a timed offer roster")
+        with (directory / "public-ranking.jsonl").open("rb") as stream:
+            public_rows = [read_json(line) for line in stream]
+        require([row["query"] for row in public_rows] == roster, "B04 public ranking roster differs")
+        sealed = []
+        for ordinal, row in enumerate(public_rows):
+            order = beir_timing_order(arms, ordinal // stride, capture["profile"]) if ordinal % stride == 0 else []
+            require([item["arm"] for item in row["live"]] == order,
+                    "B04 timing order differs from the registered profile")
+            sealed.extend(dict(item, query=row["query"], dense_ns=row["dense_ns"]) for item in row["live"])
+        require(len(sealed) == len(receipt["live"]), "B04 live roster differs from the seal")
+        for raw, scored in zip(sealed, receipt["live"], strict=True):
+            require(all(scored[key] == value for key, value in raw.items()), "B04 scored work differs from the seal")
+    replays, dense_pools = {}, {}
+    for row in rows:
+        pool = [tuple(key) for key in row["pool"]]
+        dense_pools[row["query"]] = pool
+        replays[row["query"]] = {name: rerank(row["dense"], pool, policy, 100,
+            lambda batch: [row["logits"][i] for i in batch], tail=row["tail"], seed=seed)
+            for name, (policy, seed) in arms.items()}
+    return capture, arms, replays, set(roster[::stride]), dense_pools
+
+
+def verify(data, directory, corpus, count=None):
     quick = read_json((directory / "quick-receipt.json").read_bytes())
     receipt = read_json((directory / "receipt.json").read_bytes())
+    counterbalanced = receipt.get("timing_profile") == "counterbalanced-v2"
+    skip_groups = 8 if counterbalanced else 0
+    count = quick.get("requested_training_groups", 8) if count is None else count
+    require(quick.get("skipped_training_groups", 0) == skip_groups, "B04 disjoint training groups differ")
+    path, split, documents, queries, qrels = beir_development(data, corpus, {"panels": None}, count,
+                                                             skip_groups=skip_groups)
     index = quick["prepared_dense_index"]
     require(split == quick["split"] == "train" and set(quick["query_ids"]) == queries.keys()
             and file_hash(path) == quick["source_sha256"] and index["encoded_documents"] == 0
@@ -46,37 +87,67 @@ def verify(data, directory, corpus, count=8):
             and receipt["queries"] == len(queries), "B04 receipt is missing a full restored index or selected queries")
     cases = {row["query"]: row["metrics"] for row in receipt["rows"]}
     require(len(cases) == len(receipt["rows"]) == len(queries) and cases.keys() == queries.keys(), "B04 metric coverage differs")
-    expected_arms = {*FIXED, "prefix", "probe68", "random68", "dense", "bm25", "rrf", "depth_matched", "dense_tail"}
+    capture, paid_arms, replays, timed_queries, dense_pools = audit_rankings(directory, receipt, queries)
+    expected_arms = {*paid_arms, "dense", "bm25", "rrf", "depth_matched", "dense_tail"}
     require(receipt["fixtures"].keys() == expected_arms, "B04 arm set differs")
     live = defaultdict(dict)
     for row in receipt["live"]:
         require(row["query"] not in live[row["arm"]], "duplicate live BEIR offer")
         live[row["arm"]][row["query"]] = row
-    require(live.keys() == {*FIXED, "prefix", "probe68", "random68"}, "missing live reranking arms")
+    require(live.keys() == paid_arms.keys(), "missing live reranking arms")
+    matched = capture["matched"] if capture else "full100"
     results, measured = {}, {}
     for arm, published in receipt["fixtures"].items():
         ranking = trec(directory / f"{arm}.trec", arm, qrels)
         values = {query: scores(result, qrels[query]) for query, result in ranking.items()}
         measured[arm] = values
         for query, observed in values.items():
+            replay_name = {"dense_tail": "fixed68", "depth_matched": matched}.get(arm, arm)
+            replay = replays[query].get(replay_name)
+            require(cases[query][arm]["pairs"] == (replay["pairs"] if replay else 0)
+                    and (replay is None or ranking[query] == [doc for doc, _ in replay["ranking"]]),
+                    "B04 projected ranking or paid pair count differs from the logits")
             require(all(isclose(value, cases[query][arm][metric], abs_tol=1e-12)
                         for metric, value in zip(("recall", "ndcg"), observed)), "saved per-query score differs from independent scoring")
         rates = {metric: sum(row[i] for row in values.values()) / len(values) for i, metric in enumerate(("recall", "ndcg"))}
         require(all(isclose(rate, published[metric], abs_tol=1e-12) for metric, rate in rates.items()),
                 "B04 aggregate differs from independent scoring")
-        result = results[arm] = rates | {"pairs_per_query": published["pairs"]}
+        pairs = sum(cases[query][arm]["pairs"] for query in queries) / len(queries)
+        require(pairs == published["pairs"], "B04 aggregate paid work differs")
+        result = results[arm] = rates | {"pairs_per_query": pairs}
         if arm in live:
-            require(live[arm].keys() == queries.keys(), "incomplete live B04 timing coverage")
+            require(live[arm].keys() == timed_queries, "incomplete live B04 timing coverage")
             durations = []
             for query, row in sorted(live[arm].items()):
-                ranked = [doc for doc, _ in row["receipt"]["ranking"]]
+                physical = row["receipt"]
+                replay = replays[query][arm]
+                ranked = [doc for doc, _ in physical["ranking"]]
                 actual = scores(ranked, qrels[query])
+                positions = physical["positions"]
+                policy, seed = paid_arms[arm]
+                require(row.get("seed", 17) == seed and row["pairs"] == len(positions) == len(set(positions)) == len(physical["logits"])
+                        and physical["batches"] == [positions[i:i + 32] for i in range(0, len(positions), 32)]
+                        and all(type(i) is int and 0 <= i < 100 for i in positions)
+                        and row["completed"] == (row["pairs"] == physical["target"]) == (not physical["incomplete"])
+                        and (policy == "prefix" and positions == list(range(len(positions)))
+                             or policy != "prefix" and positions == replay["positions"][:row["pairs"]])
+                        and all(type(row[key]) is int and row[key] >= 0 for key in ("dense_ns", "rerank_and_tail_ns")),
+                        "B04 physical paid ledger differs from its policy")
+                pool = dense_pools[query]
+                paid_rank = sorted(zip(positions, physical["logits"], strict=True),
+                                   key=lambda item: (-item[1], pool[item[0]]))[:10]
+                require([tuple(key) for key in physical["ranking"]] == [pool[position] for position, _ in paid_rank],
+                        "B04 ranking differs from physical paid logits")
                 require(all(isclose(value, row["conditional"][metric], abs_tol=1e-12)
                             for metric, value in zip(("recall", "ndcg"), actual))
                         and row["pairs"] == row["receipt"]["pairs"], "live B04 metrics or pair ledger differs")
-                require(not row["replay_equal"] or (ranked == ranking[query] and row["pairs"] == cases[query][arm]["pairs"]),
+                parity = ranked == ranking[query] and all(physical[key] == replay[key]
+                    for key in ("pairs", "target", "incomplete", "positions", "batches"))
+                require(row["replay_equal"] == parity,
                         "B04 live result claims parity with a different replay")
                 durations.append(row["dense_ns"] + row["rerank_and_tail_ns"])
+            require(published["p50_live_ns"] == quantile(durations, 0.50) and
+                    published["p95_live_ns"] == quantile(durations, 0.95), "B04 live timing quantiles differ")
             result.update(live_queries=len(live[arm]), live_pairs=sum(row["pairs"] for row in live[arm].values()),
                           completed=sum(row["completed"] for row in live[arm].values()),
                           replay_mismatches=sum(not row["replay_equal"] for row in live[arm].values()),
@@ -90,11 +161,13 @@ def verify(data, directory, corpus, count=8):
         metrics = {arm: {"recall": value[query][0], "ndcg": value[query][1], "pairs": cases[query][arm]["pairs"]}
                    for arm, value in measured.items()}
         timing = {arm: {key: rows[query][key] for key in ("pairs", "completed", "dense_ns", "rerank_and_tail_ns", "replay_equal")}
-                  for arm, rows in live.items()}
+                  for arm, rows in live.items() if query in rows}
         offers.append(dict(query_sha256=digest(encode(query)), group_sha256=digest(encode(groups[query])), group_order=group_order[groups[query]],
                            metrics=metrics, live=timing))
     paired = {}
-    for arm in ("fixed32", "fixed64", "fixed68", "prefix", "probe68"):
+    controls = ("fixed32", "fixed64", "fixed68", "prefix", "probe68")
+    for arm in (*controls, *(name for name in paid_arms if capture and capture["profile"] == "counterbalanced-v2"
+                            and name.startswith("random68"))):
         if arm not in measured:
             continue
         endpoints = {}
@@ -102,9 +175,16 @@ def verify(data, directory, corpus, count=8):
             values = {query: measured[arm][query][i] - measured["full100"][query][i] for query in queries}
             directions = Counter(int(delta > 1e-12) - int(delta < -1e-12) for delta in values.values())
             interval = bootstrap_cluster([dict(block=groups[query], delta=delta, weight=1) for query, delta in values.items()])
-            if arm in ("prefix", "probe68"):
-                require(isclose(interval["lower95"], receipt["fixtures"][arm][f"{metric}_lower95"], abs_tol=1e-12),
+            if f"{metric}_lower95" in receipt["fixtures"][arm]:
+                saved = receipt["fixtures"][arm][f"{metric}_lower95"]
+                lo, hi = interval["ci95"]
+                require(saved is None if counterbalanced and hi == lo else
+                        saved is not None and isclose(interval["lower95"], saved, abs_tol=1e-12),
                         "BEIR paired quality lower bound differs on independent scores")
+            if counterbalanced:
+                interval["observed_delta_range"] = [min(values.values()), max(values.values())]
+                if interval["ci95"][0] == interval["ci95"][1]:
+                    interval.update(ci95=None, lower95=None, upper95=None)
             endpoints[metric] = dict(wins=directions[1], losses=directions[-1], ties=directions[0], **interval)
         paired[arm] = endpoints
     return dict(corpus=corpus, queries=len(queries), normalized_query_groups=len({normalize(query) for query in queries.values()}),
@@ -121,9 +201,28 @@ def main():
     parser.add_argument("--recovered", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = {name: verify(args.data, completed_corpus(args.run, args.recovered, name), name)
-              for name in ("scifact", "nfcorpus", "fiqa")}
-    atomic_json(args.out, {"schema": 1, "scope": "bounded train-only diagnostics", "corpora": result})
+    execution_path = args.run / "execution.json"
+    execution = read_json(execution_path.read_bytes())
+    counterbalanced = execution.get("timing_profile") == "counterbalanced-v2"
+    names = ("scifact", "nfcorpus", "fiqa")
+    if counterbalanced and args.recovered:
+        parser.error("the bounded counterbalanced plan has no recovery allocation")
+    result, missing = {}, {}
+    for name in names:
+        try:
+            directory = completed_corpus(args.run, args.recovered, name)
+        except FileNotFoundError:
+            if not counterbalanced:
+                raise
+            missing[name] = execution["stages"].get(name, {"status": "not_started"})
+            continue
+        result[name] = verify(args.data, directory, name)
+    audit = {"schema": 1, "scope": "bounded train-only diagnostics", "corpora": result}
+    if counterbalanced:
+        audit.update(timing_profile="counterbalanced-v2", planned_corpora=len(names), missing_corpora=missing,
+                     execution_sha256=file_hash(execution_path))
+    atomic_json(args.out, audit)
+    return 2 if missing else 0
 
 
 def completed_corpus(primary, recovered, name):
@@ -145,4 +244,4 @@ def completed_corpus(primary, recovered, name):
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -144,6 +144,44 @@ def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, mo
         beir_index.install_index(tmp_path, rows, worker, "archive-2")
 
 
+def test_dense_restore_checks_diverse_shards_and_top100_without_mutating_cache(tmp_path):
+    class Worker:
+        provenance = {"model": "fixture"}
+        changed = False
+
+        def __init__(self):
+            self.indexed = set()
+
+        def prepare(self, rows):
+            self.indexed.update(row["sha256"] for row in rows)
+
+        def call(self, operation, **data):
+            if operation == "dense_index_profile":
+                return {"dimension": 1, "batch_size": 8}
+            if operation == "dump_index_vectors":
+                return b64encode(pack("<f", 2 if self.changed else 1) * len(data["ids"])).decode("ascii")
+            if operation == "restore_index_vectors":
+                return len(data["ids"])
+            assert operation == "retain"
+            return len(data["identities"])
+
+        def rank(self, question, rows, k):
+            assert {row["sha256"] for row in rows} <= self.indexed
+            return [(i, float(k - i)) for i in range(k)]
+
+    records = [source(f"d{i}", "1", f"document {i}", "2000-01-01") for i in range(360)]
+    worker = Worker()
+    beir_index.install_index(tmp_path, records, worker, "archive", build=True)
+    restored = beir_index.install_index(tmp_path, records, worker, "archive")
+    result = beir_index.ranking_parity(tmp_path, records, {"a": "text"}, worker, restored)
+    assert result["exact"] and not result["full_index_all_vectors_cold"]
+    assert [row["ordinal"] for row in result["cold_shards"]] == [0, 3, 5]
+    assert result["queries"][0]["cold_sample_exact"] and result["queries"][0]["mixed_full_exact"]
+    worker.changed = True
+    assert not beir_index.ranking_parity(tmp_path, records, {"a": "text"}, worker, restored)["exact"]
+    assert beir_index.install_index(tmp_path, records, worker, "archive")["manifest_sha256"] == restored["manifest_sha256"]
+
+
 def test_two_reviewers_must_use_snapshot_matched_support(tmp_path):
     packet = tmp_path / "packet.json"
     record = source("page", "1", "A tést.", "2025-01-01T00:00:00Z")

@@ -2,7 +2,9 @@
 from collections import Counter, defaultdict
 from itertools import combinations
 from math import log2
+from os import fsync
 from pathlib import Path
+from random import Random
 from time import perf_counter_ns
 from zipfile import ZipFile
 
@@ -27,31 +29,44 @@ def beir_corpus(archive, name):
                        "2000-01-01") for row in map(read_json, stream)]
 
 
-def beir_inputs(path, name, *, split="test"):
+def beir_judgments(path, name, split, selected, ids):
+    qrels = defaultdict(dict)
+    with ZipFile(path) as archive, archive.open(f"{name}/qrels/{split}.tsv") as stream:
+        require(next(stream).decode("utf-8").strip().split("\t") == ["query-id", "corpus-id", "score"],
+                "unexpected BEIR qrels format")
+        for line in stream:
+            query, doc, score = line.decode("utf-8").strip().split("\t")
+            if query in selected:
+                require(doc in ids and doc not in qrels[query], "invalid or duplicate BEIR judgment")
+                qrels[query][doc] = int(score)
+    require(qrels.keys() == selected, "incomplete BEIR judgment coverage")
+    return qrels
+
+
+def beir_inputs(path, name, *, split="test", defer_qrels=False):
     require(split in {"test", "train"}, "unsupported BEIR split")
     with ZipFile(path) as archive:
-        def records(filename):
-            with archive.open(f"{name}/{filename}") as stream:
-                return [read_json(line) for line in stream]
         corpus = beir_corpus(archive, name)
-        queries = records("queries.jsonl")
-        qrels = defaultdict(dict)
+        with archive.open(f"{name}/queries.jsonl") as stream:
+            queries = list(map(read_json, stream))
         with archive.open(f"{name}/qrels/{split}.tsv") as stream:
-            header, *judgments = (line.decode("utf-8").strip().split("\t") for line in stream)
-        require(header == ["query-id", "corpus-id", "score"], "unexpected BEIR qrels format")
-        for query, doc, score in judgments:
-            require(doc not in qrels[query], "duplicate BEIR judgment")
-            qrels[query][doc] = int(score)
+            next(stream)
+            members = {line.split(b"\t", 1)[0].decode("utf-8") for line in stream}
         if split == "train":
             with archive.open(f"{name}/qrels/test.tsv") as stream:
                 next(stream)
-                for line in stream:
-                    qrels.pop(line.decode("utf-8").split("\t", 1)[0], None)
-    questions = {row["_id"]: row["text"] for row in queries if row["_id"] in qrels}
-    require(qrels.keys() == questions.keys(), "qrels refer to missing queries")
+                members.difference_update(line.split(b"\t", 1)[0].decode("utf-8") for line in stream)
+    questions = {row["_id"]: row["text"] for row in queries if row["_id"] in members}
+    require(len({row["_id"] for row in queries}) == len(queries) and questions.keys() == members, "invalid BEIR query identities")
     ids = {row["source_id"] for row in corpus}
-    require(len(ids) == len(corpus) and all(ids >= rows.keys() for rows in qrels.values()), "invalid corpus references")
-    return sorted(corpus, key=lambda item: item["source_id"]), questions, qrels
+    require(len(ids) == len(corpus), "duplicate BEIR corpus identities")
+    source_sha = file_hash(path) if defer_qrels else None
+
+    def qrels():
+        require(source_sha is None or file_hash(path) == source_sha, "BEIR source changed before offline scoring")
+        return beir_judgments(path, name, split, members, ids)
+
+    return sorted(corpus, key=lambda item: item["source_id"]), questions, qrels if defer_qrels else qrels()
 
 
 def judged_metrics(ranking, judgments, k=10):
@@ -65,8 +80,44 @@ def judged_metrics(ranking, judgments, k=10):
                 mrr=next((1 / i for i, grade in enumerate(grades, 1) if grade > 0), 0))
 
 
-def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10):
-    require(matched in FIXED and len(records) >= 100 and queries and queries.keys() == qrels.keys(),
+BEIR_PROFILES = ("legacy-v1", "counterbalanced-v2")
+
+
+def beir_arms(profile):
+    arms = {name: (name, 17) for name in (*FIXED, "prefix", "probe68", "random68")}
+    if profile == "counterbalanced-v2":
+        arms.update({f"random68-seed{seed}": ("random68", seed) for seed in (29, 43)})
+    return arms
+
+
+def beir_timing_order(arms, ordinal, profile):
+    order = list(arms)
+    if profile == "counterbalanced-v2":
+        Random(17 + ordinal // len(order)).shuffle(order)
+        offset = ordinal % len(order)
+        order = order[offset:] + order[:offset]
+    return order
+
+
+def verify_beir_capture(directory, receipt):
+    cache = directory / "logits.jsonl"
+    require(file_hash(cache) == receipt["cached_sha256"], "BEIR cached logits changed")
+    if "inference_sha256" not in receipt:
+        return None
+    raw = (directory / "inference.json").read_bytes()
+    capture = read_json(raw)
+    require(digest(raw) == receipt["inference_sha256"] and capture["schema"] == 1
+            and capture["profile"] == receipt["timing_profile"] and capture["profile"] in BEIR_PROFILES
+            and capture["matched"] in FIXED and type(capture["live_stride"]) is int and capture["live_stride"] >= 0
+            and capture["cached_sha256"] == receipt["cached_sha256"]
+            and file_hash(directory / "public-ranking.jsonl") == capture["ranking_sha256"],
+            "BEIR public inference capture changed")
+    return capture
+
+
+def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10, profile="legacy-v1"):
+    require(matched in FIXED and len(records) >= 100 and queries and (callable(qrels) or queries.keys() == qrels.keys())
+            and profile in BEIR_PROFILES and type(live_stride) is int and live_stride >= 0,
             "invalid matched depth, corpus or query judgments")
     out.mkdir(parents=True)
     started = perf_counter_ns()
@@ -77,13 +128,14 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
         worker.prepare(records)
     dense_build_ns = perf_counter_ns() - started
     by_key = {(r["source_id"], r["revision"]): r for r in records}
-    policies = (*FIXED, "prefix", "probe68", "random68")
+    policies = beir_arms(profile)
     runs = {name: [] for name in (*policies, "dense", "bm25", "rrf", "depth_matched", "dense_tail")}
     rows, live = [], []
-    with (out / "logits.jsonl").open("xb") as cache:
+    capture_path = out / "public-ranking.jsonl"
+    cache_path = out / "logits.jsonl"
+    with cache_path.open("xb") as cache, capture_path.open("xb") as capture:
         for ordinal, (query_id, question) in enumerate(sorted(queries.items())):
             print(f"Progress {ordinal + 1}/{len(queries)} {query_id}", flush=True)
-            truth = qrels[query_id]
             started = perf_counter_ns()
             dense_rows = worker.rank(question, records, 100)
             dense_ns = perf_counter_ns() - started
@@ -92,38 +144,70 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                     and all(type(i) is int and 0 <= i < len(records) for i in positions), "invalid BEIR dense pool")
             pool = [index.keys[i] for i in positions]
             dense = [value for _, value in dense_rows]
-            details = worker.rerank(question, [by_key[key]["text"] for key in pool], details=True)
-            raw, lengths, cap = details["logits"], details["lengths"], details["max_length"]
-            require(len(raw) == len(lengths) == 100 and type(cap) is int and cap > 0
-                    and all(type(length) is int and length > 0 for length in lengths), "incomplete cached reranker evidence")
             tail = index.tail(question, pool)
-            cache.write(encode(dict(query=query_id, pool=pool, dense=dense, logits=raw, tail=tail,
-                                    reranker_lengths=lengths, reranker_max_length=cap)) + b"\n")
-            rankings = {}
-            paid = {}
-            for policy in policies:
-                replay = rerank(dense, pool, policy, 100, lambda batch: [raw[i] for i in batch], tail=tail)
-                rankings[policy], paid[policy] = replay["ranking"], replay["pairs"]
-                if policy == "prefix" and replay["pairs"] < 100:
-                    tampered = raw[:replay["pairs"]] + [1_000_000.0] * (100 - replay["pairs"])
-                    require(rerank(dense, pool, policy, 100, lambda batch: [tampered[i] for i in batch]) == replay,
-                            "unpaid scores changed PrefixRisk")
-                if live_stride > 0 and ordinal % live_stride == 0:
+            def full_scores():
+                return worker.rerank(question, [by_key[key]["text"] for key in pool], details=True)
+
+            details = full_scores() if profile == "legacy-v1" else None
+            timed = []
+            if live_stride > 0 and ordinal % live_stride == 0:
+                for name in beir_timing_order(policies, ordinal // live_stride, profile):
+                    policy, seed = policies[name]
                     start = perf_counter_ns()
                     live_tail = index.tail(question, pool) if policy == "probe68" else tail
                     observed = rerank(dense, pool, policy, 100,
                                       lambda batch: worker.rerank(question, [by_key[pool[i]]["text"] for i in batch]),
-                                      tail=live_tail)
-                    elapsed = perf_counter_ns() - start
-                    conditional = judged_metrics([key[0] for key in observed["ranking"]], truth)
-                    matched_path = all(observed[key] == replay[key] for key in
-                                       ("pairs", "target", "incomplete", "positions", "batches", "ranking"))
-                    live.append(dict(query=query_id, arm=policy, pairs=observed["pairs"], dense_ns=dense_ns,
-                                     rerank_and_tail_ns=elapsed, completed=not observed["incomplete"],
-                                     delivered=conditional if not observed["incomplete"] else judged_metrics([], truth),
-                                     conditional=conditional, truncated_pairs=sum(lengths[i] > cap for i in observed["positions"]),
-                                     replay_equal=matched_path, receipt=observed))
-            lexical = index.rank(question)
+                                      tail=live_tail, seed=seed)
+                    timed.append(dict(arm=name, seed=seed, rerank_and_tail_ns=perf_counter_ns() - start, receipt=observed))
+            if details is None:
+                details = full_scores()
+            raw, lengths, cap = details["logits"], details["lengths"], details["max_length"]
+            require(len(raw) == len(lengths) == 100 and type(cap) is int and cap > 0
+                    and all(type(length) is int and length > 0 for length in lengths), "incomplete cached reranker evidence")
+            cache.write(encode(dict(query=query_id, pool=pool, dense=dense, logits=raw, tail=tail,
+                                    reranker_lengths=lengths, reranker_max_length=cap)) + b"\n")
+            capture.write(encode(dict(query=query_id, dense_ns=dense_ns, lexical=index.rank(question), live=timed)) + b"\n")
+            if profile == "counterbalanced-v2":
+                for stream in (cache, capture):
+                    stream.flush()
+                    fsync(stream.fileno())
+    captures = dict(schema=1, profile=profile, matched=matched, live_stride=live_stride, offered=sorted(queries),
+                    cached_sha256=file_hash(cache_path), ranking_sha256=file_hash(capture_path))
+    seal(out, "inference.json", captures)
+    capture_pins = dict(cached_sha256=captures["cached_sha256"], inference_sha256=file_hash(out / "inference.json"),
+                        timing_profile=profile)
+    qrels = qrels() if callable(qrels) else qrels
+    require(queries.keys() == qrels.keys(), "offline BEIR judgments differ from the sealed offers")
+    verify_beir_capture(out, capture_pins)
+    with cache_path.open("rb") as cache, capture_path.open("rb") as capture:
+        for public_line, cache_line, query_id in zip(capture, cache, sorted(queries), strict=True):
+            public, matched_scores = read_json(public_line), read_json(cache_line)
+            require(public["query"] == matched_scores["query"] == query_id, "BEIR capture coverage changed")
+            pool = [tuple(key) for key in matched_scores["pool"]]
+            dense, raw, tail, lengths, cap = (matched_scores[key] for key in
+                ("dense", "logits", "tail", "reranker_lengths", "reranker_max_length"))
+            question, truth = queries[query_id], qrels[query_id]
+            rankings = {}
+            paid = {}
+            replayed = {}
+            for name, (policy, seed) in policies.items():
+                replay = rerank(dense, pool, policy, 100, lambda batch: [raw[i] for i in batch], tail=tail, seed=seed)
+                rankings[name], paid[name], replayed[name] = replay["ranking"], replay["pairs"], replay
+                if policy == "prefix" and replay["pairs"] < 100:
+                    tampered = raw[:replay["pairs"]] + [1_000_000.0] * (100 - replay["pairs"])
+                    require(rerank(dense, pool, policy, 100, lambda batch: [tampered[i] for i in batch]) == replay,
+                            "unpaid scores changed PrefixRisk")
+            for measured in public["live"]:
+                observed, replay = measured["receipt"], replayed[measured["arm"]]
+                conditional = judged_metrics([key[0] for key in observed["ranking"]], truth)
+                fields = ("pairs", "target", "incomplete", "positions", "batches")
+                matched_path = all(observed[key] == replay[key] for key in fields) and [tuple(key) for key in observed["ranking"]] == replay["ranking"]
+                live.append(dict(measured, query=query_id, pairs=observed["pairs"], dense_ns=public["dense_ns"],
+                                 completed=not observed["incomplete"],
+                                 delivered=conditional if not observed["incomplete"] else judged_metrics([], truth),
+                                 conditional=conditional, truncated_pairs=sum(lengths[i] > cap for i in observed["positions"]),
+                                 replay_equal=matched_path))
+            lexical = [tuple(key) for key in public["lexical"]]
             rankings.update(dense=pool[:10], bm25=lexical[:10], rrf=reciprocal_rank(pool, lexical),
                             depth_matched=rankings[matched], dense_tail=rankings["fixed68"])
             paid.update(depth_matched=paid[matched], dense_tail=paid["fixed68"])
@@ -172,7 +256,7 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                    for metric in ("recall", "ndcg", "mrr")},
                 **{f"live_conditional_{metric}": (sum(row["conditional"][metric] for row in complete) / len(complete)
                                                  if complete else None) for metric in ("recall", "ndcg", "mrr")})
-        if policy in ("prefix", "probe68"):
+        if policy in ("prefix", "probe68") or profile == "counterbalanced-v2" and policy.startswith("random68"):
             intervals = {metric: bootstrap_cluster([
                 dict(block=groups[row["query"]], delta=row["metrics"][policy][metric] - row["metrics"]["full100"][metric],
                      weight=1) for row in rows]) for metric in ("recall", "ndcg")}
@@ -189,9 +273,27 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                 saved_pairs_per_live_offer=pair_savings["point"] if pair_savings else None,
                 saved_pairs_lower95=pair_savings["lower95"] if pair_savings else None,
                 efficient_quality_preservation=quality and bool(resource_pass))
+            if profile == "counterbalanced-v2":
+                # Training exposure and sparse discordance preclude an inferential pass.
+                metrics_summary[policy].update(quality_margin_passed=None, measured_pair_savings=None,
+                                               efficient_quality_preservation=None, saved_pairs_lower95=None)
+                for metric, interval in intervals.items():
+                    lo, hi = interval["ci95"]
+                    metrics_summary[policy][f"{metric}_lower95"] = interval["lower95"] if hi > lo else None
+                if timed:
+                    def bounds(values):
+                        return [min(values), max(values)]
+
+                    paired = [(full_live[row["query"]], row) for row in timed]
+                    metrics_summary[policy]["observed_paired_ranges"] = {
+                        "saved_pairs": bounds([ref["pairs"] - row["pairs"] for ref, row in paired]),
+                        "saved_rerank_and_tail_ns": bounds([ref["rerank_and_tail_ns"] - row["rerank_and_tail_ns"]
+                                                           for ref, row in paired]),
+                        **{f"delivered_{metric}_delta": bounds([row["delivered"][metric] - ref["delivered"][metric]
+                                                              for ref, row in paired]) for metric in ("recall", "ndcg")}}
     receipt = dict(queries=len(rows), corpus=len(records), unjudged="zero_gain", fixtures=metrics_summary,
                    group_sizes=dict(Counter(Counter(groups.values()).values())),
-                   cached_sha256=file_hash(out / "logits.jsonl"), live=live, rows=rows, quality_margin=-0.01,
+                   **capture_pins, live=live, rows=rows, quality_margin=-0.01,
                    lexical_index_build_ns=lexical_build_ns, dense_index_build_ns=dense_build_ns,
                    no_positive_queries=sum(not row["positives"] for row in rows),
                    pool_recall=sum(row["pool_recall"] for row in rows) / len(rows))

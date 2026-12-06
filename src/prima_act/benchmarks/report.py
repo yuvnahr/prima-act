@@ -457,10 +457,14 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
     for domain in ("scifact", "nfcorpus", "fiqa"):
         path = run / "B04" / domain / "receipt.json"
         if path.is_file():
+            from .components import verify_beir_capture
+
             receipt = read(path)
-            require(file_hash(path.with_name("logits.jsonl")) == receipt["cached_sha256"], "BEIR cached logits changed")
+            capture = verify_beir_capture(path.parent, receipt)
             retrieval.extend(dict(dataset=domain, arm=arm, queries=receipt["queries"], pool_recall=receipt.get("pool_recall"),
-                                  no_positive_queries=receipt.get("no_positive_queries"), **value)
+                                  no_positive_queries=receipt.get("no_positive_queries"),
+                                  timing_profile=capture["profile"] if capture else "legacy-v1",
+                                  quality_basis="offline cached-logit projection", **value)
                              for arm, value in receipt["fixtures"].items())
             groups = defaultdict(list)
             for row in receipt["rows"]:

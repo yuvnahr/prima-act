@@ -139,6 +139,59 @@ def verify_index_files(cache, records, archive_sha256, *, device, model_sha256):
     return matches[0]
 
 
+def ranking_parity(cache, records, questions, worker, receipt):
+    """Cold-encode deterministic first, middle and last shards without changing the saved index."""
+    manifest_path = cache / "manifests" / f"{receipt['identity']}.json"
+    raw = manifest_path.read_bytes()
+    require(digest(raw) == receipt["manifest_sha256"] and questions and len(records) >= 100
+            and receipt["encoded_documents"] == 0, "ranking parity needs a fully restored BEIR index")
+    manifest = read_json(raw)
+    plan = manifest["plan"]
+    # Match the original first occurrence order, including when a text repeats.
+    first = {}
+    for row in records:
+        first.setdefault(row["sha256"], row)
+    unique = list(first.values())
+    size = plan["shard_rows"]
+    chosen = sorted({0, len(manifest["shards"]) // 2, len(manifest["shards"]) - 1})
+    subsets = [(ordinal, unique[ordinal * size:(ordinal + 1) * size]) for ordinal in chosen]
+    selected = [row for _, shard in subsets for row in shard]
+    require(len(selected) >= 100, "BEIR parity sample must support top-100")
+    offered = sorted(questions, key=lambda key: (digest(encode([17, key])), key))[:3]
+    before = {key: worker.rank(questions[key], records, 100) for key in offered}
+    sampled = {key: worker.rank(questions[key], selected, 100) for key in offered}
+    refreshed = {row["sha256"] for row in selected}
+    retained = sorted(worker.indexed - refreshed)
+    require(worker.call("retain", identities=retained) == len(retained), "BEIR worker lost unrelated vectors")
+    worker.indexed.difference_update(refreshed)
+    checks = []
+    for ordinal, shard in subsets:
+        member = manifest["shards"][ordinal]
+        path = cache / "shards" / f"{member['id']}.json"
+        raw = path.read_bytes()
+        require(digest(raw) == member["sha256"], "BEIR parity shard changed")
+        saved = read_json(raw)
+        ids = [row["sha256"] for row in shard]
+        dimension = plan["model"]["encoder"]["dimension"]
+        binding = dict(model=plan["model"], dimension=dimension, ids=ids)
+        expected = shard_bytes(saved, binding)
+        worker.prepare(shard)
+        actual = b64decode(worker.call("dump_index_vectors", ids=ids, dimension=dimension), validate=True)
+        checks.append(dict(ordinal=ordinal, documents=len(shard), vectors_exact=actual == expected))
+    outcomes = []
+    for key in offered:
+        cold = worker.rank(questions[key], selected, 100)
+        full = worker.rank(questions[key], records, 100)
+        outcomes.append(dict(query_sha256=digest(encode(key)), cold_sample_exact=sampled[key] == cold,
+                             mixed_full_exact=before[key] == full, cold_sample_top100_sha256=digest(encode(cold)),
+                             mixed_full_top100_sha256=digest(encode(full))))
+    full_cold = len(chosen) == len(manifest["shards"])
+    exact = all(row["vectors_exact"] for row in checks) and all(
+        row["cold_sample_exact"] and row["mixed_full_exact"] for row in outcomes)
+    return dict(exact=exact, cold_documents=len(selected), corpus_documents=len(records), cold_shards=checks,
+                full_index_all_vectors_cold=full_cold, queries=outcomes)
+
+
 def main():
     import json
     from .quick_panels import beir_development
@@ -152,28 +205,40 @@ def main():
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--storage-bytes", type=int, default=256 * 1024**2)
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--parity", choices=("legacy-first-shard", "diverse-top100"), default="legacy-first-shard")
+    parser.add_argument("--out", type=Path, help="write the index and parity receipt")
     args = parser.parse_args()
-    archive, split, records, questions, _ = beir_development(args.data, args.name, {"panels": None}, 1)
+    diverse = args.parity == "diverse-top100"
+    if diverse and not args.verify_only:
+        parser.error("diverse parity requires a previously prepared complete index")
+    archive, split, records, questions, _ = beir_development(args.data, args.name, {"panels": None}, 3 if diverse else 1,
+                                                              defer_qrels=True)
     archive_sha256 = file_hash(archive)
     script = Path(__file__).resolve().parents[3] / "tools/model_worker.py"
     args.log.parent.mkdir(parents=True, exist_ok=True)
     with Worker(args.worker_python.resolve(), script, args.models, args.log, args.device) as worker:
         result = install_index(args.data / "beir/index" / args.name, records, worker, archive_sha256,
                                build=not args.verify_only, storage_bytes=args.storage_bytes)
-        profile = worker.call("dense_index_profile")
-        unique = {row["sha256"]: row for row in records}
-        sample = list(unique.values())[:profile["batch_size"] * 8]
-        query_id, question = next(iter(questions.items()))
-        warm = worker.rank(question, sample, min(100, len(sample)))
-        worker.prepare(sample, reset=True)
-        worker.indexed.clear()
-        worker.prepare(sample)
-        cold = worker.rank(question, sample, min(100, len(sample)))
-        require(warm == cold, "recomputed and cached dense rankings differ on the first shard")
-        result["ranking_parity"] = dict(documents=len(sample), split=split, query_sha256=digest(encode(query_id)),
-                                        ranking_sha256=digest(encode(cold)), exact=True)
+        if diverse:
+            result["ranking_parity"] = ranking_parity(args.data / "beir/index" / args.name, records, questions, worker, result)
+        else:
+            profile = worker.call("dense_index_profile")
+            unique = {row["sha256"]: row for row in records}
+            sample = list(unique.values())[:profile["batch_size"] * 8]
+            query_id, question = next(iter(questions.items()))
+            warm = worker.rank(question, sample, min(100, len(sample)))
+            worker.prepare(sample, reset=True)
+            worker.indexed.clear()
+            worker.prepare(sample)
+            cold = worker.rank(question, sample, min(100, len(sample)))
+            require(warm == cold, "recomputed and cached dense rankings differ on the first shard")
+            result["ranking_parity"] = dict(documents=len(sample), split=split, query_sha256=digest(encode(query_id)),
+                                            ranking_sha256=digest(encode(cold)), exact=True)
+    if args.out:
+        retain(args.out, result)
     print(json.dumps(result, indent=2))
+    return 0 if result["ranking_parity"]["exact"] else 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

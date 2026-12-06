@@ -9,7 +9,7 @@ from ..native import Native
 from ..wire import digest, encode, require
 from .__main__ import add_worker_arguments, serving_worker
 from .cells import materialize_cell, primary_blocks, score_cell, seal
-from .components import correction_panel
+from .components import BEIR_PROFILES, correction_panel
 from .data import file_hash, write_json
 from .models import record_stage_resources
 from .pilot import model_check, pilot, select_units, wiki_labels
@@ -273,6 +273,8 @@ def main():
     parser.add_argument("--certificate-unit", choices=UNITS)
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--beir-live-all", action="store_true", help="time every selected BEIR query with a verified prepared index")
+    parser.add_argument("--beir-live-stride", type=int, help="time every Nth selected BEIR offer on a prepared index")
+    parser.add_argument("--beir-timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--musique-exclude", type=Path, help="exclude whole train groups from a verified historical MuSiQue panel")
     parser.add_argument("--historical-schedule", type=Path, help="use a separately committed secondary schedule anchor")
     parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
@@ -282,8 +284,10 @@ def main():
         parser.error(f"--certificate-unit is required for {PANEL} only")
     if args.cpu_readiness and (args.card != "Model" or args.device != "cpu"):
         parser.error("--cpu-readiness requires the CPU Model callback")
-    if args.beir_live_all and not args.card.startswith("B04-"):
-        parser.error("--beir-live-all requires a B04 corpus")
+    if (args.beir_live_all or args.beir_live_stride is not None or args.beir_timing_profile != "legacy-v1") and not args.card.startswith("B04-"):
+        parser.error("BEIR timing options require a B04 corpus")
+    if args.beir_live_stride is not None and (args.beir_live_all or args.beir_live_stride < 1):
+        parser.error("--beir-live-stride must be positive and cannot be combined with --beir-live-all")
     if args.musique_exclude and args.card != "B05-MuSiQue":
         parser.error("historical MuSiQue exclusions require B05-MuSiQue")
     anchored = args.card in {"B09", "B10", "B11"} or args.card == PANEL and args.certificate_unit == "stress"

@@ -11,7 +11,7 @@ from uuid import uuid4
 from ..native import Native
 from ..wire import digest, encode, read_json, require
 from .cells import run_primary, score_cell, seal, verify_cell
-from .components import beir_inputs, correction_panel, hotpot_panel, retrieval_panel
+from .components import BEIR_PROFILES, beir_inputs, correction_panel, hotpot_panel, retrieval_panel
 from .data import file_hash, prepare_wiki
 from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
@@ -115,6 +115,8 @@ def authorize_protected(args):
                 "design_effect", "estimation_only", "candidate_order"):
         if hasattr(args, key):
             parameters[key] = getattr(args, key)
+    if name == "beir" and getattr(args, "timing_profile", "legacy-v1") != "legacy-v1":
+        parameters["timing_profile"] = args.timing_profile
     require(action["inputs"] == {key: file_hash(path) for key, path in paths.items()} and action["parameters"] == parameters,
             "protected input bytes or operation parameters differ from the authorized plan")
     return approved, identity["identity_frame_sha256"]
@@ -259,6 +261,7 @@ def main(*, paired_session=None):
     beir.add_argument("--dataset", type=Path, required=True)
     beir.add_argument("--matched", default="fixed64")
     beir.add_argument("--live-stride", type=int, default=10)
+    beir.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     hotpot = with_model(commands, "hotpot", "run B05 HotpotQA packing and answer panels")
     hotpot.add_argument("--dataset", type=Path, required=True)
     hotpot.add_argument("--count", type=int, default=200)
@@ -415,8 +418,9 @@ def main(*, paired_session=None):
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
                 if args.command == "beir":
-                    inputs = beir_inputs(args.dataset, args.name)
-                    receipt = retrieval_panel(*inputs, worker, args.out, matched=args.matched, live_stride=args.live_stride)
+                    inputs = beir_inputs(args.dataset, args.name, defer_qrels=True)
+                    receipt = retrieval_panel(*inputs, worker, args.out, matched=args.matched,
+                                              live_stride=args.live_stride, profile=args.timing_profile)
                     result = {key: receipt[key] for key in ("queries", "corpus", "fixtures")}
                 elif args.command == "calibrate":
                     receipt = calibration(args.prepared, args.out, worker)
