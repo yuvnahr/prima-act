@@ -294,11 +294,18 @@ def append_use(directory, receipt):
     require(directory, "development use requires a private journal directory")
     path = Path(directory)
     path.mkdir(parents=True, exist_ok=True)
-    require(not path.is_symlink(), "private development journal cannot be a link")
-    with (path / f"{uuid4().hex}.json").open("xb") as stream:
-        stream.write(encode(receipt))
-        stream.flush()
-        fsync(stream.fileno())
+    require(not path.is_symlink() and not path.is_junction(), "private development journal cannot be a link")
+    entry = path / f"{uuid4().hex}.json"
+    pending = entry.with_suffix(".pending")
+    stream = pending.open("xb")
+    try:
+        with stream:
+            stream.write(encode(receipt))
+            stream.flush()
+            fsync(stream.fileno())
+        pending.rename(entry)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def identity_list(values):
@@ -327,14 +334,19 @@ def check_use_receipt(record):
                 for field in ("frame_sha256", extra_pin)), "invalid use receipt digest")
 
 
-def verified_journal(journal):
-    require(journal.is_dir() and not journal.is_symlink(), "protected transfer use journal is unavailable")
+def verified_journal(journal, panels=None):
+    require(journal.is_dir() and not journal.is_symlink() and not journal.is_junction(),
+            "protected transfer use journal is unavailable")
     entries, observed = {}, defaultdict(set)
     for entry in sorted(journal.glob("*.json")):
         require(entry.is_file() and not entry.is_symlink(), "invalid private use journal member")
         data_bytes = entry.read_bytes()
         record = read_json(data_bytes)
         check_use_receipt(record)
+        if panels is not None and (binding := panels.get(record["panel"])) is not None:
+            require(record["frame_sha256"] == binding["frame_sha256"]
+                    and (record["schema"] == 1 or record["source_sha256"] == binding["source_sha256"]),
+                    "development journal uses a different release or family frame")
         entries[entry.name] = digest(data_bytes)
         observed[record["panel"]].update(record["selected_ids"])
     return entries, observed
@@ -351,7 +363,7 @@ def verify_exposure_registry(data, path, expected_sha, journal, *, study, purpos
             and isinstance(registry["custodian"], str) and registry["custodian"].strip()
             and datetime.fromisoformat(registry["verified_utc"]).utcoffset() == timezone.utc.utcoffset(None)
             and registry["panels"].keys() == panel_sources.keys(), "exposure registry differs from the authorized study or panel scope")
-    entries, observed = verified_journal(journal)
+    entries, observed = verified_journal(journal, registry["panels"])
     journal_sha = digest(encode(entries))
     require(registry["journal_sha256"] == journal_sha, "private use journal changed since independent approval")
     bindings = {}

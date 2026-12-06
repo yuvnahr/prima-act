@@ -3,7 +3,7 @@
     "scope":  "Exposed controlled development; no protected inference",
     "audit_anchor":  "50d673ea2b10d64fa3c5b334b6e5a485760cb55c",
     "audit_anchor_tree":  "67d5a42f4e3e244753c350b9c9ed1350544033ee",
-    "model_wall_ns":  4529294660400,
+    "model_wall_ns":  4713599911300,
     "budgets":  {
                     "model_wall_limit_seconds":  5400,
                     "protected_model_wall_seconds":  0

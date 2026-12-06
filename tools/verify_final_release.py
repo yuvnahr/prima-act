@@ -73,13 +73,21 @@ def manuscript(root, project):
                          value=f"{rate['events']}/{rate['draws']} simulated campaigns",
                          source=SIMULATION, interpretation="Synthetic fixed-block planning scenario"))
     if (root / BEIR_EVIDENCE).is_file():
-        timing = read(root / BEIR_EVIDENCE)["timing"]
+        beir = read(root / BEIR_EVIDENCE)
+        timing = beir["timing"]
         projected = sum(row["queries"] for row in timing["corpora"].values())
         timed = sum(row["metrics"]["full100"]["live_queries"] for row in timing["corpora"].values())
         planned, planned_timed = (sum(row[key] for row in timing["planned"].values()) for key in ("projected", "timed"))
         rows.append(dict(study="Counterbalanced BEIR training", endpoint="Audited projection and timed coverage",
                          value=f"{projected}/{planned} projected and {timed}/{planned_timed} timed",
                          source=BEIR_EVIDENCE, interpretation="Disjoint from the retained diagnostic, descriptive training evidence"))
+        if spot := beir.get("spot_timing"):
+            planned, = spot["planned"].values()
+            stage = spot["stages"].get("nfcorpus")
+            durable = stage["durable"] if stage else {"projected": 0, "timed": 0}
+            rows.append(dict(study="NFCorpus disjoint spot check", endpoint="Durable projection and timed coverage",
+                value=f"{durable['projected']}/{planned['projected']} projected and {durable['timed']}/{planned['timed']} timed",
+                source=BEIR_EVIDENCE, interpretation="Descriptive coverage from the separately committed training sample"))
     if (root / SHARED_SIMULATION).is_file():
         shared = read(root / SHARED_SIMULATION)
         for row in shared["outcomes"]:

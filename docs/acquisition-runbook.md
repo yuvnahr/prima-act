@@ -162,7 +162,7 @@ To rebuild the local screening packets for HotpotQA, both VersionQA domains, Lon
 
 New screening packets verify entire public families and append an exposure entry before reading the selected rows. Supply `--development-use-journal` to use the custodian's private shared journal. By default the private packet directory receives its own `development-use` journal, which the custodian needs to include when reconciling future exclusions. The quick BEIR and MuSiQue training stages record selected identities before inference. The legacy MuSiQue retained-training entry point uses the supplied shared journal or its private stage journal.
 
-To record manual inspection, run the following before opening the selected example. Repeat `--group` for each family you intend to inspect. These entries establish exposure for exclusions and grant no development or study approval.
+To record manual inspection, run the following before opening the selected example. Repeat `--group` for each family you intend to inspect. These entries establish exposure for exclusions and grant no development or study approval. The protected gate rejects a receipt for a different version of the same release or family frame and requires the custodian to reconcile it before reuse.
 
 ```powershell
 & $python -m prima_act.benchmarks.research_reservations --data $data --record-inspection HotpotQA `

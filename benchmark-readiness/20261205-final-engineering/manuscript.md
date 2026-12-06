@@ -21,6 +21,7 @@ NR indicates unavailable evidence. Keep each endpoint and cohort separate.
 | New fixed-cap MuSiQue | source-balanced-v1 | 0/2 publications | Same exposed answerable and insufficient group [Source](packing-observations.json) |
 | Prospective planning fixture | Any family decision under the joint null | 0/64 simulated campaigns | Synthetic fixed-block planning scenario [Source](full-decision-simulation-v2.json) |
 | Counterbalanced BEIR training | Audited projection and timed coverage | 0/54 projected and 0/27 timed | Disjoint from the retained diagnostic, descriptive training evidence [Source](beir-development-observations.json) |
+| NFCorpus disjoint spot check | Durable projection and timed coverage | 2/2 projected and 1/1 timed | Descriptive coverage from the separately committed training sample [Source](beir-development-observations.json) |
 | Shared-restart planning simulation | shared-joint-null | 1/80 decisions; 76/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |
 | Shared-restart planning simulation | at-gain-margin | 75/80 decisions; 78/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |
 | Shared-restart planning simulation | above-margin-clustered | 79/80 decisions; 78/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |

@@ -486,6 +486,10 @@
             "fiqa_recovery_source": "d2e1b1938a740bf114e7066002894f78197c66c2",
             "sampled_documents": {"scifact": 191, "nfcorpus": 137, "fiqa": 191}, "exact_sample_and_full_top100_queries": 9,
             "all_full_index_vectors_cold": false, "evidence": "beir-development-observations.json"},
+        "beir_nfcorpus_spot_check": {"source_revision": "314971a62e21d42bc5bd4f493d9c1f48c797d07d",
+            "projected_queries": 2, "timed_queries": 1, "paid_arms": 9, "paid_pairs": 568,
+            "ranking_replay_mismatches": 0, "paid_arm_top10_recall": 0,
+            "model_wall_ns": 184305250900, "evidence": "beir-development-observations.json"},
         "wikifactdiff_public_frame": {"frame_sha256": "d4180254caf3de460c9ac4882b68a9f7fcbc698f1c09253fa21abff5da39d023",
             "source_sha256": "f570626179f1955b4e3fcbbd2bdf2eb3ecb9ef13c855d92fdeb02fbc9e0dec58",
             "candidate_native_ids": 27684, "public_families": 26439, "unknown_legacy_histories": 5},
@@ -503,7 +507,7 @@
             "fixture_budget_seconds": 25, "remaining_job_processes": 0, "report_completed_on_expiry": true},
         "observed_development_use": {"training_source_revision": "b382b720f9b43a7ab4d62324503c18159d2c6efa",
             "rebuild_review_exposures": 3, "local_windows_tests_passed": 287},
-        "additional_model_wall_ns": 3310922421700
+        "additional_model_wall_ns": 3495227672600
     },
     "current_blockers": [
         {"id": "canonical-exposure", "status": "PARTIAL", "owner_role": "data custodian and engineering",

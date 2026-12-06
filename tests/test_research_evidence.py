@@ -15,6 +15,7 @@ from prima_act.wire import digest, encode, read_json
 
 def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(tmp_path):
     from tools.beir_evidence import compact, verify_evidence
+    from prima_act.benchmarks.quick_panels import BEIR_SPOT
 
     parity = tmp_path / "parity"
     timing = tmp_path / "timing"
@@ -35,6 +36,22 @@ def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(t
     assert verify_evidence(result) == 2 * 10**9
     with pytest.raises(ValueError, match="model wall time differs"):
         verify_evidence(result | {"model_wall_ns": 10**9})
+    spot = tmp_path / "spot"
+    spot.mkdir()
+    spot_offers = {BEIR_SPOT["corpus"]: dict(projected=2, timed=1, roster_sha256=BEIR_SPOT["roster_sha256"])}
+    spot_stage = stage | {"cap_seconds": BEIR_SPOT["cap_seconds"], "status": "operator_stop"}
+    spot_path = spot / "execution.json"
+    write_json(spot_path, dict(source_revision="d" * 40, timing_profile="counterbalanced-v2",
+                               spot_check=BEIR_SPOT["id"], offers=spot_offers, stages={BEIR_SPOT["corpus"]: spot_stage}))
+    spot_audit = spot / "audit.json"
+    write_json(spot_audit, dict(timing_profile="counterbalanced-v2", execution_sha256=file_hash(spot_path),
+                                planned_offers=spot_offers, corpora={}))
+    result = compact([parity], timing, audit, spot_run=spot, spot_audit=spot_audit)
+    assert result["timing"]["planned"] == planned and result["spot_timing"]["planned"] == spot_offers
+    assert verify_evidence(result) == 3 * 10**9
+    result["spot_timing"]["planned"][BEIR_SPOT["corpus"]]["roster_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="spot check differs"):
+        verify_evidence(result)
 
 
 def test_beir_parity_recovery_matches_only_an_unchanged_terminal_expiry():
@@ -375,6 +392,10 @@ def test_protected_registry_rebuilds_families_and_binds_the_use_journal(tmp_path
     registry["journal_sha256"] = digest(encode({p.name: file_hash(p) for p in journal.glob("*.json")}))
     with pytest.raises(ValueError, match="previously exposed families"):
         verify()
+    research_reservations.record_observed_use(journal, panel, source_sha, "0" * 64, {"old"}, "training_run")
+    registry["journal_sha256"] = digest(encode({p.name: file_hash(p) for p in journal.glob("*.json")}))
+    with pytest.raises(ValueError, match="different release or family frame"):
+        verify()
 
 
 def test_observed_packet_exposure_is_journaled_without_claiming_approval(tmp_path):
@@ -389,6 +410,17 @@ def test_observed_packet_exposure_is_journaled_without_claiming_approval(tmp_pat
     path.write_bytes(encode(row | {"status": "authorized_exposed_replication"}))
     with pytest.raises(ValueError, match="invalid observed use receipt"):
         research_reservations.verified_journal(journal)
+
+
+def test_interrupted_development_journal_append_publishes_no_partial_receipt(tmp_path, monkeypatch):
+    def fail(_descriptor):
+        raise OSError("interrupted write")
+
+    monkeypatch.setattr(research_reservations, "fsync", fail)
+    with pytest.raises(OSError, match="interrupted write"):
+        research_reservations.record_observed_use(tmp_path, "HotpotQA", "1" * 64, "2" * 64, {"a"}, "review_packet")
+    assert not list(tmp_path.iterdir())
+    assert research_reservations.verified_journal(tmp_path) == ({}, {})
 
 
 @pytest.mark.parametrize("mutation,reason", [
