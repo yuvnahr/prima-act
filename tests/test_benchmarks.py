@@ -544,6 +544,7 @@ def test_beir_counterbalanced_capture_precedes_scoring_and_rejects_altered_ledge
             archive, "train", records, questions, {query: {"d099": grade} for query in questions}))
         verified = beir_audit.verify(tmp_path, output, "scifact")
         assert verified["metrics"]["random68-seed29"]["live_pairs"] == 9 * 68
+        assert verified["metrics"]["random68-seed29"]["observed_paired_ranges"]["saved_pairs"] == [32, 32]
         assert verified["paired_quality_vs_full100"]["random68-seed29"]["ndcg"]["lower95"] is None
         snapshots.append(((output / "logits.jsonl").read_bytes(), (output / "full100.trec").read_bytes(),
                           receipt["fixtures"]["full100"]["ndcg"]))

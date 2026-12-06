@@ -10,6 +10,7 @@ from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo
 from prima_act.benchmarks.research_history import portable
 from prima_act.wire import digest, encode, read_json, require
 
+from beir_evidence import verify_evidence as verify_beir
 from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, verify as verify_development
 
 
@@ -17,6 +18,12 @@ MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observ
            "task-ledger.json", "inventory.json", "manuscript.csv", "manuscript.md"} | {
                f"development/{name}" for name in DEVELOPMENT_FILES | {"manifest.json"}}
 SIMULATION = "full-decision-simulation-v2.json"
+BEIR_EVIDENCE = "beir-development-observations.json"
+
+
+def release_members(schema):
+    members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
+    return members | ({BEIR_EVIDENCE} if schema >= 3 else set())
 
 
 def read(path):
@@ -61,6 +68,14 @@ def manuscript(root, project):
         rows.append(dict(study="Prospective planning fixture", endpoint="Any family decision under the joint null",
                          value=f"{rate['events']}/{rate['draws']} simulated campaigns",
                          source=SIMULATION, interpretation="Synthetic fixed-block planning scenario"))
+    if (root / BEIR_EVIDENCE).is_file():
+        timing = read(root / BEIR_EVIDENCE)["timing"]
+        projected = sum(row["queries"] for row in timing["corpora"].values())
+        timed = sum(row["metrics"]["full100"]["live_queries"] for row in timing["corpora"].values())
+        planned, planned_timed = (sum(row[key] for row in timing["planned"].values()) for key in ("projected", "timed"))
+        rows.append(dict(study="Counterbalanced BEIR training", endpoint="Audited projection and timed coverage",
+                         value=f"{projected}/{planned} projected and {timed}/{planned_timed} timed",
+                         source=BEIR_EVIDENCE, interpretation="Disjoint from the retained diagnostic, descriptive training evidence"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -74,10 +89,10 @@ def manuscript(root, project):
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2) and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
-    members = MEMBERS if manifest["schema"] == 1 else MEMBERS | {SIMULATION}
+    members = release_members(manifest["schema"])
     require(files.keys() == members and {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
             == members | {"manifest.json"}, "unexpected public release members")
     for name, pin in files.items():
@@ -98,11 +113,12 @@ def verify(root, project, expected=None):
                 and sum(row["terminal"] == "published" and not row["answerable"] for row in rows) == arm["metrics"]["false_confident"],
                 "packing outcomes contradict the paired offers")
     inventory = read(root / "inventory.json")
-    require(inventory["model_wall_ns"] == observations["model_wall_ns"] + packing["model_wall_ns"]
+    beir_wall = verify_beir(read(root / BEIR_EVIDENCE)) if manifest["schema"] >= 3 else 0
+    require(inventory["model_wall_ns"] == observations["model_wall_ns"] + packing["model_wall_ns"] + beir_wall
             and inventory["model_wall_ns"] <= 5400 * 10**9, "model job wall ledger differs")
     ledger = read(root / "task-ledger.json")
     require([task["number"] for task in ledger["prior_tasks"]] == list(range(1, 27)), "historical task crosswalk is incomplete")
-    if manifest["schema"] == 2:
+    if manifest["schema"] >= 2:
         protocol = read(project / "configs" / SIMULATION)
         summary = read(root / SIMULATION)
         design = protocol["design"]
@@ -138,8 +154,8 @@ def main():
         csv, report = manuscript(root, project)
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
-        version = 2 if (root / SIMULATION).is_file() else 1
-        members = MEMBERS | {SIMULATION} if version == 2 else MEMBERS
+        version = 3 if (root / BEIR_EVIDENCE).is_file() else 2 if (root / SIMULATION).is_file() else 1
+        members = release_members(version)
         files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in members}
         (root / "manifest.json").write_bytes(encode(dict(schema=version, files=files)))
     print(json.dumps(verify(root, project, args.expected_sha256), indent=2))

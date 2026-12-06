@@ -141,6 +141,8 @@ def verify(data, directory, corpus, count=None):
                 require(all(isclose(value, row["conditional"][metric], abs_tol=1e-12)
                             for metric, value in zip(("recall", "ndcg"), actual))
                         and row["pairs"] == row["receipt"]["pairs"], "live B04 metrics or pair ledger differs")
+                require(all(isclose(value if row["completed"] else 0, row["delivered"][metric], abs_tol=1e-12)
+                            for metric, value in zip(("recall", "ndcg"), actual)), "B04 delivered scores differ")
                 parity = ranked == ranking[query] and all(physical[key] == replay[key]
                     for key in ("pairs", "target", "incomplete", "positions", "batches"))
                 require(row["replay_equal"] == parity,
@@ -153,6 +155,18 @@ def verify(data, directory, corpus, count=None):
                           replay_mismatches=sum(not row["replay_equal"] for row in live[arm].values()),
                           p50_live_ns=published["p50_live_ns"], p95_live_ns=published["p95_live_ns"],
                           min_live_ns=min(durations), max_live_ns=max(durations))
+            if counterbalanced:
+                pairs = [(live["full100"][query], row) for query, row in live[arm].items()]
+
+                def observed_range(values):
+                    return [min(values), max(values)]
+
+                result["observed_paired_ranges"] = {
+                    "saved_pairs": observed_range([ref["pairs"] - row["pairs"] for ref, row in pairs]),
+                    "saved_rerank_and_tail_ns": observed_range([ref["rerank_and_tail_ns"] - row["rerank_and_tail_ns"]
+                                                               for ref, row in pairs]),
+                    **{f"delivered_{metric}_delta": observed_range([row["delivered"][metric] - ref["delivered"][metric]
+                                                                    for ref, row in pairs]) for metric in ("recall", "ndcg")}}
     groups = connected_groups(list(queries), ((key, ["q:" + normalize(queries[key]), *(
         "d:" + doc for doc, grade in truth.items() if grade > 0)]) for key, truth in qrels.items()))
     group_order = {group: i for i, group in enumerate(sorted(set(groups.values())))}

@@ -13,6 +13,30 @@ from prima_act.benchmarks.data import citation, file_hash, source, write_json
 from prima_act.wire import digest, encode, read_json
 
 
+def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(tmp_path):
+    from tools.beir_evidence import compact, verify_evidence
+
+    parity = tmp_path / "parity"
+    timing = tmp_path / "timing"
+    parity.mkdir()
+    timing.mkdir()
+    stage = dict(exit_code=None, elapsed_ns=10**9, cap_seconds=200, remaining_job_processes=0)
+    write_json(parity / "execution.json", dict(source_revision="a" * 40, index_parity="wire-batches-top100",
+                                               stages={"scifact": stage}))
+    planned = {name: dict(projected=18, timed=9, roster_sha256="b" * 64) for name in ("scifact", "nfcorpus", "fiqa")}
+    write_json(timing / "execution.json", dict(source_revision="c" * 40, timing_profile="counterbalanced-v2",
+                                               offers=planned, stages={"scifact": stage}))
+    audit = tmp_path / "audit.json"
+    write_json(audit, dict(timing_profile="counterbalanced-v2", execution_sha256=file_hash(timing / "execution.json"),
+                           planned_offers=planned, corpora={}))
+    result = compact([parity], timing, audit)
+    assert result["timing"]["corpora"] == {} and result["timing"]["planned"] == planned
+    assert result["timing"]["stages"]["scifact"]["durable"]["projected"] == 0
+    assert verify_evidence(result) == 2 * 10**9
+    with pytest.raises(ValueError, match="model wall time differs"):
+        verify_evidence(result | {"model_wall_ns": 10**9})
+
+
 def test_versionrag_export_binds_measured_usage_to_reserved_queries():
     pins = {"evaluation.csv": "evaluation pin", "chunks.parquet": "chunk pin"}
     queries = {"q": "Which version changed?"}
