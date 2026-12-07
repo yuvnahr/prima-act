@@ -18,7 +18,7 @@ from .replay import NS
 from .research_assurance import verify_claim_approval
 from .secondary import FACTORIAL_ANALYSIS, factorial_contrasts, load_metrics, reference_prompts
 from .serve import ARMS
-from .statistics import bootstrap_cluster, paired_primary
+from .statistics import PRIMARY_ANALYSIS, bootstrap_cluster, paired_primary
 from .trace_audit import audit_trace
 from .terminal_audit import partial_terminals
 from .transfer import published_versionrag, scoped_transfer_pairs, verify_transfer_inference
@@ -282,15 +282,16 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
         eligible = (design.get("inference") == "superiority_then_efficiency_then_transfer" and
                     (design.get("power", {}).get("status") != "inconclusive" if historical_analysis else
                      design.get("power", {}).get("powered") is True and design.get("unknown_overlap") == []))
+        support = primary_spec.get("decision_support") or {}
+        analysis = "historical-v1" if historical_analysis else support.get("decision_rule", PRIMARY_ANALYSIS)
         summary["primary"] = paired_primary(cells, draws=primary_spec.get("bootstrap_draws", 10_000),
                                            seed=primary_spec.get("bootstrap_seed", 20261201),
                                            mixture=primary_spec.get("mixture"), point_gain=primary_spec.get("point_gain", 0.03),
                                            efficiency=primary_spec.get("efficiency"),
-                                           analysis="historical-v1" if historical_analysis else "guarded-v2",
-                                           decision_support=primary_spec.get("decision_support"), claim_resolution=eligible)
+                                           analysis=analysis, decision_support=support, claim_resolution=eligible)
         if not historical_analysis:
             result = summary["primary"]
-            subject = dict(claim_id="B07-C-B-v1", analysis="guarded-v2", scope=["B07"],
+            subject = dict(claim_id="B07-C-B-v1", analysis=analysis, scope=["B07"],
                            source_revision=design.get("code_revision"), registration_sha256=summary.get("registration_sha256"),
                            evidence_sha256=digest(encode([file_hash(primary.parent / "grid.json"),
                                [[key, file_hash(primary.parent / key / "sealed.json"), digest(encode(score))]

@@ -10,7 +10,7 @@ from .pilot import SEEDS, select_units
 from .pilot_audit import audit_pilot
 from .research_reservations import WIKI_PANEL, freeze_exclusions
 from .retrieval import rerank
-from .statistics import binomial_upper, power
+from .statistics import PRIMARY_DECISION_RULES, binomial_upper, power
 
 
 CALIBRATION_GROUPS = 512
@@ -192,7 +192,7 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
     block_size = 8
     if decision_support is not None:
         planned_blocks = (count + block_size - 1) // block_size
-        require(not estimation_only and decision_support["decision_rule"] == "guarded-v2"
+        require(not estimation_only and decision_support["decision_rule"] in PRIMARY_DECISION_RULES
                 and 3 <= decision_support["minimum_independent_blocks"] <= planned_blocks <= decision_support["available_independent_blocks"],
                 "frozen block count is outside the independently justified range")
     reservation_inputs = (reservation_data, development_reservations, reservation_lock_identities)

@@ -11,6 +11,13 @@ def coordinates(spans):
             for offset in range(span["start"], span["end"])}
 
 
+def strict_observation(row):
+    if row["success"] is None or (row.get("ambiguous") is True
+                                 and all(row.get(field) is True for field in ("published", "fresh", "timely"))):
+        return None
+    return int(row["success"])
+
+
 def semantic(wire, demand, label, latest, eligible):
     if label is None:
         return {}, ["unresolved_gold"]

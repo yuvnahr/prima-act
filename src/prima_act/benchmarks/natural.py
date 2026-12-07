@@ -12,7 +12,7 @@ from .data import file_hash, valid_citation, validate_source
 from .pilot import SEEDS, quantile
 from .replay import NS
 from .serve import ARMS
-from .statistics import paired_primary
+from .statistics import PRIMARY_ANALYSIS, paired_primary
 
 
 def timestamp(value):
@@ -281,10 +281,14 @@ def natural_tables(directory, cells, verified, registration, *, historical_analy
     for mode, matches in sorted(paired.items()):
         stats = paired_primary(matches, draws=settings.get("bootstrap_draws", 10_000),
                                seed=settings.get("bootstrap_seed", 20261201), claim_resolution=False,
-                               analysis="historical-v1" if historical_analysis else "guarded-v2")
+                               analysis="historical-v1" if historical_analysis else PRIMARY_ANALYSIS)
         interval = stats["contrast"]
         lower, upper = interval["ci95"] or (None, None)
         contrasts.append(dict(track=mode, strict_yield_delta=interval["point"], ci95_lower=lower,
                               ci95_upper=upper, independent_blocks=interval["clusters"],
                               wins=stats["wins"], losses=stats["losses"], ties=stats["ties"]))
+        if not historical_analysis:
+            contrasts[-1].update(analysis=PRIMARY_ANALYSIS, offered_pairs=interval["offered_pairs"],
+                                 observed_pairs=interval["observed_pairs"], strict_yield_delta_bounds=interval["bounds"],
+                                 equal_block_bounds=interval["equal_block_bounds"], leave_one_out_range=interval["leave_one_out_range"])
     return rows, contrasts

@@ -1,0 +1,25 @@
+{
+  "schema": 2,
+  "id": "full-decision-guarded-v3-smoke",
+  "design": {
+    "decision_rule": "guarded-v3",
+    "family_size": 2,
+    "planned_blocks": 12,
+    "available_blocks": 12,
+    "minimum_independent_blocks": 12,
+    "block_size": 8,
+    "trials": 12,
+    "bootstrap_draws": 199,
+    "seed": 17,
+    "mixture": {"even": 0.5, "odd": 0.5},
+    "seconds_per_arm_offer": 55.3
+  },
+  "scenarios": [
+    {"id": "joint-null", "effect": 0, "discordance": 0.2, "correlation": 0, "cost_ratio": 1,
+      "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0, "ambiguous_publication": 0},
+    {"id": "unknown-truth", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8,
+      "missing_pair": 0, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0, "ambiguous_publication": 1},
+    {"id": "entirely-missing", "effect": 0.05, "discordance": 0.2, "correlation": 0.15, "cost_ratio": 0.8,
+      "missing_pair": 1, "missing_cost": 0, "semantic_harm": 0, "operational_failure": 0, "ambiguous_publication": 0}
+  ]
+}

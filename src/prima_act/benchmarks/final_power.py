@@ -8,7 +8,7 @@ from random import Random
 from statistics import NormalDist, mean, variance
 
 from ..wire import digest, encode, read_json, require
-from .statistics import binomial_upper, paired_primary
+from .statistics import PRIMARY_ANALYSIS, binomial_upper, paired_primary
 
 
 EFFICIENCY = dict(measure="reader_cuda_stream_ns", yield_margin=-0.01, ratio_ceiling=0.85)
@@ -82,7 +82,7 @@ def full_rule(*, groups, block_size, discordance, effect, correlation, cost_rati
             counts.update(missing=omitted, undefined=1)
             continue
         result = paired_primary(cells, draws=bootstrap, seed=seed + trial, claim_resolution=not omitted,
-                                mixture={"even": 0.5, "odd": 0.5}, efficiency=EFFICIENCY,
+                                mixture={"even": 0.5, "odd": 0.5}, efficiency=EFFICIENCY, analysis="guarded-v2",
                                 decision_support={"minimum_independent_blocks": groups})
         interval = result["contrast"]["ci95"]
         counts.update(gain=result["useful_gain"], efficiency=result["efficiency"]["supported"],
@@ -103,12 +103,22 @@ def monte_carlo(events, draws):
 
 def sampled_decision(rng, design, scenario, bootstrap_seed):
     groups, width = design["available_blocks"], design["block_size"]
-    samples = sampled_pairs(rng, groups, width, scenario["discordance"], scenario["effect"], scenario["correlation"])
+    analysis = design.get("decision_rule", "guarded-v2")
+    retain_missing = analysis == PRIMARY_ANALYSIS
+    samples = sampled_pairs(rng, design["planned_blocks"] if retain_missing else groups, width,
+                            scenario["discordance"], scenario["effect"], scenario["correlation"])
     cells, observed = [], 0
+    uncertainty = scenario.get("ambiguous_publication", 0)
     for index, group in enumerate(samples):
         arms = {"B": [], "C": []}
         for i, (before, after) in enumerate(group):
-            if rng.random() < scenario["missing_pair"]:
+            identity = f"{index}:{i}"
+            stratum = "even" if i % 2 == 0 else "odd"
+            if index >= groups or rng.random() < scenario["missing_pair"]:
+                if retain_missing:
+                    for arm in arms:
+                        arms[arm].append(dict(id=identity, group=identity, stratum=stratum, missing=True, success=None,
+                                              published=False, fresh=None, timely=None, reader_cuda_stream_ns=None))
                 continue
             observed += 1
             baseline = rng.randint(10_000, 100_000)
@@ -119,16 +129,17 @@ def sampled_decision(rng, design, scenario, bootstrap_seed):
                 work = baseline if arm == "B" else round(baseline * scenario["cost_ratio"] * rng.uniform(0.8, 1.2))
                 if rng.random() < scenario["missing_cost"]:
                     work = None
-                identity = f"{index}:{i}"
-                arms[arm].append(dict(id=identity, group=identity, stratum="even" if i % 2 == 0 else "odd",
-                    success=good and not operational, published=published, fresh=(not operational) if published else None,
-                    timely=True if published else None, correct=good if published else None, reader_cuda_stream_ns=work))
+                unresolved = bool(published and uncertainty and rng.random() < uncertainty)
+                arms[arm].append(dict(id=identity, group=identity, stratum=stratum, ambiguous=unresolved,
+                    success=good and not operational and not unresolved, published=published,
+                    fresh=(not operational) if published else None, timely=True if published else None,
+                    correct=good if published and not unresolved else None, reader_cuda_stream_ns=work))
         cells.extend(dict(block=str(index), seed=17, arm=arm, rows=rows) for arm, rows in arms.items())
     complete = observed == design["planned_blocks"] * width
     if {row["stratum"] for cell in cells for row in cell["rows"]} != design["mixture"].keys():
         return None, observed
     result = paired_primary(cells, draws=design["bootstrap_draws"], seed=bootstrap_seed, claim_resolution=complete,
-        mixture=design["mixture"], efficiency=EFFICIENCY, family_size=design["family_size"],
+        mixture=design["mixture"], efficiency=EFFICIENCY, family_size=design["family_size"], analysis=analysis,
         decision_support={"minimum_independent_blocks": design["minimum_independent_blocks"]})
     return result, observed
 
@@ -137,9 +148,11 @@ def prospective_protocol(protocol):
     require(protocol.keys() == {"schema", "id", "design", "scenarios"} and type(protocol["schema"]) is int
             and protocol["schema"] == 2 and isinstance(protocol["id"], str) and protocol["id"], "invalid simulation protocol")
     design, scenarios = protocol["design"], protocol["scenarios"]
+    modern = "decision_rule" in design
+    require(not modern or design["decision_rule"] == PRIMARY_ANALYSIS, "unknown prospective primary decision rule")
     integers = {"family_size", "planned_blocks", "available_blocks", "minimum_independent_blocks", "block_size",
                 "trials", "bootstrap_draws", "seed"}
-    require(design.keys() == integers | {"mixture", "seconds_per_arm_offer"}
+    require(design.keys() == integers | {"mixture", "seconds_per_arm_offer"} | ({"decision_rule"} if modern else set())
             and all(type(design[name]) is int and design[name] > 0 for name in integers)
             and 3 <= design["minimum_independent_blocks"] <= design["planned_blocks"]
             and design["available_blocks"] <= design["planned_blocks"] and design["block_size"] >= 2
@@ -154,6 +167,8 @@ def prospective_protocol(protocol):
     outcomes = []
     for index, scenario in enumerate(scenarios):
         probabilities = ("discordance", "correlation", "missing_pair", "semantic_harm", "operational_failure", "missing_cost")
+        if modern:
+            probabilities += ("ambiguous_publication",)
         require(scenario.keys() == {"id", "effect", "cost_ratio", *probabilities}
                 and isinstance(scenario["id"], str) and scenario["id"]
                 and all(type(scenario[key]) in (int, float) and isfinite(scenario[key]) for key in ("effect", "cost_ratio", *probabilities))
@@ -163,6 +178,7 @@ def prospective_protocol(protocol):
         rng = Random(design["seed"] + index)
         counters, reasons = Counter(), Counter()
         missing_offers = 0
+        unknown_outcomes = 0
         true_effect = scenario["effect"] - scenario["operational_failure"] * (1 + scenario["effect"]) / 2
         for trial in range(trial_count):
             gains, efficiency, coverage, defined, harm, operational = 0, 0, 0, 0, 0, 0
@@ -173,6 +189,8 @@ def prospective_protocol(protocol):
                     reasons["undefined_stratum"] += 1
                     continue
                 tested = result["contrast"]
+                if modern:
+                    unknown_outcomes += tested["offered_pairs"] - tested["observed_pairs"]
                 ci = tested.get("decision_bounds", {}).get("interval", tested["ci95"])
                 defined += ci is not None
                 coverage += bool(ci and ci[0] <= true_effect <= ci[1])
@@ -185,8 +203,11 @@ def prospective_protocol(protocol):
                             full_interval_coverage=coverage == family_size, all_intervals_defined=defined == family_size,
                             any_semantic_harm=harm > 0, any_operational_violation=operational > 0)
         rates = {name: monte_carlo(counters[name], trial_count) for name in SCENARIO_RATES}
-        outcomes.append(dict(scenario=scenario, true_strict_yield_delta=true_effect, rates=rates, decision_rejections=dict(reasons),
-                             prescheduled_pairs=offered * trial_count * family_size, missing_pairs=missing_offers))
+        outcome = dict(scenario=scenario, true_strict_yield_delta=true_effect, rates=rates, decision_rejections=dict(reasons),
+                       prescheduled_pairs=offered * trial_count * family_size, missing_pairs=missing_offers)
+        if modern:
+            outcome["unresolved_strict_pairs"] = unknown_outcomes
+        outcomes.append(outcome)
     return dict(schema=2, protocol_sha256=digest(encode(protocol)), scope="synthetic planning only", design=design,
                 stop="fixed available block budget", family="Bonferroni across declared contrasts with gain before efficiency",
                 expected_model_hours_per_family=2 * offered * family_size * design["seconds_per_arm_offer"] / 3600,

@@ -131,7 +131,7 @@ def prospective_family(protocol):
                     continue
                 result = paired_primary(cells[arm], draws=design["bootstrap_draws"],
                     seed=design["seed"] + trial * len(CONTRASTS) + index, claim_resolution=observed == planned,
-                    mixture=design["mixture"], efficiency=EFFICIENCY, family_size=len(CONTRASTS),
+                    mixture=design["mixture"], efficiency=EFFICIENCY, family_size=len(CONTRASTS), analysis="guarded-v2",
                     decision_support={"minimum_independent_blocks": design["minimum_independent_blocks"]})
                 contrast = result["contrast"]
                 require(isclose(contrast["point"], point, abs_tol=1e-12), "independent mixture effect differs from the scorer")

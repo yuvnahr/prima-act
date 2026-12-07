@@ -48,6 +48,22 @@ def test_missingness_is_counted_over_the_whole_frozen_campaign_and_prevents_a_cl
     assert 0 < monte_carlo(0, 64)["wilson95"][1] < 0.1
 
 
+def test_guarded_v3_planning_preserves_totally_missing_campaigns_and_unknown_truth():
+    design = dict(seed=17, trials=4, bootstrap_draws=80, family_size=2, planned_blocks=6, available_blocks=5,
+                  minimum_independent_blocks=5, block_size=8, seconds_per_arm_offer=60,
+                  mixture={"even": 0.5, "odd": 0.5}, decision_rule="guarded-v3")
+    scenario = dict(id="missing", effect=0.05, discordance=0.2, correlation=0, cost_ratio=0.8,
+                    missing_pair=1, missing_cost=0, semantic_harm=0, operational_failure=0, ambiguous_publication=0)
+    report = prospective_protocol(dict(schema=2, id="v3-fixture", design=design, scenarios=[scenario,
+        dict(scenario, id="unknown-truth", missing_pair=0, ambiguous_publication=1)]))
+    missing, unresolved = report["outcomes"]
+    assert missing["prescheduled_pairs"] == missing["missing_pairs"] == missing["unresolved_strict_pairs"] == 384
+    assert unresolved["missing_pairs"] == 64 < unresolved["unresolved_strict_pairs"] <= 384
+    for outcome in (missing, unresolved):
+        assert outcome["decision_rejections"]["unresolved_paired_strict_outcomes"] == 8
+        assert outcome["rates"]["any_claim"]["events"] == 0
+
+
 def test_shared_control_preserves_conditional_marginals_and_cost_identity():
     rng = Random(128)
     effects = dict(zip(CONTRASTS, (0.03, 0.05, -0.02, 0.05), strict=True))

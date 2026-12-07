@@ -18,6 +18,7 @@ from .data import connected_groups, file_hash, normalize, validate_source
 from .packing import RANKED_CONTEXT
 from .quick_plan import V2_POLICY
 from .quick_process import NS, monotonic_clock, run_owned
+from .scoring import strict_observation
 from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
 
@@ -427,7 +428,7 @@ def score_study(public, registration, truth, out):
             cuda = sum(times) if (registration["model"].get("device") == "cuda" and len(times) == terminal["used"].get("reader_calls", 0)
                                   and all(type(value) is int and value >= 0 for value in times)) else None
             operational = bool(row["published"] and row["fresh"] and row["timely"])
-            scored[spec["key"], row["id"]] = dict(strict=None if row["ambiguous"] and operational else int(row["success"]),
+            scored[spec["key"], row["id"]] = dict(strict=strict_observation(row),
                                                   operational=operational,
                                                   semantic_harm=(None if row["published"] and row["ambiguous"] else
                                                                  row["published"] and (row["correct"] is False or row["complete"] is False)),

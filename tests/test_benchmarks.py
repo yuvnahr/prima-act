@@ -1055,6 +1055,29 @@ def test_primary_uses_frozen_mixture_instead_of_observed_stratum_sizes():
     assert ratio["point"] is None and ratio["upper95"] is None and ratio["undefined_draws"] == 20
 
 
+def test_primary_v3_merges_shared_histories_and_bounds_unresolved_truth():
+    cells = []
+    for block, group, stratum in (("one", "linked", "early"), ("two", "linked", "late"), ("three", "separate", "late")):
+        for arm in ("B", "C"):
+            success = (block, arm) in {("one", "C"), ("two", "B")}
+            ambiguous = (block, arm) == ("two", "C")
+            published = success or ambiguous
+            row = dict(id=block, group=group, stratum=stratum, success=success, published=published, ambiguous=ambiguous,
+                       fresh=True if published else None, timely=True if published else None,
+                       reader_cuda_stream_ns=20 if arm == "B" else 16)
+            cells.append(dict(block=block, seed=17, arm=arm, rows=[row]))
+    result = paired_primary(cells, mixture={"early": 0.6, "late": 0.4}, draws=32,
+                            efficiency={"measure": "reader_cuda_stream_ns", "yield_margin": -0.01, "ratio_ceiling": 0.85})
+    contrast = result["contrast"]
+    assert contrast["bounds"] == pytest.approx([0.4, 0.6]) and contrast["equal_block_bounds"] == [0, 0.25]
+    assert contrast["point"] is None and contrast["ci95"] is None and contrast["clusters"] == 2
+    assert (contrast["offered_pairs"], contrast["observed_pairs"], result["wins"], result["ties"]) == (3, 2, 1, 1)
+    assert result["mcnemar_p"] is None and result["semantic_harm"] == 0 and result["ambiguous_publications"] == 1
+    assert result["efficiency"]["cost_ratio"]["point"] == pytest.approx(0.8) and not result["efficiency"]["supported"]
+    with pytest.raises(ValueError, match="lineage crosses primary"):
+        paired_primary(cells, draws=32, analysis="guarded-v2")
+
+
 def test_report_preserves_an_interrupted_cell_bound(tmp_path):
     run = tmp_path / "run"
     cell = run / "B07" / "0000-17-B"

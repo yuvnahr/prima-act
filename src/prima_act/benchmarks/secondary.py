@@ -10,6 +10,7 @@ from .cells import materialize_cell, primary_blocks, score_cell, seal
 from .data import citation, connected_groups, file_hash, source
 from .pilot import SEEDS, quantile, select_units, wiki_labels
 from .replay import NS
+from .scoring import strict_observation
 from .serve import ARMS
 from .statistics import bootstrap_cluster
 
@@ -161,13 +162,6 @@ def load_metrics(spec, score, trace):
                 **latency_quantiles(service, "service"), **latency_quantiles(edit_visibility, "edit_visibility"),
                 **latency_quantiles(score["producer_admission_lag_ns"], "edit_admission"),
                 **{f"failure_{name}": count for name, count in score["failure_counts"].items()})
-
-
-def strict_observation(row):
-    if row["success"] is None or (row.get("ambiguous") is True
-                                 and all(row.get(field) is True for field in ("published", "fresh", "timely"))):
-        return None
-    return int(row["success"])
 
 
 def factorial_estimate(entries, draws, seed):

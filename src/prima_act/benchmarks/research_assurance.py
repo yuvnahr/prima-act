@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from ..wire import digest, encode, read_json, require
+from .statistics import PRIMARY_DECISION_RULES
 
 
 PIN = re.compile(r"[0-9a-f]{64}")
@@ -67,7 +68,7 @@ def attested_stage(attestation, directory, name, *, portable_sha256):
                 and PIN.fullmatch(row["origin_host_sha256"]) and row["portable_sha256"] == portable_sha256,
                 "distinct independent host replay or exact portable digest missing")
     elif name == "prospective power and design":
-        require(row["decision_rule"] == "guarded-v2"
+        require(row["decision_rule"] in PRIMARY_DECISION_RULES
                 and type(row["minimum_independent_blocks"]) is int and row["minimum_independent_blocks"] >= 3
                 and type(row["available_independent_blocks"]) is int and row["available_independent_blocks"] >= row["minimum_independent_blocks"]
                 and PIN.fullmatch(row["simulation_sha256"]),

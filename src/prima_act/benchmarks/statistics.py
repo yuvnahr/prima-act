@@ -4,7 +4,13 @@ from math import ceil, comb, isfinite, sqrt
 from random import Random
 
 from ..wire import require
+from .data import connected_groups
 from .pilot import quantile
+from .scoring import strict_observation
+
+
+PRIMARY_ANALYSIS = "guarded-v3"
+PRIMARY_DECISION_RULES = {"guarded-v2", PRIMARY_ANALYSIS}
 
 
 def binomial_upper(events, trials, alpha=0.05):
@@ -130,13 +136,15 @@ def fixed_mixture_bootstrap(rows, mixture, *, draws, seed, alpha=0.05):
 
 
 def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True, mixture=None, point_gain=0.03,
-                   efficiency=None, analysis="guarded-v2", decision_support=None, family_size=1):
-    require(analysis in {"historical-v1", "guarded-v2"} and type(draws) is int and draws > 0, "invalid primary analysis")
+                   efficiency=None, analysis=PRIMARY_ANALYSIS, decision_support=None, family_size=1):
+    require(analysis in PRIMARY_DECISION_RULES | {"historical-v1"} and type(draws) is int and draws > 0, "invalid primary analysis")
     historical = analysis == "historical-v1"
+    connected = analysis == PRIMARY_ANALYSIS
     require(type(family_size) is int and family_size > 0 and (family_size == 1 or not historical and draws >= 40 * family_size),
             "simultaneous decisions need a registered family and enough bootstrap draws for its tails")
     alpha = 0.05 / family_size
     indexed, counts, lineage_blocks, bad = {}, defaultdict(Counter), {}, 0
+    histories = defaultdict(set)
     semantic_harm = ambiguous_publications = 0
     strata = defaultdict(lambda: defaultdict(Counter))
     for cell in cells:
@@ -144,16 +152,25 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
         for row in cell["rows"]:
             key = cell["block"], cell["seed"], row["id"], arm
             require(key not in indexed, "duplicate scored pairing")
-            require(lineage_blocks.setdefault(row["group"], cell["block"]) == cell["block"],
-                    "a lineage crosses primary bootstrap blocks")
+            if connected:
+                histories[cell["block"]].add(row["group"])
+            else:
+                require(lineage_blocks.setdefault(row["group"], cell["block"]) == cell["block"],
+                        "a lineage crosses primary bootstrap blocks")
             indexed[key] = row
-            counts[arm].update(offered=1, success=row["success"], publication=row["published"],
+            missing_row = connected and row.get("missing") is True
+            success = 0 if missing_row else row["success"]
+            counts[arm].update(offered=1, success=success, publication=row["published"],
                                unsafe=row["published"] and not row["success"])
-            strata[row.get("stratum", "all")][arm].update(offered=1, success=row["success"])
+            strata[row.get("stratum", "all")][arm].update(offered=1, success=success)
+            if connected:
+                counts[arm].update(unobserved=missing_row, unresolved_strict=strict_observation(row) is None)
             bad += arm != "A" and row["published"] and (row["fresh"] is not True or row["timely"] is not True)
             if not historical:
-                require(type(row["published"]) is bool and type(row["success"]) is bool and
-                        (not row["success"] or row["published"] and row["fresh"] is True and row["timely"] is True),
+                require((missing_row and row["success"] is None and row["published"] is False and row["fresh"] is None
+                         and row["timely"] is None and row.get("reader_cuda_stream_ns") is None)
+                        or (not missing_row and type(row["published"]) is bool and type(row["success"]) is bool
+                            and (not row["success"] or row["published"] and row["fresh"] is True and row["timely"] is True)),
                         "strict success contradicts its operational endpoint")
                 if arm != "A" and row["published"]:
                     unknown = row.get("ambiguous") is True
@@ -164,8 +181,10 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                     counts[arm].update(semantic_harm=harm, ambiguous_publications=unknown)
     require("B" in counts and "C" in counts, "both primary arms must be present")
     pairs = {(block, repeat, demand) for block, repeat, demand, arm in indexed if arm in ("B", "C")}
+    components = connected_groups(histories, histories.items()) if connected else {}
     paired = []
     transitions = Counter()
+    winning_groups = Counter()
     for block, repeat, demand in sorted(pairs):
         require((block, repeat, demand, "B") in indexed and (block, repeat, demand, "C") in indexed,
                 "missing paired row")
@@ -173,9 +192,18 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
         require(base["group"] == candidate["group"], "paired rows cross groups")
         stratum = base.get("stratum", "all")
         require(candidate.get("stratum", "all") == stratum, "paired rows cross workload strata")
-        delta = int(candidate["success"]) - int(base["success"])
-        transitions[delta] += 1
-        paired.append(dict(block=block, stratum=stratum, delta=delta, base=base, candidate=candidate))
+        a, b = (strict_observation(row) if connected else int(row["success"]) for row in (base, candidate))
+        if a is None or b is None:
+            delta = None
+        else:
+            delta = b - a
+            transitions[delta] += 1
+            if delta == 1:
+                winning_groups[components.get(block, block)] += 1
+        lower = (b or 0) - (a if a is not None else 1)
+        upper = (b if b is not None else 1) - (a or 0)
+        paired.append(dict(block=components.get(block, block), stratum=stratum, delta=delta, base=base, candidate=candidate,
+                           lower=lower, upper=upper))
     represented = Counter(row["stratum"] for row in paired)
     if mixture is not None:
         require(represented.keys() == mixture.keys() and all(type(value) in (int, float) and isfinite(value) and value > 0
@@ -195,7 +223,21 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
     def decision_bounds(summary):
         return summary.get("decision_bounds", dict(interval=summary["ci95"], lower=summary["lower95"], upper=summary["upper95"]))
 
-    contrast = bootstrap(rows)
+    missing = sum(pair["delta"] is None for pair in paired)
+    if missing:
+        contrast = dict(point=None, **bootstrap_bounds([], alpha), clusters=len({row["block"] for row in rows}),
+                        leave_one_out_range=None, draws=draws, seed=seed, undefined_draws=0)
+    else:
+        contrast = bootstrap(rows)
+    if connected:
+        sizes = Counter(row["block"] for row in paired)
+        total = sum(row["weight"] for row in rows)
+        contrast.update(offered_pairs=len(paired), observed_pairs=len(paired) - missing,
+                        bounds=[sum(row["weight"] * pair[key] for row, pair in zip(rows, paired, strict=True)) / total
+                                for key in ("lower", "upper")],
+                        equal_block_bounds=[sum(pair[key] / sizes[pair["block"]] for pair in paired) / len(sizes)
+                                            for key in ("lower", "upper")],
+                        largest_winning_group_share=(max(winning_groups.values()) / transitions[1] if transitions[1] else None))
     costs = []
     measured = False
     if efficiency is not None:
@@ -215,8 +257,10 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
         minimum = decision_support.get("minimum_independent_blocks") if decision_support else None
         if type(minimum) is not int or minimum < 3 or contrast["clusters"] < minimum:
             reasons.append("insufficient_prospectively_justified_independent_blocks")
+        if missing:
+            reasons.append("unresolved_paired_strict_outcomes")
         tested = decision_bounds(contrast)["interval"]
-        if not transitions[1] + transitions[-1] or not tested or tested[0] == tested[1]:
+        if not transitions[1] + transitions[-1] or not tested or tested[0] == tested[1] or (connected and contrast["clusters"] < 3):
             reasons.append("degenerate_or_undefined_yield_interval")
             contrast.update(ci95=None, lower95=None, upper95=None)
             if "decision_bounds" in contrast:
@@ -228,7 +272,7 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
     if efficiency is not None:
         ratio = bootstrap([dict(row, delta=c, denominator=b) for row, (b, c) in zip(rows, costs, strict=True)]) if measured else None
         interval = decision_bounds(ratio)["interval"] if ratio else None
-        if ratio and not historical and (not interval or interval[0] == interval[1]):
+        if ratio and not historical and (not interval or interval[0] == interval[1] or (connected and ratio["clusters"] < 3)):
             ratio.update(ci95=None, lower95=None, upper95=None)
             if "decision_bounds" in ratio:
                 ratio["decision_bounds"].update(interval=None, lower=None, upper=None)
@@ -240,7 +284,7 @@ def paired_primary(cells, *, draws=10_000, seed=20261201, claim_resolution=True,
                                  supported=can_claim and (historical or not useful_gain) and quality_pass and cost_pass)
         if family_size > 1:
             efficiency_result.update(decision_yield_lower=tested["lower"], decision_cost_upper=cost_upper)
-    independent_singletons = len({key[0] for key in pairs}) == len(pairs)
+    independent_singletons = not missing and len({row["block"] for row in paired}) == len(paired)
     decision = {} if historical else dict(analysis=analysis, decision_reasons=reasons, semantic_harm=semantic_harm,
                                           ambiguous_publications=ambiguous_publications)
     return dict(arms={key: dict(value) for key, value in counts.items()}, contrast=contrast,
