@@ -1,5 +1,6 @@
 """B02 measured development-only reference and draft timing registration."""
 from collections import Counter
+from functools import cache
 from math import ceil
 from pathlib import Path
 from platform import node, processor
@@ -86,8 +87,10 @@ def pilot_measurement(trace, score, interval):
     costs, compute, durations, low_load = Counter(), Counter(), [], []
     peak_gpu_bytes = 0
     last_terminal_at = -1
-    for terminal, row in zip(trace["rows"], score["rows"], strict=True):
-        require(terminal["id"] == row["id"], "pilot trace and score differ")
+    require(score is not None or interval == 0, "unscored pilot timings cannot select answerable low-load offers")
+    scored = score["rows"] if score is not None else [None] * len(trace["rows"])
+    for terminal, row in zip(trace["rows"], scored, strict=True):
+        require(row is None or terminal["id"] == row["id"], "pilot trace and score differ")
         for attempt in terminal["attempts"]:
             costs.update(attempt["stages_ns"])
             costs["encoding"] += attempt["encoding_ns"]
@@ -115,14 +118,13 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
     truth_file = prepared / "development.truth.json"
     corpus = read_json(corpus_file.read_bytes())
     census = read_json((prepared / "census.json").read_bytes())
-    for path in (corpus_file, public_file, truth_file):
+    for path in (corpus_file, public_file):
         require(file_hash(path) == census["hashes"][path.name], f"prepared development data changed: {path.name}")
     units = select_units(read_json(public_file.read_bytes()), count)
     require(len(units) == count, "insufficient disjoint development lineages for requested pilot")
-    labels = wiki_labels(truth_file)
     record_index = {record["source_id"]: record for record in corpus}
     require(len(record_index) == len(corpus) and len(corpus) >= 100, "pilot requires a unique real 100-document corpus")
-    data = {path.name: file_hash(path) for path in (corpus_file, public_file, truth_file)}
+    data = {path.name: census["hashes"][path.name] for path in (corpus_file, public_file, truth_file)}
     model = serving.worker.provenance
     implementation = {name: file_hash(Path(__file__).with_name(name)) for name in
                       ("pilot.py", "replay.py", "serve.py", "retrieval.py", "cells.py", "trace_audit.py", "scoring.py")}
@@ -137,7 +139,7 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
 
     worker_warm = False
 
-    def run_block(policy, name, seed, block, interval, instrument=True):
+    def capture_block(policy, name, seed, block, interval, instrument=True):
         nonlocal worker_warm
         records, demands = pilot_trace(record_index, block, seed, interval)
         path = out / "cells" / f"{policy}-{name}"
@@ -151,10 +153,18 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
                     corpus_sha256=digest(encode(records)), plan_sha256=digest(encode(plan)), instrumentation=instrument)
         receipt = materialize_cell(path, spec, records, serving, instrument=instrument)
         worker_warm |= new_block
-        score = score_cell(path, records, labels)
+        return path, records, spec["arm"], receipt, interval
+
+    @cache
+    def labels():
+        require(file_hash(truth_file) == data[truth_file.name], "prepared development truth changed after capture")
+        return wiki_labels(truth_file)
+
+    def score_block(path, records, arm, receipt, interval):
+        score = score_cell(path, records, labels())
         trace = read_json((path / "trace.json").read_bytes())
         measurement = pilot_measurement(trace, score, interval)
-        seal(out, f"{policy}-{name}.json", dict(score=score, measurement=measurement, arm=spec["arm"],
+        seal(out, f"{path.name}.json", dict(score=score, measurement=measurement, arm=arm,
                                                 seal_sha256=digest(encode(receipt))))
         return trace, measurement, score
 
@@ -162,14 +172,17 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
     lower, upper = min(16, (count + 1) // 2), min(16, count // 2)
     cold_units = short_long[:lower] + short_long[len(short_long) - upper:]
     print("Progress 1/21 full100 cold", flush=True)
-    _, cold, cold_score = run_block("full100", "cold", 0, cold_units, 0)
+    cold_capture = capture_block("full100", "cold", 0, cold_units, 0)
     if cold_only:
+        _, cold, cold_score = score_block(*cold_capture)
         return dict(status="cold_block_audited", distinct_units=len(units), cold_offers=cold_score["offered"],
                     peak_gpu_bytes=cold["peak_gpu_bytes"], plan_sha256=file_hash(plan_path))
-    cold_service = cold["service_ns"][1:] or cold["service_ns"]
+    cold_trace = read_json((cold_capture[0] / "trace.json").read_bytes())
+    public_timings = pilot_measurement(cold_trace, None, 0)["service_ns"]
+    cold_service = public_timings[1:] or public_timings
     interval = max(1, ceil(1.25 * quantile(cold_service, 0.90)))
 
-    measurements = {policy: [] for policy in PILOT_ARMS}
+    captures = {policy: [] for policy in PILOT_ARMS}
     ordinal = 1
     for seed in SEEDS:
         policies = list(PILOT_ARMS)
@@ -177,8 +190,9 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
         for policy in policies:
             ordinal += 1
             print(f"Progress {ordinal}/21 {policy} warm-{seed}", flush=True)
-            _, measured, score = run_block(policy, f"warm-{seed}", seed, units, interval)
-            measurements[policy].append((measured, score))
+            captures[policy].append(capture_block(policy, f"warm-{seed}", seed, units, interval))
+    score_block(*cold_capture)
+    measurements = {policy: [score_block(*capture)[1:] for capture in blocks] for policy, blocks in captures.items()}
     result = {}
     for policy, blocks in measurements.items():
         latencies = [ns for measured, _ in blocks for ns in measured["low_load_ns"]]
@@ -196,10 +210,10 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
                  key=lambda key: (result[key]["successful"], -result[key]["p75_reference_ns"], key))
     reference = result[chosen]
     print(f"Progress 20/21 {chosen} saturated load reference", flush=True)
-    saturated, _, _ = run_block(chosen, "saturated", 0, cold_units, 0)
+    saturated, _, _ = score_block(*capture_block(chosen, "saturated", 0, cold_units, 0))
     reference_rate = len(saturated["rows"]) * NS / saturated["elapsed_ns"]
     print(f"Progress 21/21 {chosen} without event journal", flush=True)
-    _, light, _ = run_block(chosen, "without-journal", SEEDS[0], units, interval, instrument=False)
+    _, light, _ = score_block(*capture_block(chosen, "without-journal", SEEDS[0], units, interval, instrument=False))
     detailed = measurements[chosen][0][0]["service_ns"]
     draft = dict(schema=2, status="development_draft", selected_fixed=chosen, results=result, caps=caps, seeds=SEEDS,
                  plan_sha256=file_hash(plan_path),

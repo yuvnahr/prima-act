@@ -1,5 +1,6 @@
 """Replay the sealed B02 pilot and recompute the proposed primary settings."""
 from collections import Counter
+from functools import cache
 from math import ceil
 from pathlib import Path
 from platform import node, processor
@@ -67,8 +68,8 @@ def import_pilot(prepared, checkpoint, out, models, device):
     checkpoint, out = Path(checkpoint), Path(out)
     require(not out.exists(), "pilot checkpoint destination already exists")
     checked = audit_pilot(prepared, checkpoint)
-    completed = [row["key"] for row in checked["cells"] if row["status"] == "complete/audited"]
-    require(completed, "pilot checkpoint has no completed, audited block")
+    captured = {row["key"]: row["status"] for row in checked["cells"] if row["status"] in {"capture/audited", "complete/audited"}}
+    require(captured, "pilot checkpoint has no completed, audited block")
     plan_file = checkpoint / "pilot-plan.json"
     plan = read_json(plan_file.read_bytes())
     require(plan["host"] == {"name": node(), "cpu": processor()} and plan["model"]["device"] == device
@@ -80,21 +81,24 @@ def import_pilot(prepared, checkpoint, out, models, device):
     copyfile(plan_file, stage / plan_file.name)
     archive_pilot_inputs(prepared, stage)
     archive_pilot_library(checkpoint / "native.dll", stage)
-    for key in completed:
+    for key, status in captured.items():
         cell = stage / "cells" / key
         cell.mkdir(parents=True)
-        for name in ("inputs.json", "trace.json", "audit.json", "score.json", "sealed.json"):
+        for name in ("inputs.json", "trace.json", "audit.json", "sealed.json"):
             copyfile(checkpoint / "cells" / key / name, cell / name)
-        copyfile(checkpoint / f"{key}.json", stage / f"{key}.json")
+        if status == "complete/audited":
+            copyfile(checkpoint / "cells" / key / "score.json", cell / "score.json")
+            copyfile(checkpoint / f"{key}.json", stage / f"{key}.json")
     if checked["status"] == "complete/audited":
         copyfile(checkpoint / "pilot.json", stage / "pilot.json")
     imported = audit_pilot(stage / "inputs", stage)
-    require(imported["audited_blocks"] == len(completed), "imported pilot cells differ from the audited checkpoint")
+    require({row["key"]: row["status"] for row in imported["cells"] if row["status"] in {"capture/audited", "complete/audited"}}
+            == captured, "imported pilot cells differ from the audited checkpoint")
     stage.rename(out)
-    return dict(checkpoint_sha256=file_hash(out / plan_file.name), imported_blocks=len(completed), imported_offers=imported["retained_offers"])
+    return dict(checkpoint_sha256=file_hash(out / plan_file.name), imported_blocks=len(captured), imported_offers=imported["retained_offers"])
 
 
-def audit_pilot(prepared, root, *, require_full=False):
+def audit_pilot(prepared, root, *, require_full=False, historical_plan_sha256=None):
     prepared, root = Path(prepared), Path(root)
     plan_path = root / "pilot-plan.json"
     plan_bytes = plan_path.read_bytes()
@@ -102,20 +106,31 @@ def audit_pilot(prepared, root, *, require_full=False):
     pin = digest(plan_bytes)
     count = plan["count"]
     implementation = ("pilot.py", "replay.py", "serve.py", "retrieval.py", "cells.py", "trace_audit.py", "scoring.py")
+    source_matches = plan["implementation"] == {name: file_hash(Path(__file__).with_name(name)) for name in implementation}
+    if historical_plan_sha256 is not None:
+        require(not require_full and historical_plan_sha256 == pin, "historical pilot needs the exact trusted plan digest for offline audit")
     require(plan["schema"] == 2 and type(count) is int and 0 < count <= 128 and plan["seeds"] == list(SEEDS)
             and plan["arms"] == PILOT_ARMS and plan_bytes == encode(plan)
-            and plan["implementation"] == {name: file_hash(Path(__file__).with_name(name)) for name in implementation},
+            and plan["implementation"].keys() == set(implementation)
+            and all(type(value) is str and len(value) == 64 and set(value) <= set("0123456789abcdef")
+                    for value in plan["implementation"].values())
+            and (source_matches or historical_plan_sha256 is not None),
             "pilot plan differs from the audited implementation")
-    data = {name: file_hash(prepared / name) for name in INPUTS}
-    require(data == plan["data"], "pilot audit inputs differ from its plan")
+    data = plan["data"]
+    require(data.keys() == set(INPUTS) and all(file_hash(prepared / name) == data[name] for name in INPUTS[:2]),
+            "pilot audit inputs differ from its plan")
     corpus = read_json((prepared / INPUTS[0]).read_bytes())
     units = select_units(read_json((prepared / INPUTS[1]).read_bytes()), count)
     index = {record["source_id"]: record for record in corpus}
     require(len(index) == len(corpus) >= 100 and len(units) == count, "invalid pilot corpus or development cohort")
-    labels = wiki_labels(prepared / INPUTS[2])
     draft_path = root / "pilot.json"
     draft = draft_path.read_bytes() if draft_path.is_file() else None
     cells = []
+
+    @cache
+    def labels():
+        require(file_hash(prepared / INPUTS[2]) == data[INPUTS[2]], "pilot audit truth differs from its plan")
+        return wiki_labels(prepared / INPUTS[2])
 
     def slot(key, policy, count):
         row = dict(key=key, arm=policy, planned=count, status="planned", terminal_rows=0, success_lower=0, success_upper=count)
@@ -134,7 +149,8 @@ def audit_pilot(prepared, root, *, require_full=False):
         spec = dict(demands=demands, events=[], arm=PILOT_ARMS[policy], caps=plan["caps"], drain=False,
                     corpus_sha256=digest(encode(records)), plan_sha256=pin, instrumentation=instrument)
         require(inputs.read_bytes() == encode(spec), f"pilot cell inputs changed: {path.name}")
-        if not seal.is_file() or not exhibit.is_file():
+        score_file = path / "score.json"
+        if not seal.is_file() or exhibit.is_file() != score_file.is_file():
             row.update(status="incomplete", **partial_terminals(path, dict(spec, key=path.name)))
             return None
         receipt = read_json(seal.read_bytes())
@@ -144,7 +160,11 @@ def audit_pilot(prepared, root, *, require_full=False):
                 f"pilot cell inputs or seal changed: {path.name}")
         verify_cell(path, records)
         trace = read_json((path / "trace.json").read_bytes())
-        score = score_trace(trace, demands, [], records, labels)
+        if not exhibit.is_file():
+            row.update(status="capture/audited", terminal_rows=len(trace["rows"]),
+                       success_upper=sum(row["artifact"] is not None for row in trace["rows"]))
+            return trace, pilot_measurement(trace, None, 0), None
+        score = score_trace(trace, demands, [], records, labels())
         measurement = pilot_measurement(trace, score, interval)
         summary = dict(score=score, measurement=measurement, arm=spec["arm"], seal_sha256=digest(encode(receipt)))
         require(receipt["clock"] == trace["clock"] and encode(score) == (path / "score.json").read_bytes()
@@ -157,9 +177,10 @@ def audit_pilot(prepared, root, *, require_full=False):
         return dict(status=status, distinct_units=count, planned_blocks=len(cells),
                     audited_blocks=sum(row["status"] == "complete/audited" for row in cells),
                     planned_offers=sum(row["planned"] for row in cells), retained_offers=sum(row["terminal_rows"] for row in cells),
-                    cold_offers=cold[2]["offered"] if cold else 0, peak_gpu_bytes=cold[1]["peak_gpu_bytes"] if cold else None,
+                    cold_offers=len(cold[0]["rows"]) if cold else 0, peak_gpu_bytes=cold[1]["peak_gpu_bytes"] if cold else None,
                     success_lower=sum(row["success_lower"] for row in cells), success_upper=sum(row["success_upper"] for row in cells),
-                    cells=cells)
+                    cells=cells, **({"historical_plan_sha256": pin, "source_bytes_match": source_matches}
+                                    if historical_plan_sha256 is not None else {}))
 
     ordered = sorted(units, key=lambda unit: (len(unit["initial"]["text"]), unit["id"]))
     lower, upper = min(16, (count + 1) // 2), min(16, count // 2)
@@ -174,7 +195,7 @@ def audit_pilot(prepared, root, *, require_full=False):
     warm, results = {}, {}
     for policy in PILOT_ARMS:
         blocks = [audit_block(policy, f"warm-{seed}", seed, units, interval) for seed in SEEDS]
-        if any(block is None for block in blocks):
+        if any(block is None or block[2] is None for block in blocks):
             continue
         warm[policy] = blocks
         timings = [ns for _, measured, _ in blocks for ns in measured["low_load_ns"]]
@@ -197,7 +218,7 @@ def audit_pilot(prepared, root, *, require_full=False):
     light = audit_block(chosen, "without-journal", SEEDS[0], units, interval, instrument=False)
     if draft is None:
         return progress("incomplete")
-    require(saturated is not None and light is not None, "pilot lacks its capacity or instrumentation control")
+    require(cold and cold[2] and saturated and saturated[2] and light and light[2], "pilot lacks its scored capacity or instrumentation control")
     rate = len(saturated[0]["rows"]) * NS / saturated[0]["elapsed_ns"]
     verified = dict(schema=2, status="development_draft", selected_fixed=chosen, results=results, caps=plan["caps"],
                     seeds=SEEDS, plan_sha256=pin, primary_deadline_ns=results[chosen]["p75_reference_ns"],

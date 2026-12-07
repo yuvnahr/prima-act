@@ -276,6 +276,41 @@ def test_interrupted_final_development_report_keeps_truth_unopened(tmp_path, mon
     assert not (tmp_path / "report-offline.json").exists()
 
 
+def test_certificate_panel_defers_truth_until_both_public_arms_are_sealed(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from prima_act.benchmarks import certificate_panel
+
+    out = tmp_path / "panel"
+    write_json(tmp_path / "corpus.public.json", [source("d", "1", "Public evidence.", "2026-01-01")])
+    write_json(tmp_path / "development.public.json", {"units": []})
+    calls = []
+
+    def partition(_data, _name, *, public_only=False):
+        calls.append("public" if public_only else "bind truth")
+        return tmp_path
+
+    def capture(path, *_):
+        calls.append(path.name)
+        path.mkdir()
+        write_json(path / "sealed.json", {})
+
+    def labels(_):
+        assert len(list(out.glob("*/sealed.json"))) == 2
+        calls.append("read truth")
+
+    monkeypatch.setattr(quick_work, "verify_partition", partition)
+    monkeypatch.setattr(certificate_panel, "workload", lambda *_a, **_kw: ([{"id": "d"}], [], {}))
+    monkeypatch.setattr(certificate_panel, "arms_for", lambda *_a, **_kw: {"one": {}, "two": {}})
+    monkeypatch.setattr(certificate_panel, "materialize_cell", capture)
+    monkeypatch.setattr(certificate_panel, "wiki_labels", labels)
+    monkeypatch.setattr(certificate_panel, "regenerate", lambda *_: {"cells": [{"planned": 2}], "integrity": {}})
+    design = SimpleNamespace(fixed="fixed32", pilot_provenance=None, settings=lambda: {})
+    serving = SimpleNamespace(worker=SimpleNamespace(provenance={}))
+    assert certificate_panel.run_panel(out, tmp_path, design, serving, "core")["offered"] == 2
+    assert calls == ["public", "00-one", "00-two", "bind truth", "read truth"]
+
+
 def test_natural_review_handout_omits_unassigned_cases_and_provisional_answers(tmp_path, monkeypatch):
     record = source("page", "1", "Café profile is P1.", "2026-01-01T00:00:00Z")
     other = source("other", "2", "Unassigned fixture.", "2026-01-01T00:00:00Z")

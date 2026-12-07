@@ -310,6 +310,7 @@ def main(*, paired_session=None):
     pilot_check.add_argument("--prepared", type=Path, help="override the run's archived inputs for an older pilot")
     pilot_check.add_argument("--run", type=Path, required=True)
     pilot_check.add_argument("--require-full", action="store_true", help="require all 128 development groups and all measured blocks")
+    pilot_check.add_argument("--historical-plan-sha256", help="trusted digest for replay of an older plan with different source fingerprints")
     pilot_import = commands.add_parser("import-pilot", help="bring sealed B02 measurements into a new run")
     pilot_import.add_argument("--prepared", type=Path, required=True)
     pilot_import.add_argument("--checkpoint", type=Path, required=True)
@@ -445,7 +446,8 @@ def main(*, paired_session=None):
         elif args.command == "audit-calibration":
             result = calibration_report(args.run)
         elif args.command == "audit-pilot":
-            result = audit_pilot(args.prepared or args.run / "inputs", args.run, require_full=args.require_full)
+            result = audit_pilot(args.prepared or args.run / "inputs", args.run, require_full=args.require_full,
+                                 historical_plan_sha256=args.historical_plan_sha256)
         elif args.command == "import-pilot":
             result = import_pilot(args.prepared, args.checkpoint, args.out, args.models, args.device)
         elif args.command == "prepare-wiki":

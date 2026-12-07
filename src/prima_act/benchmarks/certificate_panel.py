@@ -302,10 +302,9 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
     from .quick_work import verify_partition
 
     out = Path(out)
-    root = verify_partition(development, "comparison")
+    root = verify_partition(development, "comparison", public_only=True)
     records = read(root / "corpus.public.json")
     cohort = read(root / "development.public.json")["units"]
-    labels = wiki_labels(root / "development.truth.json")
     require(unit in UNITS and type(index) is int and index >= 0, "unknown certificate comparison unit")
     out.mkdir()
     v2 = profile == V2
@@ -388,7 +387,6 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
         target = out / spec["key"]
         visible = cell_records(spec["settings"], spec["demands"], records)
         materialize_cell(target, spec, visible, serving)
-        score_cell(target, visible, labels_for(spec, labels))
     rebuilt = reencode(serving.worker, out, specs, records) if unit == "gate" else None
     if unit == "gate" and not v2:
         gate = {spec["block"]: read(out / spec["key"] / "trace.json")["rows"][0] for spec in specs}
@@ -400,7 +398,8 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
         write_json(out / "gate.json", dict(reencoding=rebuilt, raw_bytes_equal=positive["artifact"] == fresh["artifact"],
                                             semantic_fields_equal={k: v for k, v in released.items() if k != "frontier"} ==
                                             {k: v for k, v in rerun.items() if k != "frontier"}))
-    result = regenerate(out, records, labels)
+    verify_partition(development, "comparison")
+    result = regenerate(out, records, wiki_labels(root / "development.truth.json"))
     if unit == "refresh" and not v2:
         candidate = next(row for row in result["cells"] if row["arm"] == "B-refresh")
         require(candidate.get("resources", {}).get("certificate_pairs", 0) >= len(records),

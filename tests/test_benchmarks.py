@@ -170,7 +170,11 @@ def test_open_loop_applies_edits_even_after_the_last_terminal():
     assert trace["observation_window_ns"] == 500_000_000
 
 
-def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_path):
+def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_path, monkeypatch):
+    from shutil import copytree
+
+    from prima_act.benchmarks import pilot as pilot_module
+
     class Model:
         batches = []
 
@@ -256,6 +260,18 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     assert cold["cold_offers"] == 1 and not (pilot_out / "pilot.json").exists()
     partial = audit_pilot(prepared, pilot_out)
     assert (partial["status"], partial["audited_blocks"], partial["cold_offers"]) == ("incomplete", 1, 1)
+    unscored = tmp_path / "unscored" / "B02"
+    copytree(pilot_out, unscored)
+    (unscored / "full100-cold.json").unlink()
+    (unscored / "cells" / "full100-cold" / "score.json").unlink()
+    public_capture = audit_pilot(prepared, unscored)
+    assert public_capture["cells"][0]["status"] == "capture/audited"
+    recovered_capture = tmp_path / "recovered-capture" / "B02"
+    recovered = import_pilot(prepared, unscored, recovered_capture, manifest, "cpu")
+    assert recovered["imported_blocks"] == recovered["imported_offers"] == 1
+    before = len(model.batches)
+    assert pilot(prepared, recovered_capture, engine, count=1, cold_only=True) == cold
+    assert len(model.batches) == before
     exhibit = pilot_out / "full100-cold.json"
     pending = pilot_out / "pending-cold.json"
     exhibit.rename(pending)
@@ -276,6 +292,13 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     before = len(model.batches)
     assert pilot(prepared, resumed, engine, count=1, cold_only=True) == cold
     assert len(model.batches) == before
+    original_labels = pilot_module.wiki_labels
+
+    def joined_labels(path):
+        assert len(list((pilot_out / "cells").glob("*/sealed.json"))) >= 19
+        return original_labels(path)
+
+    monkeypatch.setattr(pilot_module, "wiki_labels", joined_labels)
     draft = pilot(prepared, pilot_out, engine, count=1)
     before = len(model.batches)
     assert pilot(prepared, pilot_out, engine, count=1) == draft
@@ -287,6 +310,8 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     audited = audit_pilot(prepared, pilot_out)
     assert (audited["status"], audited["audited_blocks"]) == ("complete/audited", 21)
     assert audited["primary_deadline_ns"] == draft["primary_deadline_ns"] and audited["primary_rate"] == draft["primary_rate"]
+    with pytest.raises(ValueError, match="exact trusted plan digest"):
+        audit_pilot(prepared, pilot_out, historical_plan_sha256="a" * 64)
     with pytest.raises(ValueError, match="required development cohort"):
         audit_pilot(prepared, pilot_out, require_full=True)
     (pilot_out / "pilot.json").write_bytes(encode(dict(draft, primary_deadline_ns=draft["primary_deadline_ns"] + 1)))

@@ -205,6 +205,13 @@ The independently verified private Run 2 archive has SHA-256 `f345c228d249ed91bb
 & $python -m prima_act.benchmarks.research_history --raw runs/private-check/20261204-031138-d31a4b79
 ```
 
+Replay the archived Run 2 development pilot against its independently retained plan digest. This checks the original cell seals, outcomes and timing draft with the current compatibility reader. The receipt reports whether the original implementation fingerprints match the current source. Use historical replay for audit and use the same-source checkpoint importer for continuing measurement.
+
+```powershell
+& $python -m prima_act.benchmarks audit-pilot --run runs/private-check/20261204-031138-d31a4b79/B02 `
+    --historical-plan-sha256 18801b55df683daaf431196ee25eed48adde78a844ac6f9e36b114efdbc3687d
+```
+
 To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --correction-v2 --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels-v2`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
 
 New screening packets verify entire public families and append an exposure entry before reading the selected rows. Supply `--development-use-journal` to use the custodian's private shared journal. By default the private packet directory receives its own `development-use` journal, which the custodian needs to include when reconciling future exclusions. The quick BEIR and MuSiQue training stages record selected identities before inference. The legacy MuSiQue retained-training entry point uses the supplied shared journal or its private stage journal.
