@@ -234,45 +234,55 @@ For B06, give each reviewer the blinded `correction.json` and a separate copy of
 
 The importer writes separate public proposals, offline judgments, a pending census and a final import receipt. The coordinator supplies the trusted SHA-256 of that receipt separately from the input directory. Pass the directory and digest to `Run-QuickBenchmarks.ps1` or `Run-Benchmarks.ps1` as `-CorrectionImport` and `-CorrectionImportSha256`. The direct `correction` command uses `--natural` and `--natural-import-sha256`. The natural arm captures are sealed before opening the judgments. It reports ordinary, incumbent-only, recheck and sham transitions for reviewed fixed proposals. The separate timed fresh attempts keep unknown outcomes pending. The older joined JSON remains historical evidence.
 
-For an authorized upstream VersionRAG run, retain the pinned service revision, dataset hashes, configured generation and embedding model IDs, and measured indexing nanoseconds. Execute each approved query alone on the service. Retain the raw query response, measured wall time in nanoseconds and the upstream usage log entries for that request. The private receipt has `revision`, `data`, `models`, `index_ns` and `queries`. Each query entry has its reserved `id`, `response`, `wall_ns` and the array of `usage` entries with integer prompt and completion token counts. The offline bridge validates the exact reservation against its bound prospective exclusion record and emits the real scorer's import format.
-
-For a new run, use the same reservation and authorization arguments with `--prepare --out <private-plan.json>`.
-This writes only the approved questions and the exact original-document inventory. It prints the canonical plan
-digest for the capture receipt and starts no service. Run the indexing request against a dedicated empty instance
-with `reset: false` and the local pinned `originals/corpus` path. Save the request and complete upstream response.
-
-The schema 2 capture receipt adds `schema: 2`, `plan_sha256`, `usage_log_sha256`, `index_usage_end` and
-`indexing` with the raw `request` and `response`. Each query adds its exact `request` and the byte offset
-`usage_end` in place of an edited usage list. Set a fresh `VERSIONRAG_USAGE_LOG` on the dedicated instance,
-record its length after indexing and after each sequential request, and retain the unedited CSV. No request IDs
-appear in the upstream usage CSV, so the instance and log need exclusive use for attribution. Have the independent
-operator provide the captured JSON digest through a separate trusted channel. Add
-`--receipt-sha256 <trusted-digest> --usage-log <raw-provider.csv>` to the import command below. The importer checks
-every original file reported by the upstream index, exact question order and complete nonoverlapping usage ranges.
-The earlier manually aggregated format remains available for historical evidence.
+Use an authorized, dedicated instance of VersionRAG for each domain. Prepare a private request plan from the authorized reservation. It commits the pinned originals and question order without starting a service. Use `software` or `legal` consistently across all commands.
 
 ```powershell
-& $python -m prima_act.benchmarks.versionrag_export software --data datasets `
-    --reservations datasets/quick-development-reservations.json --development-approval private/approved-reservations.json `
-    --development-approval-sha256 '<trusted authorization SHA-256>' --development-use-journal private/versionrag-use `
-    --receipt private/versionrag-software-run.json `
-    --out datasets/labels/versionrag-software.json
+$domain = 'software'
+$versionArgs = @('-m', 'prima_act.benchmarks.versionrag_export', $domain, '--data', 'datasets',
+    '--reservations', 'datasets/quick-development-reservations.json',
+    '--development-approval', 'private/approved-reservations.json',
+    '--development-approval-sha256', '<trusted reservation approval SHA-256>',
+    '--development-use-journal', 'private/versionrag-use')
+$plan = "private/versionrag-$domain-plan.json"
+& $python @versionArgs --prepare --out $plan
 ```
 
-On an authorized service host, check the pinned clean source, isolated interpreter, Docker engine and credential presence. The verifier prints booleans for the credential slots. The command makes no inference calls.
+The spending authority provides a private JSON approval and communicates its file SHA-256 independently. The approval includes `schema` (1), `status` (`approved`), `purpose` (`exposed VersionRAG development`), `plan_sha256` (printed by preparation), `authority`, `expires_utc`, `wall_seconds`, `approved_spend_usd_cents`, `provider_authorization_reference` and `models`. Map `generation`, `embeddings`, `parser`, `extract`, `chat` and `changes` to the exact approved OpenAI model IDs. Set the corresponding VersionRAG environment variables `LLM_MODEL_STANDARD`, `EMBEDDING_MODEL`, `LLM_MODEL_FAST`, `LLM_MODEL_EXTRACT`, `LLM_MODEL_CHAT` and `LLM_MODEL_CHANGE` if they differ from the upstream defaults. The launcher enforces the approved wall time. The account operator is responsible for the provider budget, including the startup embedding probe, retries and aborted runs. Upstream's CSV covers the logged calls and omits the dimension probe. Retain billing records separately if they are needed.
+
+Provision the upstream checkout at `d19f2cc37d96dd936a2c18fad63618a55c8f43b2` with `uv sync --frozen` and Python 3.12. Set `OPENAI_API_KEY`, `NEO4J_USER` and `NEO4J_PASSWORD` through the approved environment. `OPENAI_EMBEDDING_API_KEY` is optional when the main key has embedding access. The offline preflight checks source identity, the isolated import and route schema, Docker and credential presence. It makes no provider calls.
 
 ```powershell
-& $python tools/versionrag_preflight.py --upstream '<pinned VersionRAG checkout>' --python '<isolated VersionRAG python.exe>'
+$upstream = (Resolve-Path '<pinned VersionRAG checkout>').Path
+$servicePython = (Resolve-Path '<isolated VersionRAG python.exe>').Path
+& $python tools/versionrag_preflight.py --upstream $upstream --python $servicePython
 ```
 
-From the isolated upstream checkout at `d19f2cc37d96dd936a2c18fad63618a55c8f43b2`, provision with `uv sync --frozen` and the approved service environment. Obtain explicit spending authorization before starting the HTTP API because its startup loads the embedding provider. Start the upstream Neo4j and Qdrant services, then the local HTTP API.
+After the spending authority approves the exact plan, start the upstream Neo4j and Qdrant containers on a dedicated host. Use a fresh Compose project name for each attempt and run one project at a time because the pinned Compose file uses fixed host ports. The capture starts the pinned app in its isolated Python process and uses its actual ASGI routes with no listening HTTP port. It checks both backing stores, indexes the exact originals without resetting any service, selects multi-part handling for Legal, and attributes the unedited upstream usage CSV to sequential requests.
 
 ```powershell
-docker compose up -d --wait neo4j qdrant
-uv run --frozen uvicorn versionrag.main:app --host 127.0.0.1 --port 8000
+$compose = @('compose', '--project-directory', $upstream, '-p', "prima-versionrag-$domain-01")
+$capture = "private/versionrag-$domain-capture-01"
+try {
+    docker @compose up -d --wait neo4j qdrant
+    if ($LASTEXITCODE -ne 0) { throw 'VersionRAG containers did not become healthy' }
+    & $python tools/versionrag_capture.py $domain --plan $plan --data datasets --upstream $upstream `
+        --python $servicePython --spend-approval '<private spend approval.json>' `
+        --spend-approval-sha256 '<trusted spend approval SHA-256>' --out $capture
+    $captureExit = $LASTEXITCODE
+} finally {
+    docker @compose down
+}
+if ($captureExit -ne 0) { throw "VersionRAG capture exited $captureExit" }
 ```
 
-Use the approved pinned software or legal corpus in `/indexing/run`, the approved question strings alone in `/query`, and archive the per-query usage and indexed input identities. Use a dedicated service instance per corpus if requesting reset. Stop the local API with Ctrl+C and run `docker compose down` from that checkout. Keep the upstream volumes if a second authorized run needs the same index. [Upstream service definitions](https://github.com/jofulab/versionrag/tree/d19f2cc37d96dd936a2c18fad63618a55c8f43b2)
+The launcher writes `receipt.json` after the offline transport verifier accepts the complete capture. Preserve `capture-progress.json`, `provider-usage.csv`, the exact plan and the private logs on any failure. Exit 124 indicates the app was stopped when the allocation expired. An interrupted remote request can still incur charges. A recovery attempt needs a fresh empty Compose project, new output directory and separate spending clearance for the retry. Keep both attempts. The spent indexing workload has no safely resumable upstream receipt. Capture wall time includes ASGI dispatch but excludes app startup. The pinned `/query` route accepts `top_k` in its request model and uses its internal retrieval settings. [Pinned upstream service](https://github.com/jofulab/versionrag/tree/d19f2cc37d96dd936a2c18fad63618a55c8f43b2)
+
+An independent operator communicates the full receipt digest through a trusted channel. Offline import checks the approved reservations again, every original path reported by the upstream index, the exact query order and the nonoverlapping raw usage ranges. The earlier manually aggregated format remains available to replay historical evidence.
+
+```powershell
+& $python @versionArgs --receipt "$capture/receipt.json" --receipt-sha256 '<trusted operator receipt SHA-256>' `
+    --usage-log "$capture/provider-usage.csv" --out "datasets/labels/versionrag-$domain.json"
+```
 
 The portable verifier recomputes the tracked package checksums, the pinned public input listing, Run 2’s compact census and the matched paired table. Independent trace replay additionally needs local retained cells, approved development inputs and the recorded source revision. Raw corpus bytes, private truth, reviewer identities, model weights and benchmark histories transfer only through the authorized asset store.
 

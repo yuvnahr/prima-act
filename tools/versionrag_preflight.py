@@ -23,8 +23,10 @@ def preflight(upstream, python):
     clean_ok, changes = probe(["git", "status", "--porcelain=v1", "--untracked-files=no"], cwd=upstream)
     listed, extras = probe(["git", "ls-files", "--others", "--exclude-standard", "--", "src"], cwd=upstream)
     source = pin_ok and pin == VERSIONRAG_REVISION and clean_ok and not changes and listed and not extras
-    check = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
-             "from versionrag import main; print(Path(main.__file__).resolve())")
+    check = ("import sys; from pathlib import Path; assert sys.version_info[:2] == (3, 12); "
+             "sys.path.insert(0, sys.argv[1]); from versionrag import main; from fastapi.testclient import TestClient; "
+             "assert {'/health', '/indexing/run', '/query'} <= main.app.openapi()['paths'].keys(); "
+             "print(Path(main.__file__).resolve())")
     imported, module = probe([str(python.resolve()), "-IB", "-c", check, str(upstream / "src")],
                              cwd=upstream, timeout=45) if source else (False, "")
     imported = imported and Path(module).resolve() == upstream / "src/versionrag/main.py"

@@ -52,6 +52,19 @@ def request_plan(folder, root, pins, questions):
                 queries=[{"id": key, "body": {"question": questions[key], "top_k": 5}} for key in sorted(questions)])
 
 
+def provider_usage(raw, models):
+    usage = []
+    for row in csv.DictReader(StringIO(raw.decode("utf-8")), fieldnames=USAGE_FIELDS):
+        require(row.keys() == set(USAGE_FIELDS) and all(row[key] for key in USAGE_FIELDS) and row["model"] in models,
+                "unattributed VersionRAG provider log row")
+        prompt, completion, total = (int(row[key]) for key in ("prompt_tokens", "completion_tokens", "total_tokens"))
+        duration, estimate = (float(row[key]) for key in ("duration_seconds", "estimated_cost_usd"))
+        require(min(prompt, completion) >= 0 and prompt + completion == total
+                and all(isfinite(value) and value >= 0 for value in (duration, estimate)), "invalid VersionRAG provider tokens or timing")
+        usage.append(dict(prompt_tokens=prompt, completion_tokens=completion))
+    return usage
+
+
 def verified_transport(receipt, plan, usage_log):
     require(type(receipt.get("schema")) is int and receipt["schema"] == 2
             and receipt["plan_sha256"] == digest(encode(plan)) and digest(usage_log) == receipt["usage_log_sha256"],
@@ -92,24 +105,22 @@ def verified_transport(receipt, plan, usage_log):
         end = raw["usage_end"]
         require(type(end) is int and start < end <= len(usage_log) and usage_log[end - 1:end] == b"\n",
                 "VersionRAG query usage ranges overlap or are incomplete")
-        records = list(csv.DictReader(StringIO(usage_log[start:end].decode("utf-8")), fieldnames=USAGE_FIELDS))
-        usage = []
-        for row in records:
-            require(row.keys() == set(USAGE_FIELDS) and all(row[key] for key in USAGE_FIELDS) and row["model"] in models,
-                    "unattributed VersionRAG provider log row")
-            prompt, completion, total = (int(row[key]) for key in ("prompt_tokens", "completion_tokens", "total_tokens"))
-            duration, estimate = (float(row[key]) for key in ("duration_seconds", "estimated_cost_usd"))
-            require(min(prompt, completion) >= 0 and prompt + completion == total
-                    and all(isfinite(value) and value >= 0 for value in (duration, estimate)), "invalid VersionRAG provider tokens or timing")
-            usage.append(dict(prompt_tokens=prompt, completion_tokens=completion))
+        usage = provider_usage(usage_log[start:end], models)
         queries.append(raw | {"usage": usage})
         start = end
     require(start == len(usage_log) and [row["id"] for row in queries] == [row["id"] for row in plan["queries"]],
             "VersionRAG query order or attributed usage coverage differs from the approved plan")
     questions = {key: body["question"] for key, body in requests.items()}
     output = convert(receipt | {"queries": queries}, plan["data"], questions)
-    return output | {"transport": dict(schema=2, plan_sha256=receipt["plan_sha256"],
-                                       usage_log_sha256=receipt["usage_log_sha256"], indexed_originals=len(files))}
+    transport = dict(schema=2, plan_sha256=receipt["plan_sha256"], usage_log_sha256=receipt["usage_log_sha256"],
+                     indexed_originals=len(files))
+    if "runtime" in receipt:
+        index_usage = provider_usage(usage_log[len(header) + 1:receipt["index_usage_end"]], models)
+        require(index_usage and type(receipt["runtime"]) is dict, "VersionRAG capture needs measured index usage and runtime")
+        transport.update(runtime=receipt["runtime"], index_logged_calls=len(index_usage),
+                         index_logged_input_tokens=sum(call["prompt_tokens"] for call in index_usage),
+                         index_logged_output_tokens=sum(call["completion_tokens"] for call in index_usage))
+    return output | {"transport": transport}
 
 
 def main():

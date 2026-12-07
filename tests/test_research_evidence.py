@@ -1,7 +1,9 @@
 from base64 import b64encode
+from datetime import datetime, timezone
 from pathlib import Path
 from shutil import copytree
 from struct import pack
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -127,6 +129,58 @@ def test_versionrag_v2_binds_upstream_originals_requests_and_usage(tmp_path, mon
     indexed["ingested"][0]["file"] = "D:/approved/corpus/substitute.md"
     with pytest.raises(ValueError, match="different original document set"):
         versionrag_export.verified_transport(receipt, plan, log)
+
+
+def test_versionrag_capture_serializes_attribution_and_refuses_partial_index(tmp_path, monkeypatch):
+    from tools import versionrag_capture as launch
+
+    corpus = tmp_path / "dataset with spaces" / "corpus"
+    plan = dict(revision=versionrag_export.VERSIONRAG_REVISION, data={"evaluation.csv": "e", "chunks.parquet": "c"},
+                purpose="exposed VersionRAG development", original_documents={"project/file.md": "blob"},
+                index_request={"data_dir": "unused", "recursive": True, "reset": False},
+                queries=[dict(id=f"q{i}", body={"question": f"Question {i}", "top_k": 5}) for i in range(2)])
+    plan_hash = digest(encode(plan))
+    models = dict.fromkeys(launch.MODEL_SETTINGS, "model")
+    approval = dict(schema=1, status="approved", purpose=plan["purpose"], plan_sha256=plan_hash, authority="fixture",
+                    expires_utc="2030-01-01T01:00:00Z", wall_seconds=90, approved_spend_usd_cents=1,
+                    provider_authorization_reference="fixture", models=models)
+    now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    launch.authorize(plan, approval, now)
+    with pytest.raises(ValueError, match="scope differs"):
+        launch.authorize(plan, approval | {"plan_sha256": "foreign"}, now)
+    with pytest.raises(ValueError, match="window is invalid"):
+        launch.authorize(plan, approval | {"wall_seconds": 3600}, now)
+
+    clock = iter(range(0, 10**9, 100_000_000))
+    monkeypatch.setattr(launch, "perf_counter_ns", lambda: next(clock))
+    log = tmp_path / launch.USAGE
+    header = ",".join(versionrag_export.USAGE_FIELDS).encode() + b"\r\n"
+    log.write_bytes(header)
+    calls = []
+
+    def post(endpoint, *, json):
+        calls.append((endpoint, json))
+        with log.open("ab") as output:
+            output.write(b"2026-01-01,model,fixture,12,3,15,0.05,0\r\n")
+        value = (dict(documents_ingested=1, ingested=[dict(file=str(corpus / "project/file.md"), version="2", chunks=1)])
+                 if endpoint == "/indexing/run" else dict(question=json["question"], answer="2", duration_seconds=.05))
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: value)
+
+    client = SimpleNamespace(post=post)
+    provenance = dict(models=models, runtime={"transport": "fixture only"}, plan_sha256=plan_hash)
+    launch.capture(client, plan, corpus, tmp_path, provenance)
+    receipt = read_json((tmp_path / launch.RECEIPT).read_bytes())
+    result = versionrag_export.verified_transport(receipt, plan, log.read_bytes())
+    assert [row["id"] for row in result["rows"]] == ["q0", "q1"]
+    assert [row["input_tokens"] for row in result["rows"]] == [12, 12]
+    assert result["transport"]["index_logged_input_tokens"] == 12
+    assert [endpoint for endpoint, _ in calls] == ["/indexing/run", "/query", "/query"]
+    calls.clear()
+    log.write_bytes(header)
+    with pytest.raises(ValueError, match="exact authorized documents"):
+        launch.capture(client, plan | {"original_documents": {"extra.md": "blob"}}, corpus, tmp_path, provenance)
+    assert [endpoint for endpoint, _ in calls] == ["/indexing/run"]
+    assert "usage_log_sha256" not in read_json((tmp_path / launch.RECEIPT).read_bytes())
 
 
 def test_correction_import_needs_agreement_on_exact_proposals():
