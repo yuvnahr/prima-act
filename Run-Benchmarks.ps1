@@ -713,6 +713,11 @@ try {
     }
     $reportPath = Join-Path $run 'report'
     $reportArgs = $bench + @('report', '--run', $run, '--out', $reportPath)
+    $reportEstimate = 15
+    if (Test-Path -LiteralPath (Join-Path $run 'B07/receipt.json') -PathType Leaf) {
+        $reportArgs += @('--primary-inputs', $prepared)
+        $reportEstimate = [math]::Max($reportEstimate, [math]::Ceiling($signed.expected.primary_demands / 10))
+    }
     $reportMissing = $fixtureMissing
     $figureArtifacts = @($matrix.ToArray() | Where-Object {
         ($_.id -like 'B04-*' -or $_.id -in @('B05', 'B09')) -and $_.sha256
@@ -728,7 +733,7 @@ try {
         }
     }
     [void](Invoke-Stage -Id 'Report' -Name 'Regenerate campaign receipts and paper exhibits' -Exe $py `
-        -Arguments $reportArgs -Missing $reportMissing -Estimate 15 -Artifact (Join-Path $reportPath 'summary.json'))
+        -Arguments $reportArgs -Missing $reportMissing -Estimate $reportEstimate -Artifact (Join-Path $reportPath 'summary.json'))
     Write-Host "Benchmark run recorded in $run"
     if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
 } finally {

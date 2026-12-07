@@ -174,6 +174,7 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
     from shutil import copytree
 
     from prima_act.benchmarks import pilot as pilot_module
+    from prima_act.benchmarks.report import replay_primary_scores
 
     class Model:
         batches = []
@@ -223,6 +224,27 @@ def test_serving_charges_only_requested_pairs_and_uses_native_confirmation(tmp_p
         return dict(aliases=["P1"], support_sets=[[citation(latest["000"])]])
     assert score_cell(path, corpus, truth)["successes"] == 1
     assert materialize_cell(path, case, corpus, Serving(model, native))["status"] == "complete/audited"
+
+    primary_inputs = tmp_path / "primary-inputs"
+    primary_inputs.mkdir()
+    corpus_file, truth_file = (primary_inputs / name for name in ("corpus.public.json", "final.truth.json"))
+    write_json(corpus_file, corpus)
+    write_json(truth_file, {"units": [{"id": "000", "provenance": "synthetic fixture",
+                                       "labels": [{"aliases": ["P1"], "support_sets": [[citation(corpus[0])]]}]}]})
+    primary_case = dict(case, demands=[case["demands"][0] | {"lineage": "000"}])
+    primary_cell = tmp_path / "B07" / "primary-cell"
+    materialize_cell(primary_cell, primary_case, corpus, Serving(model, native))
+    archived = score_cell(primary_cell, corpus, pilot_module.wiki_labels(truth_file))
+    frozen = {"data": {file.name: file_hash(file) for file in (corpus_file, truth_file)}}
+    replay_primary_scores(primary_cell.parent, {primary_cell.name: (primary_case, archived, None)}, frozen, primary_inputs)
+    truth_file.write_bytes(truth_file.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="replay inputs differ from the frozen study"):
+        replay_primary_scores(primary_cell.parent, {primary_cell.name: (primary_case, archived, None)}, frozen, primary_inputs)
+    truth_file.write_bytes(truth_file.read_bytes()[:-1])
+    score_path = primary_cell / "score.json"
+    score_path.write_bytes(encode(archived | {"successes": 0}))
+    with pytest.raises(ValueError, match="existing offline score differs"):
+        replay_primary_scores(primary_cell.parent, {primary_cell.name: (primary_case, archived, None)}, frozen, primary_inputs)
 
     controls = []
     for mode in ("sham", "recheck"):
@@ -1119,6 +1141,34 @@ def test_report_preserves_an_interrupted_cell_bound(tmp_path):
     write_json(terminals / (digest(encode("new")) + ".json"), {"id": "new", "artifact": None})
     with pytest.raises(ValueError, match="interrupted terminal differs from its planned offer"):
         campaign_report(run, tmp_path / "substituted")
+
+
+def test_interrupted_registered_primary_reports_paired_bounds_from_public_terminals(tmp_path):
+    run = tmp_path / "run"
+    primary = run / "B07"
+    primary.mkdir(parents=True)
+    write_json(run / "matrix.json", [dict(id="B07", status="partial")])
+    frozen = dict(status="frozen", caps=LIMITS, primary=dict(fixed="full100", block_size=3, count=3, rate=10**9, deadline_ns=10),
+                  expected=dict(primary_repeats=[17], primary_demands=12))
+    registration = run / "registration.json"
+    write_json(registration, frozen)
+    demands = [dict(id=f"d{i}", group=f"family{i}", arrival=i, deadline=i + 10) for i in range(1, 4)]
+    grid = [dict(key=f"one-17-{arm}", block="one", seed=17, arm_name=arm, arm=ARMS[arm], caps=LIMITS,
+                 corpus_sha256="a" * 64, registration_sha256=digest(encode(frozen)), events=[], demands=demands)
+            for arm in ("A", "B", "C", "D")]
+    write_json(primary / "grid.json", grid)
+    for arm in ("B", "C"):
+        target = primary / f"one-17-{arm}" / "partial-terminals"
+        target.mkdir(parents=True)
+        for demand in demands[:2]:
+            write_json(target / (digest(encode(demand["id"])) + ".json"), demand | {
+                "artifact": "recorded publication" if arm == "C" and demand["id"] == "d2" else None})
+    report = tmp_path / "report"
+    assert "primary" not in campaign_report(run, report, registration)
+    result, = json.loads((report / "summary.json").read_bytes())["tables"]["primary_partial"]
+    assert result["truth_join"] == "UNJOINED" and result["terminal_records"] == 4
+    assert (result["observed_pairs"], result["offered_pairs"]) == (1, 3)
+    assert result["strict_yield_delta_bounds"] == pytest.approx([-1 / 3, 2 / 3])
 
 
 def test_report_rechecks_portable_stage_artifacts_and_worker_times(tmp_path):

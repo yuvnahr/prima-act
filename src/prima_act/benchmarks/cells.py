@@ -603,7 +603,7 @@ def audit_generation(attempt, spec, offer, selected, prior, v2, previous=None):
             "deferred confirmation did not reproduce")
 
 
-def score_cell(path, records, label_for):
+def score_cell(path, records, label_for, *, persist=True):
     path = Path(path)
     _, spec, trace, _ = _read_verified_cell(path, records)
     score = score_trace(trace, spec["demands"], spec["events"], records, label_for,
@@ -612,7 +612,7 @@ def score_cell(path, records, label_for):
     existing = path / "score.json"
     if existing.exists():
         require(existing.read_bytes() == encode(score), "existing offline score differs from regenerating it")
-    else:
+    elif persist:
         write_json(existing, score)
     return score
 

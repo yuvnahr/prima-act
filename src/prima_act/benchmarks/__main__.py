@@ -290,6 +290,7 @@ def main(*, paired_session=None):
     report.add_argument("--run", type=Path, required=True)
     report.add_argument("--out", type=Path, required=True)
     report.add_argument("--registration", type=Path)
+    report.add_argument("--primary-inputs", type=Path, help="authorized frozen B07 corpus and scoring truth for independent replay")
     report.add_argument("--historical-analysis", action="store_true", help="regenerate the preserved v1 decision rule")
     report.add_argument("--claim-approval", type=Path, help="verify the independently approved decision receipt")
     report.add_argument("--claim-approval-sha256", help="trusted digest of the exact independent approval")
@@ -442,7 +443,8 @@ def main(*, paired_session=None):
             result = dict(summary=musique_report(args.run, losses=losses), offers=losses)
         elif args.command == "report":
             result = campaign_report(args.run, args.out, args.registration, historical_analysis=args.historical_analysis,
-                                     claim_approval=args.claim_approval, claim_approval_sha256=args.claim_approval_sha256)
+                                     claim_approval=args.claim_approval, claim_approval_sha256=args.claim_approval_sha256,
+                                     primary_inputs=args.primary_inputs)
         elif args.command == "audit-calibration":
             result = calibration_report(args.run)
         elif args.command == "audit-pilot":

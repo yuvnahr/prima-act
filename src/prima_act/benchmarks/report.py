@@ -6,12 +6,13 @@ from pathlib import Path, PurePosixPath
 import re
 
 from ..wire import digest, encode, read_json, require
-from .cells import audit_inference
+from .cells import audit_inference, score_cell
 from .components import (confirmation_totals, evidence_outcome, hotpot_inputs, hotpot_serving_id, timed_decision,
                          verify_reviewed_correction)
 from .data import file_hash, write_json
 from .musique import musique_report
 from .natural import natural_tables
+from .pilot import wiki_labels
 from .pilot_audit import audit_pilot
 from .registration import calibration_report
 from .replay import NS
@@ -20,7 +21,7 @@ from .secondary import FACTORIAL_ANALYSIS, factorial_contrasts, load_metrics, re
 from .serve import ARMS
 from .statistics import PRIMARY_ANALYSIS, bootstrap_cluster, paired_primary
 from .trace_audit import audit_trace
-from .terminal_audit import partial_terminals
+from .terminal_audit import partial_terminal_rows, partial_terminals
 from .transfer import published_versionrag, scoped_transfer_pairs, verify_transfer_inference
 
 
@@ -141,7 +142,46 @@ def verify_primary_grid(grid, design):
             "primary offers differ from the frozen denominator")
 
 
-def campaign_report(run, out, registration=None, *, historical_analysis=False, claim_approval=None, claim_approval_sha256=None):
+def partial_primary_bounds(directory, grid, mixture):
+    cells = []
+    terminals = 0
+    for spec in grid:
+        if spec["arm_name"] not in {"B", "C"}:
+            continue
+        target = directory / spec["key"]
+        if (target / "sealed.json").is_file():
+            observed = read(target / "trace.json")["rows"]
+            rows = {row["id"]: row for row in observed}
+            require(len(observed) == len(rows) == len(spec["demands"]) and rows.keys() == {row["id"] for row in spec["demands"]},
+                    "primary sealed terminals differ from the frozen offers")
+        else:
+            rows = partial_terminal_rows(target, spec)
+        terminals += len(rows)
+        observations = []
+        for demand in spec["demands"]:
+            failure = demand["id"] in rows and rows[demand["id"]]["artifact"] is None
+            observations.append(dict(id=demand["id"], group=demand["group"], stratum=demand.get("stratum", "all"),
+                                     missing=not failure, success=False if failure else None, published=False, fresh=None, timely=None))
+        cells.append(dict(block=spec["block"], seed=spec["seed"], arm=spec["arm_name"], rows=observations))
+    result = paired_primary(cells, draws=1, claim_resolution=False, mixture=mixture, analysis=PRIMARY_ANALYSIS)["contrast"]
+    return dict(analysis=PRIMARY_ANALYSIS, truth_join="UNJOINED", terminal_records=terminals, offered_pairs=result["offered_pairs"],
+                observed_pairs=result["observed_pairs"], strict_yield_delta_bounds=result["bounds"],
+                equal_block_bounds=result["equal_block_bounds"], independent_blocks=result["clusters"])
+
+
+def replay_primary_scores(directory, cells, design, prepared):
+    prepared = Path(prepared)
+    corpus, truth = (prepared / name for name in ("corpus.public.json", "final.truth.json"))
+    require(all(file_hash(path) == design["data"][path.name] for path in (corpus, truth)),
+            "primary score replay inputs differ from the frozen study")
+    records, labels = read(corpus), wiki_labels(truth)
+    for key, (_, archived, _) in cells.items():
+        require(score_cell(directory / key, records, labels, persist=False) == archived,
+                "primary score differs from independent replay")
+
+
+def campaign_report(run, out, registration=None, *, historical_analysis=False, claim_approval=None, claim_approval_sha256=None,
+                    primary_inputs=None):
     run, out = Path(run), Path(out)
     quick_plan = run / "plan.json"
     if quick_plan.is_file():
@@ -246,7 +286,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
 
     primary = run / "B07" / "receipt.json"
     if claim_approval is not None or claim_approval_sha256 is not None:
-        require(primary.is_file() and design and not historical_analysis, "claim approval requires an audited current B07 report")
+        require(primary.is_file() and design and not historical_analysis and primary_inputs is not None,
+                "claim approval requires a current B07 report with independent replay from frozen inputs")
     if primary.is_file():
         cells = scored_receipt(primary, verified["B07"])
         require(len(cells) == sum(row["card"] == "B07" for row in cases), "primary planned grid is incomplete")
@@ -254,6 +295,11 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
             require(all(spec["registration_sha256"] == digest(encode(design)) for spec, _, _ in verified["B07"].values())
                     and sum(cell["offered"] for cell in cells) == design["expected"]["primary_demands"],
                     "primary grid does not match frozen registration")
+        if primary_inputs is not None:
+            require(design and "data" in design, "primary score replay needs the original frozen registration")
+            replay_primary_scores(primary.parent, verified["B07"], design, primary_inputs)
+        if not historical_analysis:
+            summary["primary_replay"] = "PASS" if primary_inputs is not None else "UNVERIFIABLE"
         primary_spec = design.get("primary", {})
         measure_cuda = design.get("model", {}).get("device") == "cuda"
         enriched = []
@@ -281,7 +327,7 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
         cells = enriched
         eligible = (design.get("inference") == "superiority_then_efficiency_then_transfer" and
                     (design.get("power", {}).get("status") != "inconclusive" if historical_analysis else
-                     design.get("power", {}).get("powered") is True and design.get("unknown_overlap") == []))
+                     design.get("power", {}).get("powered") is True and design.get("unknown_overlap") == [] and primary_inputs is not None))
         support = primary_spec.get("decision_support") or {}
         analysis = "historical-v1" if historical_analysis else support.get("decision_rule", PRIMARY_ANALYSIS)
         summary["primary"] = paired_primary(cells, draws=primary_spec.get("bootstrap_draws", 10_000),
@@ -305,6 +351,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                 if result["efficiency"]:
                     result["efficiency"]["supported"] = False
                 result["decision_reasons"].append("independent_claim_approval_missing")
+            if primary_inputs is None:
+                result["decision_reasons"].append("primary_score_replay_unverified")
             status = ("OBSERVED HARM" if result["invalid_strict_certifications"] or result["semantic_harm"] else
                       "RULE PASSED" if approved and decision else "INSUFFICIENT EVIDENCE" if result["decision_reasons"] else
                       "RULE FAILED")
@@ -334,6 +382,9 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                                                   strict_fraction=counts["success"] / counts["offered"])
                                               for stratum, group in summary["primary"]["strata"].items()
                                               for arm, counts in group.items()]
+    elif not historical_analysis and "primary_repeats" in design.get("expected", {}) and (primary.parent / "grid.json").is_file():
+        summary["tables"]["primary_partial"] = [partial_primary_bounds(primary.parent, read(primary.parent / "grid.json"),
+                                                                       design["primary"].get("mixture"))]
 
     load = run / "B09" / "receipt.json"
     if load.is_file():

@@ -273,6 +273,8 @@ probabilities. The report checks each sealed input and offered ID against
 the planned grid before reading metrics. An interrupted cell remains in
 the planned denominator. A recorded terminal without a publication
 lowers its possible success bound. Strict successes still require an audit.
+For an interrupted registered B07 grid, `primary_partial.csv` retains all scheduled pairs and reports conservative yield-difference bounds from the public terminal receipts. Each recorded nonpublication settles that offer as a strict miss. Published or missing outcomes remain unresolved in this partial table.
+For a complete B07 grid, pass `--primary-inputs` to `report` using the authorized frozen data directory. The report verifies the corpus and truth digests, independently replays every cell and compares the original score bytes. A current claim decision requires this replay and an independent claim approval. The combined Windows runner supplies the frozen data directory automatically when B07 completes.
 
 The B07 report uses the frozen stratum weights, bootstrap seed and draw
 count. It reports success and unsafe release counts by arm and yields by
