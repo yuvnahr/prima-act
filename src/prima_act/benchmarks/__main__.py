@@ -18,7 +18,7 @@ from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
 from .musique import musique_panel, musique_report, retained_train
 from .packing import ORDERS
-from .paired_study import audit_study, run_study, study_grid, supervise_study
+from .paired_study import audit_study, run_study, study_preflight, supervise_study
 from .natural import natural_panel
 from .natural_review import REVIEW_MANIFEST, replay_settings_sha256, verify_study_natural
 from .pilot import model_check, pilot, wiki_labels
@@ -36,10 +36,10 @@ from .transfer import history_panel, transfer_schedule, versionqa_panel
 from .wikimedia import collect
 
 
-def add_worker_arguments(parser):
-    parser.add_argument("--worker-python", required=True, type=Path)
-    parser.add_argument("--models", required=True, type=Path)
-    parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
+def add_worker_arguments(parser, *, required=True):
+    parser.add_argument("--worker-python", required=required, type=Path)
+    parser.add_argument("--models", required=required, type=Path)
+    parser.add_argument("--device", choices=("cpu", "cuda"), required=required)
 
 
 def add_study_attestation_arguments(parser):
@@ -267,11 +267,11 @@ def secondary_run(args):
                              alternate_model=model, alternate_role=role, start_alternate=start_alternate)
 
 
-def with_model(commands, name, description):
+def with_model(commands, name, description, *, offline_plan=False):
     command = commands.add_parser(name, help=description)
-    command.add_argument("--out", type=Path, required=True)
+    command.add_argument("--out", type=Path, required=not offline_plan)
     command.add_argument("--library", type=Path)
-    add_worker_arguments(command)
+    add_worker_arguments(command, required=not offline_plan)
     add_study_attestation_arguments(command)
     return command
 
@@ -349,9 +349,9 @@ def main(*, paired_session=None):
     primary = with_model(commands, "primary", "run and score B07 registered primary replay")
     primary.add_argument("--prepared", type=Path, required=True)
     primary.add_argument("--registration", type=Path, required=True)
-    paired = with_model(commands, "paired-study", "run the versioned paired strict-reuse estimation study")
-    paired.add_argument("--public", type=Path, required=True)
-    paired.add_argument("--truth", type=Path, required=True)
+    paired = with_model(commands, "paired-study", "run the versioned paired strict-reuse estimation study", offline_plan=True)
+    paired.add_argument("--public", type=Path)
+    paired.add_argument("--truth", type=Path)
     paired.add_argument("--registration", type=Path, required=True)
     paired_mode = paired.add_mutually_exclusive_group()
     paired_mode.add_argument("--plan-only", action="store_true")
@@ -425,6 +425,10 @@ def main(*, paired_session=None):
     score.add_argument("--corpus", required=True, type=Path)
     score.add_argument("--truth", required=True, type=Path)
     args = parser.parse_args()
+    if args.command == "paired-study" and not args.plan_only and any(getattr(args, key) is None for key in (
+        "public", "truth", "out", "worker_python", "models", "device"
+    )):
+        parser.error("paired execution or audit needs --public, --truth, --out, --worker-python, --models and --device")
     try:
         authorization = authorize_protected(args)
         transfer_binding, schedule = protected_transfer(args, authorization)
@@ -479,12 +483,7 @@ def main(*, paired_session=None):
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)
         elif args.command == "paired-study" and args.plan_only:
-            public = read_json(args.public.read_bytes())
-            registration = read_json(args.registration.read_bytes())
-            grid = study_grid(public, registration)
-            result = dict(kind="paired-strict-estimation-plan", schedule=public["schedule"], cells=len(grid),
-                          offers=sum(len(cell["demands"]) for cell in grid), independent_groups=registration["independent_groups"],
-                          grid_sha256=digest(encode(grid)))
+            result = study_preflight(args)
         elif args.command == "paired-study" and paired_session is None:
             public = read_json(args.public.read_bytes())
             registration = read_json(args.registration.read_bytes())

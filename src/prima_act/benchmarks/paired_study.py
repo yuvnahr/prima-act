@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import ctypes
 from math import isclose, isfinite
 import os
+from pathlib import Path
 import re
 from shutil import disk_usage
 import sys
@@ -107,6 +108,47 @@ def study_grid(public, registration):
                                registration_sha256=registration_pin, corpus_sha256=corpus_pin,
                                settings={}, worker="registered", source_window_ns=block["window_ns"], drain=False))
     return result
+
+
+def study_preflight(args):
+    registration = read_json(args.registration.read_bytes())
+    assets = {name: bool(path and path.is_file()) for name, path in (
+        ("public_schedule", args.public), ("private_truth", args.truth), ("worker_python", args.worker_python),
+        ("models", args.models), ("study_attestation", args.study_attestation),
+    )}
+    library = args.library or os.environ.get("PRIMA_NATIVE_LIBRARY")
+    if library is not None:
+        assets["native_library"] = Path(library).is_file()
+    free = None
+    if args.out:
+        target = args.out.resolve()
+        parent = next(folder for folder in (target, *target.parents) if folder.is_dir())
+        free = disk_usage(parent).free
+    result = dict(kind="paired-strict-estimation-plan", registration_sha256=digest(encode(registration)),
+                  eligibility="requires independent scope, truth and exposure verification", assets_present=assets,
+                  missing_assets=sorted(name for name, present in assets.items() if not present),
+                  native_lookup="explicit" if library is not None else "automatic at execution",
+                  available_output_bytes=free,
+                  preparation_reference=dict(ram_bytes=16 * 1024**3, cuda_free_vram_mib=3072,
+                                             fresh_cache_bytes=18 * 1024**3))
+    if registration.get("status") == "unsigned template":
+        require(registration["mode"] == "estimation" and registration["approval"] is None and registration["operations"] == {}
+                and not args.public, "template preflight needs the unsigned estimation design without a candidate roster")
+        return result | dict(status="awaiting frozen inputs", schedule=None, cells=None, offers=None, independent_groups=None,
+                             offers_by_arm=dict.fromkeys(registration["arms"]), grid_sha256=None,
+                             scheduled_window_seconds=None, wall_seconds=None, minimum_output_free_bytes=None)
+    require(assets["public_schedule"], "frozen paired preflight needs its public schedule")
+    public = read_json(args.public.read_bytes())
+    grid = study_grid(public, registration)
+    offers = Counter()
+    for cell in grid:
+        offers[cell["key"].removeprefix(cell["block"] + "-")] += len(cell["demands"])
+    execution = registration.get("execution", {})
+    return result | dict(status="public schedule verified", schedule=public["schedule"], cells=len(grid),
+                         offers=sum(offers.values()), offers_by_arm=dict(sorted(offers.items())),
+                         independent_groups=registration["independent_groups"], grid_sha256=digest(encode(grid)),
+                         scheduled_window_seconds=sum(cell["source_window_ns"] for cell in grid) / NS,
+                         wall_seconds=execution.get("wall_seconds"), minimum_output_free_bytes=execution.get("minimum_output_free_bytes"))
 
 
 def estimated_interval(sample, weights, draws, seed):

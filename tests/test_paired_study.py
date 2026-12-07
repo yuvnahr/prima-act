@@ -45,7 +45,10 @@ def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats(tmp_p
                         "--registration", str(lock_path), "--truth", str(tmp_path / "unavailable-private-truth"),
                         "--models", "unavailable-models", "--worker-python", "unavailable-worker", "--device", "cpu", "--out", "unused"])
     cli.main()
-    assert read_json(capsys.readouterr().out)["offers"] == 20
+    plan = read_json(capsys.readouterr().out)
+    assert plan["offers"] == 20 and plan["offers_by_arm"] == dict.fromkeys(POLICIES, 4)
+    assert plan["scheduled_window_seconds"] == 160e-9 and plan["independent_groups"] == 1
+    assert "private_truth" in plan["missing_assets"]
 
     blocks[1]["source_families"] = [opaque("another declared family")]
     for row in blocks[1]["demands"]:
@@ -64,6 +67,22 @@ def test_open_loop_plan_preserves_demand_denominator_and_connected_repeats(tmp_p
     registration["data"]["public_sha256"] = digest(encode(public))
     with pytest.raises(ValueError, match="invalid public demand"):
         study_grid(public, registration)
+
+
+def test_unsigned_paired_template_preflights_without_worker_or_private_paths(tmp_path, monkeypatch, capsys):
+    from prima_act.benchmarks import __main__ as cli
+
+    path = tmp_path / "template.json"
+    template = dict(status="unsigned template", mode="estimation", approval=None, operations={}, arms=["fixed32-restart"])
+    path.write_bytes(encode(template))
+    monkeypatch.delenv("PRIMA_NATIVE_LIBRARY", raising=False)
+    monkeypatch.setattr(cli, "serving_worker", lambda *_: pytest.fail("unsigned preflight reached a worker"))
+    monkeypatch.setattr(sys, "argv", ["benchmarks", "paired-study", "--plan-only", "--registration", str(path)])
+    cli.main()
+    result = read_json(capsys.readouterr().out)
+    assert result["status"] == "awaiting frozen inputs" and result["offers_by_arm"] == {"fixed32-restart": None}
+    assert result["registration_sha256"] == digest(encode(template)) and result["grid_sha256"] is None
+    assert result["missing_assets"] == ["models", "private_truth", "public_schedule", "study_attestation", "worker_python"]
 
 
 def test_paired_yield_and_reader_cuda_use_the_frozen_mixture_and_offer_roster():
