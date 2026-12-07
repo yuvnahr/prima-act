@@ -28,5 +28,11 @@ only-1024-offers-per-arm,Synthetic campaigns with shared restart outcomes,shared
 joint-null,Synthetic smoke protocol,full-decision-guarded-v3-smoke.json,Guarded-v3 implementation check,0/2304 unresolved pairs; 0/12 decisions
 unknown-truth,Synthetic smoke protocol,full-decision-guarded-v3-smoke.json,Guarded-v3 implementation check,1316/2304 unresolved pairs; 0/12 decisions
 entirely-missing,Synthetic smoke protocol,full-decision-guarded-v3-smoke.json,Guarded-v3 implementation check,2304/2304 unresolved pairs; 0/12 decisions
+clustered-joint-null,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,0/64 decisions with 218 to 218 connected blocks per campaign
+at-gain-margin,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,53/64 decisions with 218 to 218 connected blocks per campaign
+above-margin-clustered,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,63/64 decisions with 218 to 218 connected blocks per campaign
+degraded-support,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,0/64 decisions with 213 to 218 connected blocks per campaign
+repeated-histories,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,0/64 decisions with 109 to 109 connected blocks per campaign
+only-1024-offers-per-arm,Synthetic campaigns with controlled history repetition and missingness,shared-family-simulation-guarded-v3.json,Guarded-v3 shared-restart planning,0/64 decisions with 128 to 128 connected blocks per campaign
 Strict causal contrast,Later authorized measurements,task-ledger.json,Independent estimation,NR
 Strict causal contrast,Later authorized measurements,task-ledger.json,Original confirmation,NR

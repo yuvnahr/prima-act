@@ -33,6 +33,12 @@ NR indicates unavailable evidence. Keep each endpoint and cohort separate.
 | Guarded-v3 implementation check | joint-null | 0/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
 | Guarded-v3 implementation check | unknown-truth | 1316/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
 | Guarded-v3 implementation check | entirely-missing | 2304/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
+| Guarded-v3 shared-restart planning | clustered-joint-null | 0/64 decisions with 218 to 218 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
+| Guarded-v3 shared-restart planning | at-gain-margin | 53/64 decisions with 218 to 218 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
+| Guarded-v3 shared-restart planning | above-margin-clustered | 63/64 decisions with 218 to 218 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
+| Guarded-v3 shared-restart planning | degraded-support | 0/64 decisions with 213 to 218 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
+| Guarded-v3 shared-restart planning | repeated-histories | 0/64 decisions with 109 to 109 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
+| Guarded-v3 shared-restart planning | only-1024-offers-per-arm | 0/64 decisions with 128 to 128 connected blocks per campaign | Synthetic campaigns with controlled history repetition and missingness [Source](shared-family-simulation-guarded-v3.json) |
 | Independent estimation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 | Original confirmation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 

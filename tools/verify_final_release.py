@@ -31,6 +31,8 @@ SHARED_EXECUTION = "shared-family-simulation-v3-execution.json"
 ASSET_BILL = "asset-bill-v1.json"
 PRIMARY_SMOKE = "full-decision-guarded-v3-smoke.json"
 VERSIONQA_AUTHORITY = "versionqa-source-authority-v1.json"
+GUARDED_FAMILY = "shared-family-simulation-guarded-v3.json"
+GUARDED_EXECUTION = "shared-family-simulation-guarded-v3-execution.json"
 
 
 def release_members(schema):
@@ -38,7 +40,8 @@ def release_members(schema):
     return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
         {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | (
         {ASSET_BILL} if schema >= 5 else set()) | (OPERATING_EXHIBITS if schema >= 6 else set()) | (
-        {PRIMARY_SMOKE} if schema >= 7 else set()) | ({VERSIONQA_AUTHORITY} if schema >= 8 else set())
+        {PRIMARY_SMOKE} if schema >= 7 else set()) | ({VERSIONQA_AUTHORITY} if schema >= 8 else set()) | (
+        {GUARDED_FAMILY, GUARDED_EXECUTION} if schema >= 9 else set())
 
 
 def read(path):
@@ -115,6 +118,13 @@ def manuscript(root, project):
                 value=f"{row['unresolved_strict_pairs']}/{row['prescheduled_pairs']} unresolved pairs; "
                       f"{decisions['events']}/{decisions['draws']} decisions",
                 source=PRIMARY_SMOKE, interpretation="Synthetic smoke protocol"))
+    if (root / GUARDED_FAMILY).is_file():
+        for row in read(root / GUARDED_FAMILY)["outcomes"]:
+            decisions = row["rates"]["any_claim"]
+            first, last = row["observed_connected_block_range"]
+            rows.append(dict(study="Guarded-v3 shared-restart planning", endpoint=row["scenario"]["id"],
+                value=f"{decisions['events']}/{decisions['draws']} decisions with {first} to {last} connected blocks per campaign",
+                source=GUARDED_FAMILY, interpretation="Synthetic campaigns with controlled history repetition and missingness"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -133,13 +143,16 @@ def verify_versionqa(record, historical, preflight, data):
         source = historical[domain]
         require(row["release"] == source["release"] and row["archived_coordinate_map_sha256"] == source["sha256"]
                 and row["coordinates"] == source["coverage"]
+                and all(counts.keys() <= {"bound", "UNKNOWN"} and all(type(n) is int and n >= 0 for n in counts.values())
+                        for counts in (row["sources"], row["chunks"]))
                 and sum(row["sources"].values()) == source["source_documents"]
-                and 0 < row["lineages"] <= row["sources"]["bound"]
+                and type(row["lineages"]) is int and 0 < row["lineages"] <= row["sources"]["bound"]
                 and all(len(row[key]) == 64 and set(row[key]) <= set("0123456789abcdef")
                         for key in ("catalog_sha256", "mapping_sha256"))
                 and preflight[f"VersionQA {domain.title()}"] == dict(exact_original_coordinates=row["coordinates"]["exact"],
                       chunks=sum(row["coordinates"].values()), status="PASS")
-                and sum(row["chunks"].values()) == sum(row["coordinates"].values()) and row["effective_dates_verified"] == 0,
+                and sum(row["chunks"].values()) == sum(row["coordinates"].values())
+                and type(row["effective_dates_verified"]) is int and row["effective_dates_verified"] == 0,
                 "VersionQA original coordinates or lineage coverage contradict the pinned acquisition")
         if data is not None:
             folder = f"versionqa-{domain}"
@@ -147,10 +160,40 @@ def verify_versionqa(record, historical, preflight, data):
                     "VersionQA authority exhibit differs from the verified originals")
 
 
+def verify_shared_execution(root, project, simulation, receipt, ledger, file_sha256):
+    protocol_raw = (project / "configs" / simulation).read_bytes().replace(b"\r\n", b"\n")
+    protocol = read_json(protocol_raw)
+    result = read(root / simulation)
+    verify_family_result(protocol, result)
+    execution = read(root / receipt)
+    source = execution["source_revision"]
+    require(type(source) is str and len(source) == 40 and set(source) <= set("0123456789abcdef")
+            and execution["status"] == "terminal"
+            and all(type(execution[name]) is int and execution[name] == 0 for name in (
+                "model_calls", "exit_code", "remaining_job_processes"))
+            and 0 < execution["elapsed_ns"] <= execution["hard_wall_seconds"] * 10**9 < 3600 * 10**9
+            and execution["protocol_sha256"] in {digest(protocol_raw), digest(protocol_raw.replace(b"\n", b"\r\n"))}
+            and execution["result_sha256"] == file_sha256 and ledger["source_revision"] == source
+            and ledger["evidence"] == simulation and ledger["execution_receipt"] == receipt,
+            "shared-family execution receipt differs from the protocol or result")
+    if simulation == GUARDED_FAMILY:
+        design = protocol["design"]
+        outcomes = {row["scenario"]["id"]: row for row in result["outcomes"]}
+        null, repeated, short = (outcomes[key] for key in ("clustered-joint-null", "repeated-histories", "only-1024-offers-per-arm"))
+        expected = dict(synthetic_only=True, model_calls=0, elapsed_ns=execution["elapsed_ns"],
+                        bootstrap_draws=design["bootstrap_draws"], campaigns_per_scenario=design["trials"],
+                        planned_blocks=design["planned_blocks"], offers_per_arm=design["planned_blocks"] * design["block_size"],
+                        joint_null_decisions=null["rates"]["any_claim"]["events"],
+                        joint_null_full_coverage=null["rates"]["full_interval_coverage"]["events"],
+                        repeated_history_independent_blocks=repeated["observed_connected_block_range"][1],
+                        repeated_history_decisions=repeated["rates"]["any_claim"]["events"], short_history_missing_pairs=short["missing_pairs"])
+        require(all(ledger.get(key) == value for key, value in expected.items()), "guarded-v3 shared-family ledger differs from the result")
+
+
 def verify(root, project, expected=None, versionqa_data=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and 1 <= manifest["schema"] <= 8 and
+    require(type(manifest["schema"]) is int and 1 <= manifest["schema"] <= 9 and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -197,18 +240,8 @@ def verify(root, project, expected=None, versionqa_data=None):
                     <= row["rates"]["any_claim"]["events"] <= row["rates"]["any_gain"]["events"] + row["rates"]["any_efficiency"]["events"],
                     "simulation counts or Monte Carlo uncertainty contradict the frozen plan")
     if manifest["schema"] >= 4:
-        protocol_raw = (project / "configs" / SHARED_SIMULATION).read_bytes().replace(b"\r\n", b"\n")
-        verify_family_result(read_json(protocol_raw), read(root / SHARED_SIMULATION))
-        execution = read(root / SHARED_EXECUTION)
-        source = execution["source_revision"]
-        require(type(source) is str and len(source) == 40 and set(source) <= set("0123456789abcdef")
-                and execution["status"] == "terminal" and execution["model_calls"] == execution["exit_code"]
-                == execution["remaining_job_processes"] == 0
-                and 0 < execution["elapsed_ns"] <= execution["hard_wall_seconds"] * 10**9 < 3600 * 10**9
-                and execution["protocol_sha256"] in {digest(protocol_raw), digest(protocol_raw.replace(b"\n", b"\r\n"))}
-                and execution["result_sha256"] == files[SHARED_SIMULATION]["sha256"]
-                and ledger["followup_verification"]["shared_restart_planning"]["source_revision"] == source,
-                "shared-family execution receipt differs from the protocol or result")
+        verify_shared_execution(root, project, SHARED_SIMULATION, SHARED_EXECUTION,
+                                ledger["followup_verification"]["shared_restart_planning"], files[SHARED_SIMULATION]["sha256"])
     if manifest["schema"] >= 5:
         verify_asset_bill(read(root / ASSET_BILL), root)
     if manifest["schema"] >= 6:
@@ -233,6 +266,9 @@ def verify(root, project, expected=None, versionqa_data=None):
                          inventory["external_preflight"], versionqa_data)
     else:
         require(versionqa_data is None, "the historical release has no VersionQA authority exhibit")
+    if manifest["schema"] >= 9:
+        verify_shared_execution(root, project, GUARDED_FAMILY, GUARDED_EXECUTION,
+                                ledger["followup_verification"]["guarded_v3_shared_restart"], files[GUARDED_FAMILY]["sha256"])
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -276,7 +312,7 @@ def main():
         (root / "manuscript.md").write_bytes(report)
         version = 1
         for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA,
-                                           PRIMARY_SMOKE, VERSIONQA_AUTHORITY), 2):
+                                           PRIMARY_SMOKE, VERSIONQA_AUTHORITY, GUARDED_FAMILY), 2):
             if (root / filename).is_file():
                 version = schema
         members = release_members(version)

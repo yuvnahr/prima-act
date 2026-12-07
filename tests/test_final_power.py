@@ -166,6 +166,28 @@ def test_final_release_rejects_a_resealed_guarded_v3_smoke_claim(tmp_path, monke
         verify(release, project)
 
 
+def test_final_release_rejects_a_resealed_versionqa_domain_swap(tmp_path, monkeypatch):
+    project = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(project / "tools"))
+    from verify_final_release import verify
+
+    release = tmp_path / "release"
+    copytree(project / "benchmark-readiness/20261205-final-engineering", release)
+    inventory_path = release / "inventory.json"
+    inventory = read_json(inventory_path.read_bytes())
+    preflight = inventory["external_preflight"]
+    software, legal = "VersionQA Software", "VersionQA Legal"
+    preflight[software], preflight[legal] = preflight[legal], preflight[software]
+    changed = encode(inventory)
+    inventory_path.write_bytes(changed)
+    manifest_path = release / "manifest.json"
+    manifest = read_json(manifest_path.read_bytes())
+    manifest["files"]["inventory.json"] = {"bytes": len(changed), "sha256": digest(changed)}
+    manifest_path.write_bytes(encode(manifest))
+    with pytest.raises(ValueError, match="contradict the pinned acquisition"):
+        verify(release, project)
+
+
 def test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data(tmp_path, monkeypatch):
     project = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(project / "tools"))

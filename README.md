@@ -17,5 +17,11 @@ use the [Windows collaborator guide](docs/windows-collaborator.md).
 See [benchmark operation and evidence](docs/benchmarks.md) for individual
 commands, label requirements and release receipts.
 
+The final engineering package includes the controlled replay, packing comparison, source audit and synthetic decision evidence. With the controller configured as in the runbook, verify its manifest offline.
+
+```text
+python tools/verify_final_release.py --release benchmark-readiness/20261205-final-engineering --expected-sha256 c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d
+```
+
 The separate Windows quick runner accepts `-IncludeCertificates` for the
 development-only retrieval-invariance experiment. See the [release contract and reproduction commands](docs/certificates.md).
