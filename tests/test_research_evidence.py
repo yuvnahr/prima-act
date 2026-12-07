@@ -174,6 +174,13 @@ def test_versionrag_capture_serializes_attribution_and_refuses_partial_index(tmp
     assert [row["id"] for row in result["rows"]] == ["q0", "q1"]
     assert [row["input_tokens"] for row in result["rows"]] == [12, 12]
     assert result["transport"]["index_logged_input_tokens"] == 12
+    from prima_act.benchmarks.transfer import published_versionrag
+
+    questions = {"q0": "2", "q1": "2"}
+    with pytest.raises(ValueError, match="authenticated matched transport"):
+        published_versionrag(encode(result), plan["data"], questions, [], {})
+    result["transport"]["receipt_sha256"] = digest(encode(receipt))
+    assert published_versionrag(encode(result), plan["data"], questions, [], {})["transport"] == result["transport"]
     assert [endpoint for endpoint, _ in calls] == ["/indexing/run", "/query", "/query"]
     calls.clear()
     log.write_bytes(header)
@@ -196,6 +203,28 @@ def test_correction_import_needs_agreement_on_exact_proposals():
     reviews[1]["reviewer"] = " ONE "
     with pytest.raises(ValueError, match="review identity"):
         research_review.correction_consensus(packet, "packet", reviews, 100, sources)
+
+
+def test_correction_handout_filters_assignments_and_keeps_the_review_packet_digest(tmp_path):
+    from prima_act.benchmarks import research_review
+
+    case = dict(question="What was visible?", proposal=[{"answer": "First"}], visible_evidence=["Source excerpt"],
+                context={"private": True}, group="internal", outcome="private fixture")
+    packet = dict(schema=2, cases=[dict(case, case_id="entry-a"), dict(case, case_id="entry-b")])
+    assignments = dict(assignments={"entry-a": ["one", "two"], "entry-b": ["two", "three"]},
+                       adjudicators={"entry-a": "three"})
+    out = tmp_path / "one"
+    assert research_review.correction_handout(packet, "packet", assignments, "one", out)["proposals"] == 1
+    handout = read_json((out / "review-cases.json").read_bytes())
+    assert handout == dict(schema=1, packet_sha256="packet", cases={"entry-a": {
+        "question": case["question"], "proposal": case["proposal"], "visible_evidence": case["visible_evidence"], "role": "reviewer"}})
+    form = out / "review-form.csv"
+    form.write_text(form.read_text(encoding="utf-8").replace("one,packet,,", "one,packet,2026-01-02T10:00:00Z,")
+                    .replace(",1,\n", ",1,correct\n"), encoding="utf-8")
+    assert research_review.correction_response(form)["decisions"] == {"entry-a": [True]}
+    with pytest.raises(ValueError, match="distinct assigned people"):
+        research_review.correction_handout(packet, "packet", assignments | {"adjudicators": {"entry-a": "One"}},
+                                           "one", tmp_path / "unpublished")
 
 
 def test_correction_v2_preserves_occurrences_and_authenticates_adjudication(tmp_path):

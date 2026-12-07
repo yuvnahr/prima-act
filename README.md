@@ -9,6 +9,7 @@ use the [Windows collaborator guide](docs/windows-collaborator.md).
 | --- | --- |
 | Historical reproduction | Use `research_bundle verify` for the acquisition package and `research_history` for authorized Run 2 raw evidence. `tools/verify_final_release.py` verifies the [final engineering package](benchmark-readiness/20261205-final-engineering/) and can replay both exposed diagnostics from the restricted archive. |
 | Local fixtures | Run `.\Run-Benchmarks.ps1 -FixturesOnly` in PowerShell. Add `-Wheelhouse <path>` for offline installation. |
+| Offline replay | Export and verify the [restricted replay kit](docs/final-benchmark-runbook.md#restricted-replay-kit) with `tools/final_replay_kit.py`. The kit contains the exact source and authorized files for both exposed diagnostics. |
 | Exposed development | Preflight `tools/measure_development_v2.py final-development --plan-only` with the pinned inputs listed in the handoff. |
 | Independent estimation | Use `prima_act.benchmarks paired-study --plan-only` with the [crossed design template](configs/final-estimation-template-v2.json). Live execution requires independently qualified histories, reviewed truth and a scope-specific attestation. |
 | Confirmatory campaign | The original `prima_act.benchmarks primary` workflow requires verified disjoint exposure, protected calibration, a frozen design and independent authorization. Use the runbook's preflight while those inputs are pending. |

@@ -116,6 +116,40 @@ def correction_consensus(packet, packet_sha, reviews, deadline_ns, sources):
     return approved, pending
 
 
+def correction_assignments(cases, declared, adjudicators):
+    require(type(declared) is dict and declared.keys() == cases.keys() and type(adjudicators) is dict
+            and adjudicators.keys() <= cases.keys(), "correction assignments differ from blinded case occurrences")
+    for case, reviewers in declared.items():
+        require(type(reviewers) is list and len(reviewers) == 2, "each case needs two independent blind assignments")
+        names = reviewers + ([adjudicators[case]] if case in adjudicators else [])
+        require(all(type(name) is str and normalize(name) for name in names)
+                and len({normalize(name) for name in names}) == len(names), "correction review needs distinct assigned people")
+
+
+def correction_handout(packet, packet_sha, assignments, reviewer, out):
+    require(packet["schema"] == 2, "individual correction handouts require an occurrence-bound packet")
+    cases = {row["case_id"]: row for row in packet["cases"]}
+    require(len(cases) == len(packet["cases"]), "duplicate review occurrence")
+    declared, adjudicators = assignments["assignments"], assignments.get("adjudicators", {})
+    correction_assignments(cases, declared, adjudicators)
+    assigned = {}
+    for case, record in cases.items():
+        adjudicator = reviewer == adjudicators.get(case)
+        if reviewer in declared[case] or adjudicator:
+            assigned[case] = {key: record[key] for key in ("question", "proposal", "visible_evidence")} | {
+                "role": "adjudicator" if adjudicator else "reviewer"}
+    require(assigned, "reviewer has no assigned correction cases")
+    out.mkdir(parents=True)
+    atomic_json(out / "review-cases.json", dict(schema=1, packet_sha256=packet_sha, cases=assigned))
+    with (out / "review-form.csv").open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("reviewer", "packet_sha256", "reviewed_utc", "case_id", "proposal", "decision"))
+        for case, values in assigned.items():
+            for index in range(1, len(values["proposal"]) + 1):
+                writer.writerow((reviewer, packet_sha, "", case, index, ""))
+    return dict(cases=len(assigned), proposals=sum(len(case["proposal"]) for case in assigned.values()), packet_sha256=packet_sha)
+
+
 def correction_adjudication(packet, packet_sha, review_paths, approval_path, expected_sha256, deadline_ns, sources):
     require(type(deadline_ns) is int and deadline_ns > 0, "an approved positive correction deadline is required")
     pin = re.compile(r"[0-9a-f]{64}")
@@ -134,11 +168,11 @@ def correction_adjudication(packet, packet_sha, review_paths, approval_path, exp
     by_id = {row["case_id"]: row for row in packet["cases"]}
     require(len(by_id) == len(packet["cases"]), "duplicate review occurrence")
     declared = approvals["assignments"]
-    require(declared.keys() == by_id.keys() and all(type(names) is list and len(names) == 2 and len(set(names)) == 2
-            and all(name in reviewers and reviewers[name]["role"] == "review" for name in names) for names in declared.values()),
-            "each case needs two independent blind assignments")
     adjudicators = approvals.get("adjudicators", {})
-    require(adjudicators.keys() <= by_id.keys() and all(name in reviewers and reviewers[name]["role"] == "adjudicate"
+    correction_assignments(by_id, declared, adjudicators)
+    require(all(name in reviewers and reviewers[name]["role"] == "review" for names in declared.values() for name in names),
+            "each case needs two independent blind assignments")
+    require(all(name in reviewers and reviewers[name]["role"] == "adjudicate"
             for name in adjudicators.values()), "adjudication requires a separate assigned reviewer")
     receipts = {}
     for path in review_paths:
@@ -258,15 +292,26 @@ def main():
     parser.add_argument("--review-approval", type=Path)
     parser.add_argument("--review-approval-sha256")
     parser.add_argument("--development-use-journal", type=Path)
+    parser.add_argument("--assignments", type=Path, help="private provisional assignments for one blinded handout")
+    parser.add_argument("--reviewer-id", help="participant ID from the private assignment file")
     args = parser.parse_args()
+    handout = args.assignments is not None or args.reviewer_id is not None
+    if handout:
+        if not (args.correction_packet and args.assignments and args.reviewer_id) or any(
+            (args.review, args.deadline_ns, args.review_approval, args.review_approval_sha256)
+        ):
+            parser.error("a correction handout needs its packet, assignments and one reviewer ID")
     if args.correction_packet:
-        if not args.review or not args.deadline_ns:
+        if not handout and (not args.review or not args.deadline_ns):
             parser.error("correction import needs --review forms and an approved --deadline-ns")
         packet = file_data(args.correction_packet)
         version = packet["schema"]
         require(type(version) is int and version in (1, 2), "unsupported correction review packet")
         retained = correction_cases(args.raw, version=version)
         require(packet["cases"] == [case for case, _ in retained], "correction packet differs from sealed evidence")
+        if handout:
+            print(correction_handout(packet, file_hash(args.correction_packet), file_data(args.assignments), args.reviewer_id, args.out))
+            return
         metrics = {}
         if version == 2:
             require(args.review_approval and args.review_approval_sha256, "v2 review import requires custodian approval and trusted digest")

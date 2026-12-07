@@ -213,7 +213,7 @@ Replay the archived Run 2 development pilot against its independently retained p
     --historical-plan-sha256 18801b55df683daaf431196ee25eed48adde78a844ac6f9e36b114efdbc3687d
 ```
 
-To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --correction-v2 --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-panels-v2`. The local packet index tracks source commitments and counts. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
+To rebuild the local screening packets for HotpotQA, both VersionQA domains, LongMemEval scope and B06, run `python -m prima_act.benchmarks.research_review --correction-v2 --data datasets --candidates runs/research-reservations/candidate-reservations.json --raw runs/quick-benchmarks/20261204-031138-d31a4b79 --out runs/research-review-occurrence-packets`. The local packet index tracks source commitments and counts. Use a new output directory on each build. Schedule reviewed offers only after the relevant approvals and source geometry have been verified.
 
 New screening packets verify entire public families and append an exposure entry before reading the selected rows. Supply `--development-use-journal` to use the custodian's private shared journal. By default the private packet directory receives its own `development-use` journal, which the custodian needs to include when reconciling future exclusions. The quick BEIR and MuSiQue training stages record selected identities before inference. The legacy MuSiQue retained-training entry point uses the supplied shared journal or its private stage journal.
 
@@ -224,11 +224,19 @@ To record manual inspection, run the following before opening the selected examp
     --reservations $candidateReservations --use-journal $privateJournal --group $candidateFamily
 ```
 
-For B06, give each reviewer the blinded `correction.json` and a separate copy of `correction-form.csv` or `correction-form.json`. The independent coordinator assigns two different people to each occurrence. In the CSV, use the assigned reviewer ID, an explicit UTC date such as `2026-01-02T10:00:00Z`, and `correct` or `incorrect` in each assigned proposal row. A blank stays pending. For example, a proposal naming “First” with the visible evidence “Object | Role | First” can receive `correct` when the citation covers the fact. A proposal naming “Second” from that same snapshot receives `incorrect`. Do not fill your copy with the other reviewer's answers. The coordinator binds the completed response digests and may authorize a distinct adjudicator on disagreements. The importer checks exact proposal occurrences and cited snapshots against the original seals.
+For B06, the independent coordinator records two reviewer pseudonyms per occurrence in the `assignments` map and any distinct adjudicator in the optional `adjudicators` map. Generate a separate handout for each participant. `review-cases.json` contains their assigned proposals and excerpts. The CSV carries the same original packet digest and stable proposal positions used by the importer. Share adjudication handouts when an independent disagreement needs resolution. Keep the complete packet, assignment file and response digests with the coordinator.
+
+```powershell
+& $python -m prima_act.benchmarks.research_review --raw '<authorized retained run>' `
+    --correction-packet runs/research-review-occurrence-packets/correction.json --assignments '<private assignments.json>' `
+    --reviewer-id '<assigned pseudonym>' --out '<new private reviewer handout directory>'
+```
+
+In the CSV, enter one explicit UTC timestamp such as `2026-01-02T10:00:00Z` on every row and fill each decision with `correct`, `incorrect` or blank if unresolved. For example, a proposal naming “First” with the visible evidence “Object | Role | First” can receive `correct` when the citation covers the fact. A proposal naming “Second” from that same snapshot receives `incorrect`. Submit the form independently. The coordinator authenticates the completed response digests. The importer checks exact proposal occurrences and cited snapshots against the original seals.
 
 ```powershell
 & $python -m prima_act.benchmarks.research_review --raw runs/quick-benchmarks/20261204-031138-d31a4b79 `
-    --correction-packet runs/research-review-panels-v2/correction.json --review private/b06-a.csv `
+    --correction-packet runs/research-review-occurrence-packets/correction.json --review private/b06-a.csv `
     --review private/b06-b.csv --deadline-ns 59041512225 --review-approval $reviewApproval `
     --review-approval-sha256 $trustedReviewApprovalSha256 --out private/approved-correction
 ```

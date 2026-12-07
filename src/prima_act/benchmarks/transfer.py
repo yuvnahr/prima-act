@@ -466,8 +466,21 @@ def published_versionrag(raw, data, answers, queries, audited):
             results.append(dict(id=key, category=query["category"], native_normalized_exact=correct,
                                 released_reference_audit=audited.get(key), **{field: row[field] for field in
                                 ("wall_ns", "input_tokens", "output_tokens")}))
-    return dict(source_sha256=digest(raw), revision=VERSIONRAG_REVISION, models=models, index_ns=document["index_ns"],
-                rows=results)
+    output = dict(source_sha256=digest(raw), revision=VERSIONRAG_REVISION, models=models, index_ns=document["index_ns"],
+                  rows=results)
+    if "transport" in document:
+        transport = document["transport"]
+        require(type(transport["schema"]) is int and transport["schema"] == 2 and all(
+            type(transport.get(name)) is str and re.fullmatch(r"[0-9a-f]{64}", transport[name])
+            for name in ("receipt_sha256", "plan_sha256", "usage_log_sha256"))
+            and type(transport["indexed_originals"]) is int and transport["indexed_originals"] > 0,
+            "VersionRAG comparison needs authenticated matched transport")
+        if "runtime" in transport:
+            require(all(type(transport.get(name)) is int and transport[name] >= 0 for name in (
+                "index_logged_calls", "index_logged_input_tokens", "index_logged_output_tokens"))
+                and transport["index_logged_calls"] > 0, "VersionRAG comparison lacks measured index usage")
+        output["transport"] = transport
+    return output
 
 
 def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None,

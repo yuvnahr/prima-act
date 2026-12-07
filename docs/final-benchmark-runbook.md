@@ -91,6 +91,8 @@ From a full clone, verify the compact release and replay both restricted develop
     --restricted-archive '<restricted archive.zip>' --development $development
 ```
 
+### Restricted replay kit
+
 For an authorized offline handoff, send one restricted kit containing the raw ZIP, the five files needed for the exposed comparison replay and a Git bundle of the exact published `main` history. The kit excludes model weights, calibration inputs, the other development partitions and protected data. Record the published revision and compact manifest digest through a trusted channel. Export requires the authenticated original raw ZIP listed in the release and verifies the two replays before packaging.
 
 ```powershell
@@ -101,7 +103,37 @@ $releaseSha = '<trusted release manifest SHA-256>'
     --archive '<original restricted archive.zip>' --development $development --out 'runs/final-replay-kit.zip'
 ```
 
-Share the printed kit SHA-256 separately. On the receiving device, use a trusted copy of this repository's tool and the offline controller environment. This command verifies and imports the kit, restores the pinned source into a fresh checkout, replays both diagnostics and writes a private `receipt.json`. The operator supplies a host label for the receipt. Record whether it is a different physical device in the independent handoff record. The replay starts no model and reproduces captured observations without measuring runtime on the receiving device.
+Share the printed kit SHA-256 separately. An offline device with the trusted source already on disk can go straight to replay. If it starts with only the kit, authenticate the ZIP and extract its single source bundle first. The Windows example assumes Git and the prepared offline controller environment are available.
+
+```powershell
+$kit = (Resolve-Path '<restricted final-replay-kit.zip>').Path
+$kitSha = '<trusted ZIP SHA-256>'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $kit).Hash -ine $kitSha) { throw 'Invalid kit digest' }
+$bundle = Join-Path $PWD 'verified-replay-source.bundle'
+$toolSource = Join-Path $PWD 'verified-replay-tool-source'
+if (Test-Path -LiteralPath $toolSource) { throw 'Choose a new tool source directory' }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($kit)
+try {
+    $source = @($zip.Entries | Where-Object { $_.FullName -cmatch '^\d{8}-\d{6}-[0-9a-f]{8}/source\.bundle$' })
+    if ($source.Count -ne 1 -or $source[0].Length -gt 512MB) { throw 'Invalid source bundle entry' }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($source[0], $bundle, $false)
+} finally {
+    $zip.Dispose()
+}
+git init --quiet $toolSource
+if ($LASTEXITCODE -ne 0) { throw 'Git initialization failed' }
+git -C $toolSource bundle verify $bundle
+if ($LASTEXITCODE -ne 0) { throw 'Git bundle verification failed' }
+git -C $toolSource fetch --no-tags $bundle refs/remotes/origin/main
+if ($LASTEXITCODE -ne 0 -or (git -C $toolSource rev-parse FETCH_HEAD) -cne $revision) { throw 'Unexpected source revision' }
+git -C $toolSource -c core.autocrlf=false checkout --quiet --detach $revision
+if ($LASTEXITCODE -ne 0) { throw 'Source checkout failed' }
+Set-Location -LiteralPath $toolSource
+$env:PYTHONPATH = "$PWD/src"
+```
+
+The replay command verifies and imports the kit, restores the pinned source into a fresh checkout, replays both diagnostics and writes a private `receipt.json`. The operator supplies a host label for the receipt. Record whether it is a different physical device in the independent handoff record. The replay starts no model and reproduces captured observations without measuring runtime on the receiving device.
 
 ```powershell
 & $controller tools/final_replay_kit.py replay --kit '<restricted final-replay-kit.zip>' `
@@ -113,7 +145,7 @@ Keep the kit and replay receipts in the authorized store. After a failed import,
 
 ## Independent correction reviews
 
-Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the original authorized raw root, pinned dataset root, reservation candidate file and a new private output directory. Give each reviewer the selected occurrence rows in `correction-form.csv` plus the corresponding evidence and proposals in `correction.json`. A case ID identifies the actual demand, snapshot and seal. The packet omits arm labels and observed outcomes. A reviewer copies their assigned pseudonym and UTC timestamp into the form and records `correct`, `incorrect` or a blank if unresolved.
+Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the original authorized raw root, pinned dataset root, reservation candidate file and a new private output directory. Generate individual handouts with the coordinator's assignments and `--reviewer-id`. A case ID identifies the actual demand, snapshot and seal. The handout omits arm labels, observed outcomes and other assignments. Use the supplied pseudonym, enter the UTC timestamp and record `correct`, `incorrect` or blank if unresolved. [B06 handout commands](acquisition-runbook.md)
 
 For example, a synthetic response with a citation that supports proposal 1 and contradicts proposal 2 is `correct` for proposal 1 and `incorrect` for proposal 2. Two reviewers submit independently. A third assigned reviewer resolves a disagreement while both original submissions remain in the record. The custodian verifies the actual people and their independence, binds their assigned case IDs and exact response file digests in an approval receipt, and supplies the trusted receipt digest independently. No script grants that approval.
 

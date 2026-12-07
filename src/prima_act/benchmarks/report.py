@@ -835,10 +835,13 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     groups[row["category"]].append(row)
                 for category, observations in sorted(groups.items()):
                     reviewed = [row for row in observations if row["released_reference_audit"] == "correct"]
+                    transport = upstream.get("transport", {})
                     upstream_versionrag.append(dict(dataset=card, category=category, matched_questions=len(observations),
                         native_exact=sum(row["native_normalized_exact"] for row in observations),
                         author_reviewed=len(reviewed), author_reviewed_exact=sum(row["native_normalized_exact"] for row in reviewed),
                         generation_model=upstream["models"]["generation"], embedding_model=upstream["models"]["embeddings"],
+                        **{key: transport[key] for key in ("receipt_sha256", "indexed_originals", "index_logged_calls",
+                            "index_logged_input_tokens", "index_logged_output_tokens") if key in transport},
                         index_ns=upstream["index_ns"], **{key: sum(row[key] for row in observations)
                         for key in ("wall_ns", "input_tokens", "output_tokens")}))
         strata = defaultdict(list)
