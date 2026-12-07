@@ -783,8 +783,14 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     assert result["original_citations_sha256"] == file_hash(retained) and json.loads(retained.read_bytes()) == projected
     write_json(out.parent / "matrix.json", [dict(id=out.name, status="partial")])
     campaign_report(out.parent, tmp_path / "report")
-    rows = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]["versionqa_original_coordinates"]
+    tables = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]
+    rows = tables["versionqa_original_coordinates"]
     assert all(row["codepoints"] == row["bytes"] == [7, 10] for row in rows) and len(rows) == 10
+    assert all(row["offered_pairs"] == row["missing_pairs"] == 1 for row in tables["transfer_paired"])
+    (out / "receipt.json").rename(out / "fixture-completed-receipt.json")
+    campaign_report(out.parent, tmp_path / "partial-report")
+    rows = json.loads((tmp_path / "partial-report" / "summary.json").read_bytes())["tables"]["transfer_paired"]
+    assert all(row["status"] == "PARTIAL" and row["strict_delta_bounds"] == [-1, 1] for row in rows)
 
 
 def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(tmp_path):
@@ -890,6 +896,17 @@ def test_paired_bootstrap_and_power_keep_cluster_denominators():
     assert binomial_upper(0, 512) == pytest.approx(0.005834, abs=0.00001)
     assert binomial_upper(1, 512) > binomial_upper(0, 512)
     assert power(0.20, 1024)["approximate_required"] == 1737
+
+
+def test_scoped_transfer_bounds_include_a_known_side_of_a_missing_pair():
+    rows = [dict(id=identity, group="one-family", arm=arm, track=track,
+                 strict={"success": success} if success is not None else None)
+            for track in ("static", "stream")
+            for identity, arm, success in (("a", "B", False), ("a", "C", True), ("b", "B", True), ("b", "C", None))]
+    for row in transfer.scoped_transfer_pairs(rows):
+        assert row["offered_pairs"] == 2 and row["matched"] == row["missing_pairs"] == row["wins"] == 1
+        assert row["independent_groups"] == 1 and row["strict_delta"] is None
+        assert row["observed_strict_delta"] == 1 and row["strict_delta_bounds"] == [0, 0.5]
 
 
 def test_power_requires_empirical_support_for_the_target_gain():

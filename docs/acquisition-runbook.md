@@ -59,6 +59,9 @@ traces and pinned documents with `--project-run <private-stage-directory> --veri
 Reserved HotpotQA, VersionQA and LongMemEval offers retain their approved family IDs. A family can span multiple
 offers without increasing the independent-group count. VersionQA and LongMemEval seal the entire public trace grid
 before opening scoring judgments. The report checks the recorded families and publications against that seal.
+Paired transfer summaries preserve every scheduled offer in the denominator. They report missing references and
+worst- and best-case yield differences, including a known result on just one side of a pair. Interrupted runs with
+a public grid retain the planned bounds while scoring remains incomplete.
 
 ```powershell
 & $python -m prima_act.benchmarks.versionqa_sources --domain software --git-cache runs/research-upstream/VersionQA-Software

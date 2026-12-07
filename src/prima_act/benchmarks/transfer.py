@@ -414,6 +414,34 @@ def transfer_coverage(rows, annotation_sha256):
                 coverage_reason=f"strict labels unavailable for {', '.join(missing)}" if missing else "")
 
 
+def scoped_transfer_pairs(rows):
+    pairs = defaultdict(dict)
+    for row in rows:
+        if row["arm"] in {"B", "C"}:
+            pairs[row["track"], row["id"]][row["arm"]] = row
+    for track in ("static", "stream"):
+        cohort = [arms for (kind, _), arms in pairs.items() if kind == track]
+        require(cohort and all(arms.keys() == {"B", "C"} and arms["B"]["group"] == arms["C"]["group"]
+                               and arms["B"]["group"] for arms in cohort), "transfer offers lack matched families")
+        offered = len(cohort)
+        changes, lower, upper = Counter(), 0, 0
+        known_groups = set()
+        for arms in cohort:
+            before, after = (arms[key]["strict"]["success"] if arms[key]["strict"] is not None else None for key in ("B", "C"))
+            lower += (0 if after is None else int(after)) - (1 if before is None else int(before))
+            upper += (1 if after is None else int(after)) - (0 if before is None else int(before))
+            if before is not None and after is not None:
+                changes[int(after) - int(before)] += 1
+                known_groups.add(arms["B"]["group"])
+        matched = changes.total()
+        yield dict(track=track, offered_pairs=offered, matched=matched, missing_pairs=offered - matched,
+            independent_groups=len({arms["B"]["group"] for arms in cohort}), matched_independent_groups=len(known_groups),
+            wins=changes[1], losses=changes[-1], ties=changes[0],
+            strict_delta=lower / offered if matched == offered else None,
+            observed_strict_delta=(changes[1] - changes[-1]) / matched if matched else None,
+            strict_delta_bounds=[lower / offered, upper / offered], lower95=None, upper95=None)
+
+
 def published_versionrag(raw, data, answers, queries, audited):
     document = read_json(raw)
     models = document["models"]

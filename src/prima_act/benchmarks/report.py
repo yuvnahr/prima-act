@@ -21,7 +21,7 @@ from .serve import ARMS
 from .statistics import bootstrap_cluster, paired_primary
 from .trace_audit import audit_trace
 from .terminal_audit import partial_terminals
-from .transfer import published_versionrag, verify_transfer_inference
+from .transfer import published_versionrag, scoped_transfer_pairs, verify_transfer_inference
 
 
 def read(path):
@@ -664,8 +664,19 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
     for card in ("B08a-Software", "B08a-Legal", "B08b"):
         path = run / card / "receipt.json"
         if not path.exists():
+            grid_path = path.with_name("public-grid.json")
+            if grid_path.is_file():
+                grid = read(grid_path)
+                arms = ("B", "C") if card == "B08b" else ("B", "C", "version_hint_hybrid", "no_version_filter", "local_version_graph")
+                roster = {(identity, track, arm) for identity in grid["scope"] for track in ("static", "stream") for arm in arms}
+                require(roster == {tuple(cell) for cell in grid["cells"]} and len(roster) == len(grid["cells"]),
+                        "incomplete planned transfer grid")
+                pending = [dict(id=identity, track=track, arm=arm, strict=None,
+                                group=grid["scope"][identity].get("group", identity)) for identity, track, arm in grid["cells"]]
+                transfer_pairs.extend(dict(dataset=card, status="PARTIAL", **row) for row in scoped_transfer_pairs(pending))
             continue
         receipt = read(path)
+        sealed_transfer = False
         if "strict_offers" in receipt:
             plan = read(path.with_name("transfer-plan.json"))
             expected_rows = {(identity, track, arm) for identity in plan["selected"]
@@ -796,6 +807,9 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                                  replication_native_exact=sum(row["native_normalized_exact"] is True for row in replication),
                                  strict_labeled=len(scored), strict_successes=sum(row["success"] for row in scored),
                                  cited_support_complete=sum(row.get("complete") is True for row in scored), **recall))
+        if sealed_transfer:
+            transfer_pairs.extend(dict(dataset=card, status="DESCRIPTIVE", **row) for row in scoped_transfer_pairs(receipt["rows"]))
+            continue
         pairs = defaultdict(dict)
         for row in receipt["rows"]:
             if row["arm"] in ("B", "C") and row["strict"] is not None:
