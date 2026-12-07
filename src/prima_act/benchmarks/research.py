@@ -158,6 +158,10 @@ def main():
     lines = ["# Acquisition workflow", "", "| Stage | Status |", "| --- | --- |"]
     lines.extend(f"| {name} | {stage['status']} |" for name, stage in record["stages"].items())
     if "scoped_study" in record:
+        if "checked_cards" in record:
+            lines.extend(["", "Checked cards are " + ", ".join(record["checked_cards"]) + "."])
+        if record.get("attested_cards"):
+            lines.extend(["", "The independent study covers " + ", ".join(record["attested_cards"]) + "."])
         lines.extend(["", "Verification mode is " + ("saved historical snapshot" if options.mode == "Report" else "fresh verification"),
                       "", "| Study state | Status |", "| --- | --- |"])
         lines.extend(f"| {name} | {state['status']} |" for name, state in record["scoped_study"].items())

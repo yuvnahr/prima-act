@@ -103,7 +103,7 @@ def study_state(stages, mode, *, cards=None):
 
     if cards is None:
         inputs = ("portable bundle", "prepared WikiFactDiff", "model bytes")
-        development = (*inputs, "private development kit")
+        needs_private_kit = True
     else:
         selected = set(cards)
         require(selected, "scoped readiness requires selected cards")
@@ -114,7 +114,10 @@ def study_state(stages, mode, *, cards=None):
             inputs += ("model bytes",)
         if "attested panel coverage" in stages:
             inputs += ("attested panel coverage",)
-        development = inputs + (("private development kit",) if selected.intersection(PRIVATE_DEVELOPMENT_CARDS) else ())
+        needs_private_kit = bool(selected.intersection(PRIVATE_DEVELOPMENT_CARDS))
+    if "public release pins" in stages:
+        inputs += ("public release pins",)
+    development = inputs + (("private development kit",) if needs_private_kit else ())
     freeze = (*development, "protected replay and exclusions", "independent semantic reviews")
     if mode == "confirmation":
         freeze += ("prospective power and design",)

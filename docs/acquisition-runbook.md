@@ -15,6 +15,10 @@ The entry point acquires public files and checks the available local preparation
 
 Exit 0 with `-PublicOnly` records a pass for the selected published-file checks. Exit 2 records an unavailable or failed prerequisite or an incomplete readiness gate. The full workflow writes the stage statuses even when the readiness gates remain open. Campaign gate results are in the [readiness ledger](../benchmark-readiness/20261204-acquisition/task-ledger.json).
 
+The readiness report records the checked cards and any independently attested study scope. With no attestation,
+`-Card` selects which public input pins and shared prerequisites are checked; the broad readiness gate still
+requires the full campaign. With an attestation, an omitted card blocks the attested scope from receiving approval.
+
 The controller can acquire the public files before running model setup. With the repository environment installed, the legacy cache manifest commands continue to work.
 
 ```powershell

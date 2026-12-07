@@ -35,6 +35,7 @@ def assess(options, rows, project):
     require(set(scoped_cards) <= set(STAGES), "study attestation names unregistered panels")
     selected_cards = set(options.card or scoped_cards)
     require(selected_cards <= set(scoped_cards), "readiness request includes panels outside the attested scope")
+    checked_cards = tuple(card for card in scoped_cards if card in selected_cards)
     results = {}
     online = options.mode in ("All", "Resume") and not options.offline
     data, runs = options.data.resolve(), options.run_root.resolve()
@@ -56,6 +57,16 @@ def assess(options, rows, project):
 
     historical = project / "benchmark-results" / RUN
     portable = project / "benchmark-readiness/20261204-acquisition"
+
+    def public_inputs():
+        corrupt = [name for name, row in rows.items() if row["hash_verified"] == "FAIL"]
+        require(not corrupt, "release pins differ for " + ", ".join(corrupt))
+        missing = [name for name, row in rows.items() if row["hash_verified"] != "PASS"]
+        if missing:
+            raise FileNotFoundError("release files missing for " + ", ".join(missing))
+        return {"observed": len(rows), "required": len(rows)}
+
+    stage("public release pins", checked_cards, public_inputs)
     stage("portable bundle", STAGES, lambda: verify_bundle(portable, project / "configs/research-matched-v2.json", historical))
 
     def run2():
@@ -186,8 +197,9 @@ def assess(options, rows, project):
         return {"required_stages": sorted(required)}
 
     stage("strict research readiness", STAGES, strict_gate)
-    return dict(schema=1, source_revision=source, device=options.device, stages=results,
+    return dict(schema=1, source_revision=source, device=options.device, stages=results, checked_cards=checked_cards,
+                attested_cards=scoped_cards if attestation else None,
                 scoped_study=study_state(results, attestation["mode"] if attestation else "confirmation",
-                                         cards=scoped_cards if attestation else None),
+                                         cards=scoped_cards if attestation else checked_cards if options.card else None),
                 verified_from="fresh verification", attestation_sha256=getattr(options, "study_attestation_sha256", None),
                 public_input_sha256=digest(encode(rows)))

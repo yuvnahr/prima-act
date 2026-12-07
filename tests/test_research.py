@@ -1,10 +1,11 @@
 import io
 from http.client import IncompleteRead
+from types import SimpleNamespace
 
 import pytest
 
 from prima_act.wire import digest, encode
-from prima_act.benchmarks import datasets, research, versionqa_sources, wikimedia
+from prima_act.benchmarks import datasets, research, research_workflow, versionqa_sources, wikimedia
 from prima_act.benchmarks.data import citation, source
 
 
@@ -45,6 +46,24 @@ def test_report_rejects_altered_receipt(tmp_path):
     path.write_bytes(encode(record))
     with pytest.raises(ValueError, match="receipt differs"):
         research.receipt(path)
+
+
+@pytest.mark.parametrize(("pin_status", "input_status"), [("PASS", "PASS"), ("FAIL", "FAIL"), ("NOT RUN", "BLOCKED")])
+def test_scoped_readiness_requires_its_pins_without_inheriting_unrelated_inputs(tmp_path, monkeypatch, pin_status, input_status):
+    model = tmp_path / "models-cuda.json"
+    model.write_bytes(b"fixture")
+    monkeypatch.setattr(research_workflow.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+    monkeypatch.setattr(research_workflow, "verify_bundle", lambda *_: {})
+    monkeypatch.setattr(research_workflow, "model_files", lambda *_: model)
+    monkeypatch.setattr(research_workflow, "verify_saved", lambda *_: {})
+    options = SimpleNamespace(mode="Verify", offline=True, data=tmp_path, run_root=tmp_path, device="cuda",
+                              card=["B08a"], preparation_seconds=30)
+    record = research_workflow.assess(options, {"versionqa-legal/README.md": {"hash_verified": pin_status}}, tmp_path)
+    assert record["checked_cards"] == ("B08a",) and record["attested_cards"] is None
+    assert record["scoped_study"]["inputs_verified"]["status"] == input_status
+    assert "prepared WikiFactDiff" not in record["scoped_study"]["inputs_verified"]["required"]
+    assert record["scoped_study"]["approved_to_run"]["status"] != "PASS"
+    assert record["stages"]["strict research readiness"]["status"] == "BLOCKED"
 
 
 def test_versionqa_coordinates_round_trip_unicode_and_reject_ambiguity():
