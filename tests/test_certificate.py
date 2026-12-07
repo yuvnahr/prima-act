@@ -9,7 +9,7 @@ from threading import Event, Thread
 
 import pytest
 
-from prima_act.benchmarks import cells
+from prima_act.benchmarks import cells, paired_study
 from prima_act.benchmarks.authority import Authority
 from prima_act.benchmarks.certificate import DIMENSIONS, PROFILE, configuration, with_certificate
 from prima_act.benchmarks.data import citation, source
@@ -109,6 +109,44 @@ def controlled(events, arm, caps=CAPS, *, engine=None, on_phase=None, stagger=Fa
 
 def truth(_demand, latest, _eligible):
     return dict(aliases=["P2" if "new-0" in latest else "P1"], support_sets=[[citation(latest["s000"])]])
+
+
+def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
+    class Reader(Model):
+        def reader_ids(self, prompt):
+            return list(range(self.count(prompt)))
+
+        def generate(self, prompt, max_new_tokens, *, expected_ids=None):
+            assert expected_ids is None or expected_ids == self.reader_ids(prompt)
+            return super().generate(prompt, max_new_tokens) | {"stop": "eos"}
+
+    stream, family, offer = (digest(value.encode()) for value in ("private stream", "private family", "private offer"))
+    demand = dict(DEMAND, id=offer, group=family, stratum="stable", deadline=750_000_000)
+    public = dict(schema=2, purpose="paired-strict-estimation", schedule="open-loop", initial=RECORDS,
+                  blocks=[dict(id=stream, source_families=[family], demands=[demand], events=[], seed=17,
+                               window_ns=demand["deadline"], order=list(paired_study.CROSSED_ARMS))])
+    record = RECORDS[0]
+    snapshot = digest(encode([[record["source_id"], record["revision"], record["sha256"]]]))
+    truth_path = tmp_path / "truth.json"
+    gold = truth(demand, {record["source_id"]: record}, None) | {"provenance": "synthetic independent scoring fixture"}
+    private = dict(schema=1, cases={offer: dict(demand_sha256=digest(encode([family, demand["question"]])),
+                                               sources=[record["source_id"]], by_snapshot={snapshot: gold})})
+    truth_path.write_bytes(encode(private))
+    registration = dict(mode="estimation", status="frozen", model=Model.provenance, reader_output_cap=48,
+                        min_alternate_reader_ns=0, independent_groups=1, caps=dict(CAPS, certificate_pairs=0),
+                        data={"public_sha256": digest(encode(public)), "truth_sha256": digest(encode(private))})
+    grid = paired_study.study_grid(public, registration)
+    cells.seal(tmp_path, "grid.json", grid)
+    sessions = tmp_path / "executions"
+    sessions.mkdir()
+    session = "a" * 32
+    cells.seal(sessions, f"{session}.json", dict(session=session, grid_sha256=digest(encode(grid))))
+    result = paired_study.run_study(public, registration, tmp_path, Serving(Reader(), Native()), session)
+    assert result["cells"] == 8
+    report = paired_study.audit_study(public, registration, truth_path, tmp_path)
+    assert report["analysis"] == "cluster-estimation-v3" and report["audited_cells"] == report["offered_cells"] == 8
+    assert report["depth_by_reuse"]["bounds"] == [0, 0]
+    assert all(row["ties"] == 1 and row["outcomes"]["candidate"]["strict"] == 1 for row in report["estimates"])
 
 
 def audit(trace, demands, events, arm, caps=CAPS):

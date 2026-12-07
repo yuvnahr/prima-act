@@ -23,13 +23,16 @@ from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
 
 POLICIES = {"restart": None, "coupled": "legacy", "independent": "independent-v2",
             "reader": "reader-only-v2", "retrieval": "retrieval-only-v2"}
+CROSSED_ARMS = ({f"fixed32-{policy}": ("fixed32", policy) for policy in POLICIES}
+                | {f"full100-{policy}": ("full100", policy) for policy in ("restart", "independent")}
+                | {"prefix-c": ("prefix", "c")})
 OPAQUE = re.compile(r"[0-9a-f]{64}")
 SCORING_SEAL = "scoring-input.json"
 
 
 def study_grid(public, registration):
     """Construct the paid grid from only the frozen public stream inputs."""
-    require(type(public["schema"]) is int and public["schema"] == 1 and public["purpose"] == "paired-strict-estimation"
+    require(type(public["schema"]) is int and public["schema"] in (1, 2) and public["purpose"] == "paired-strict-estimation"
             and public.keys() == {"schema", "purpose", "schedule", "initial", "blocks"}
             and public["schedule"] in {"open-loop", "natural", "scaled-natural"}, "unknown or nonpublic study input")
     require(registration["mode"] == "estimation" and registration["status"] == "frozen" and
@@ -45,15 +48,20 @@ def study_grid(public, registration):
             "invalid frozen study caps")
     blocks = public["blocks"]
     require(blocks and len({row["id"] for row in blocks}) == len(blocks), "duplicate or empty stream blocks")
+    crossed = public["schema"] == 2
+    roster = CROSSED_ARMS if crossed else POLICIES
+    block_fields = {"id", "demands", "events", "order", "source_families", "window_ns", "seed"}
+    if not crossed:
+        block_fields.add("retrieval")
     histories, demand_identity = [], {}
     for block in blocks:
-        name, offers, events, depth = block["id"], block["demands"], block["events"], block["retrieval"]
-        require(block.keys() == {"id", "demands", "events", "retrieval", "order", "source_families", "window_ns", "seed"}
-                and OPAQUE.fullmatch(name) and depth in {"fixed32", "full100"} and type(block["seed"]) is int
+        name, offers, events = block["id"], block["demands"], block["events"]
+        require(block.keys() == block_fields and (crossed or block["retrieval"] in {"fixed32", "full100"})
+                and OPAQUE.fullmatch(name) and type(block["seed"]) is int
                 and type(block["window_ns"]) is int and block["window_ns"] > 0 and len(offers) == len({row["id"] for row in offers}) > 0
                 and type(block["source_families"]) is list and block["source_families"]
                 and all(OPAQUE.fullmatch(value) for value in block["source_families"])
-                and len(block["order"]) == len(POLICIES) and set(block["order"]) == POLICIES.keys(), "invalid stream or policy roster")
+                and len(block["order"]) == len(roster) and set(block["order"]) == roster.keys(), "invalid stream or policy roster")
         for row in offers:
             require(row.keys() == {"id", "group", "question", "arrival", "deadline", "stratum"}
                     and OPAQUE.fullmatch(row["id"]) and OPAQUE.fullmatch(row["group"]) and type(row["question"]) is str
@@ -77,14 +85,15 @@ def study_grid(public, registration):
     result = []
     corpus_pin, registration_pin = digest(encode(records)), digest(encode(registration))
     for block in blocks:
-        name, offers, events, depth = block["id"], block["demands"], block["events"], block["retrieval"]
-        for policy in block["order"]:
-            selected = POLICIES[policy]
+        name, offers, events = block["id"], block["demands"], block["events"]
+        for arm_key in block["order"]:
+            depth, policy = CROSSED_ARMS[arm_key] if crossed else (block["retrieval"], arm_key)
+            selected = POLICIES.get(policy)
             settings = dict(V2_POLICY, min_reader_ns=registration["min_alternate_reader_ns"], strict_reuse=selected is not None)
             if selected not in {None, "legacy"}:
                 settings["reuse_policy"] = selected
-            arm = dict(ARMS["B"], retrieval=depth, scoring_profile=PROFILE, serving_v2=settings)
-            result.append(dict(key=f"{name}-{policy}", arm_name=policy, block=name, group=groups[name], seed=block["seed"],
+            arm = dict(ARMS["C" if policy == "c" else "B"], retrieval=depth, scoring_profile=PROFILE, serving_v2=settings)
+            result.append(dict(key=f"{name}-{arm_key}", arm_name=policy, block=name, group=groups[name], seed=block["seed"],
                                arm=arm, events=events, demands=offers, caps=caps, model=registration["model"],
                                reader_output_cap=registration["reader_output_cap"], certificate=configuration(arm, caps),
                                registration_sha256=registration_pin, corpus_sha256=corpus_pin,
@@ -131,64 +140,110 @@ def reader_estimates(rows, weights, draws, seed):
 
 def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
     require(type(draws) is int and draws > 0 and type(seed) is int, "invalid frozen analysis draws or seed")
-    by_arm = {(row["block"], row["arm_name"]): row for row in grid}
+    by_arm = defaultdict(dict)
+    for row in grid:
+        cohort = by_arm[row["arm"]["retrieval"], row["arm_name"]]
+        require(row["block"] not in cohort, "duplicate paired study cell")
+        cohort[row["block"]] = row
+    depths = sorted({depth for depth, _ in by_arm})
+    comparisons = (("restart", "independent"), ("restart", "reader"), ("restart", "coupled"),
+                   ("restart", "retrieval"), ("reader", "independent"), ("coupled", "independent"))
+    contrasts = [((depth, reference), (depth, candidate)) for reference, candidate in comparisons for depth in depths
+                 if (depth, reference) in by_arm and (depth, candidate) in by_arm]
+    if ("prefix", "c") in by_arm:
+        contrasts += [(("fixed32", policy), ("full100", policy)) for policy in ("restart", "independent")]
+        contrasts += [((depth, "restart"), ("prefix", "c")) for depth in ("fixed32", "full100")]
     output = []
-    for reference, candidate in (("restart", "independent"), ("restart", "reader"), ("restart", "coupled"),
-                                 ("restart", "retrieval"), ("reader", "independent"), ("coupled", "independent")):
-        for retrieval in sorted({spec["arm"]["retrieval"] for spec in grid}):
-            rows = []
-            for baseline in (spec for spec in grid if spec["arm_name"] == reference and spec["arm"]["retrieval"] == retrieval):
-                tested = by_arm[baseline["block"], candidate]
-                require(tested["demands"] == baseline["demands"] and tested["events"] == baseline["events"], "unmatched paired schedule")
-                for offer in baseline["demands"]:
-                    a, b = (scores.get((spec["key"], offer["id"])) for spec in (baseline, tested))
-                    rows.append(dict(block=baseline["group"], stratum=offer["stratum"], base=a, candidate=b))
-            if weights is not None:
-                strata = {row["stratum"] for row in rows}
-                require(strata == weights.keys() and all(type(w) in (int, float) and isfinite(w) and w > 0 for w in weights.values())
-                        and abs(sum(weights.values()) - 1) < 1e-9, "frozen mixture does not cover the offered strata")
-            assigned = defaultdict(list)
-            for row in rows:
-                assigned[row["stratum"] if weights else "all"].append(row)
-            mixture = weights or {"all": 1}
-            block_sizes = Counter(row["block"] for row in rows)
-            winning_blocks = Counter()
-            complete, wins, losses, low, high, block_low, block_high = [], 0, 0, 0.0, 0.0, 0.0, 0.0
-            for stratum, pairs in assigned.items():
-                weight = mixture[stratum] / len(pairs)
-                for pair in pairs:
-                    a, b = (pair[key]["strict"] if pair[key] is not None else None for key in ("base", "candidate"))
-                    lower = (b or 0) - (a if a is not None else 1)
-                    upper = (b if b is not None else 1) - (a or 0)
-                    low += weight * lower
-                    high += weight * upper
-                    block_weight = 1 / (len(block_sizes) * block_sizes[pair["block"]])
-                    block_low += block_weight * lower
-                    block_high += block_weight * upper
-                    if a is not None and b is not None:
-                        wins += b > a
-                        losses += b < a
-                        if b > a:
-                            winning_blocks[pair["block"]] += 1
-                        complete.append(dict(block=pair["block"], stratum=stratum, delta=b - a, weight=1))
-            interval = None
-            if len(complete) == len(rows) and wins + losses:
-                interval = estimated_interval(complete, weights, draws, seed)
-            outcomes = {}
-            for role in ("base", "candidate"):
-                observed = [pair[role] for pair in rows if pair[role] is not None]
-                outcomes[role] = dict(observed=len(observed), strict=sum(row["strict"] == 1 for row in observed),
-                                      operational=sum(row.get("operational") is True for row in observed),
-                                      semantic_harm=sum(row.get("semantic_harm") is True for row in observed),
-                                      unresolved_semantic=sum(row.get("semantic_harm") is None for row in observed))
-            output.append(dict(retrieval=retrieval, reference=reference, candidate=candidate, offered_pairs=len(rows),
-                               observed_pairs=len(complete), independent_groups=len({row["block"] for row in rows}),
-                               wins=wins, losses=losses, ties=len(complete) - wins - losses, bounds=[low, high], outcomes=outcomes,
-                               yield_estimand="fixed stratum mixture" if weights else "equal offered pairs",
-                               equal_block_bounds=[block_low, block_high], winning_blocks=len(winning_blocks),
-                               largest_block_win_share=max(winning_blocks.values()) / wins if wins else None,
-                               bootstrap=interval, **reader_estimates(rows, weights, draws, seed)))
+    for base, target in contrasts:
+        retrieval, reference = base
+        target_depth, candidate = target
+        require(by_arm[base].keys() == by_arm[target].keys(), "unmatched paired blocks")
+        rows = []
+        for block, baseline in by_arm[base].items():
+            tested = by_arm[target][block]
+            require(tested["demands"] == baseline["demands"] and tested["events"] == baseline["events"], "unmatched paired schedule")
+            for offer in baseline["demands"]:
+                a, b = (scores.get((spec["key"], offer["id"])) for spec in (baseline, tested))
+                rows.append(dict(block=baseline["group"], stratum=offer["stratum"], base=a, candidate=b))
+        if weights is not None:
+            strata = {row["stratum"] for row in rows}
+            require(strata == weights.keys() and all(type(w) in (int, float) and isfinite(w) and w > 0 for w in weights.values())
+                    and abs(sum(weights.values()) - 1) < 1e-9, "frozen mixture does not cover the offered strata")
+        assigned = defaultdict(list)
+        for row in rows:
+            assigned[row["stratum"] if weights else "all"].append(row)
+        mixture = weights or {"all": 1}
+        block_sizes = Counter(row["block"] for row in rows)
+        winning_blocks = Counter()
+        complete, wins, losses, low, high, block_low, block_high = [], 0, 0, 0.0, 0.0, 0.0, 0.0
+        for stratum, pairs in assigned.items():
+            weight = mixture[stratum] / len(pairs)
+            for pair in pairs:
+                a, b = (pair[key]["strict"] if pair[key] is not None else None for key in ("base", "candidate"))
+                lower = (b or 0) - (a if a is not None else 1)
+                upper = (b if b is not None else 1) - (a or 0)
+                low += weight * lower
+                high += weight * upper
+                block_weight = 1 / (len(block_sizes) * block_sizes[pair["block"]])
+                block_low += block_weight * lower
+                block_high += block_weight * upper
+                if a is not None and b is not None:
+                    wins += b > a
+                    losses += b < a
+                    if b > a:
+                        winning_blocks[pair["block"]] += 1
+                    complete.append(dict(block=pair["block"], stratum=stratum, delta=b - a, weight=1))
+        interval = None
+        if len(complete) == len(rows) and wins + losses:
+            interval = estimated_interval(complete, weights, draws, seed)
+        outcomes = {}
+        for role in ("base", "candidate"):
+            observed = [pair[role] for pair in rows if pair[role] is not None]
+            outcomes[role] = dict(observed=len(observed), strict=sum(row["strict"] == 1 for row in observed),
+                                  operational=sum(row.get("operational") is True for row in observed),
+                                  semantic_harm=sum(row.get("semantic_harm") is True for row in observed),
+                                  unresolved_semantic=sum(row.get("semantic_harm") is None for row in observed))
+        result = dict(retrieval=retrieval, reference=reference, candidate=candidate, offered_pairs=len(rows),
+                      observed_pairs=len(complete), independent_groups=len(block_sizes),
+                      wins=wins, losses=losses, ties=len(complete) - wins - losses, bounds=[low, high], outcomes=outcomes,
+                      yield_estimand="fixed stratum mixture" if weights else "equal offered pairs",
+                      equal_block_bounds=[block_low, block_high], winning_blocks=len(winning_blocks),
+                      largest_block_win_share=max(winning_blocks.values()) / wins if wins else None,
+                      bootstrap=interval, **reader_estimates(rows, weights, draws, seed))
+        if target_depth != retrieval:
+            result["candidate_retrieval"] = target_depth
+        output.append(result)
     return output
+
+
+def depth_by_reuse(grid, scores, *, weights, draws, seed):
+    """Estimate the same-offer Full100 reuse effect minus the fixed32 effect."""
+    cells = {(spec["block"], spec["arm"]["retrieval"], spec["arm_name"]): spec for spec in grid}
+    endpoints = (("fixed32", "restart", 1), ("fixed32", "independent", -1),
+                 ("full100", "restart", -1), ("full100", "independent", 1))
+    rows = []
+    for (block, depth, name), base in cells.items():
+        if (depth, name) != ("fixed32", "restart"):
+            continue
+        trials = [(cells[block, retrieval, policy], sign) for retrieval, policy, sign in endpoints]
+        require(all(spec["demands"] == base["demands"] and spec["events"] == base["events"]
+                    and spec["group"] == base["group"] for spec, _ in trials), "unmatched crossed interaction schedule")
+        for offer in base["demands"]:
+            terms = [(scores.get((spec["key"], offer["id"]), {}).get("strict"), sign) for spec, sign in trials]
+            known = sum(value * sign for value, sign in terms if value is not None)
+            missing = [sign for value, sign in terms if value is None]
+            rows.append(dict(block=base["group"], stratum=offer["stratum"], delta=known, weight=1,
+                             lower=known - missing.count(-1), upper=known + missing.count(1), observed=not missing))
+    sizes = Counter(row["stratum"] for row in rows)
+    block_sizes = Counter(row["block"] for row in rows)
+    observed = sum(row["observed"] for row in rows)
+    rates = [weights[row["stratum"]] / sizes[row["stratum"]] if weights else 1 / len(rows) for row in rows]
+    equal_blocks = [1 / (len(block_sizes) * block_sizes[row["block"]]) for row in rows]
+    bounds = [sum(rate * row[key] for rate, row in zip(rates, rows, strict=True)) for key in ("lower", "upper")]
+    equal_block_bounds = [sum(rate * row[key] for rate, row in zip(equal_blocks, rows, strict=True)) for key in ("lower", "upper")]
+    return dict(offered=len(rows), observed=observed, independent_groups=len(block_sizes), bounds=bounds,
+                equal_block_bounds=equal_block_bounds, estimand="fixed stratum mixture" if weights else "equal offered interactions",
+                bootstrap=estimated_interval(rows, weights, draws, seed) if observed == len(rows) else None)
 
 
 @contextmanager
@@ -368,9 +423,12 @@ def score_study(public, registration, truth, out):
                                                   semantic_harm=(None if row["published"] and row["ambiguous"] else
                                                                  row["published"] and (row["correct"] is False or row["complete"] is False)),
                                                   reader_cuda_ns=cuda)
+    weights, draws, seed = (registration.get("mixture"), registration.get("analysis_draws", 1000),
+                            registration.get("analysis_seed", 20261201))
     report = dict(kind="paired-strict-estimation", analysis="cluster-estimation-v2", cohort=public["schedule"],
                   offered_cells=len(grid), audited_cells=len(completed),
-                  estimates=paired_estimates(grid, scored, weights=registration.get("mixture"),
-                                             draws=registration.get("analysis_draws", 1000), seed=registration.get("analysis_seed", 20261201)))
+                  estimates=paired_estimates(grid, scored, weights=weights, draws=draws, seed=seed))
+    if public["schema"] == 2:
+        report.update(analysis="cluster-estimation-v3", depth_by_reuse=depth_by_reuse(grid, scored, weights=weights, draws=draws, seed=seed))
     seal(out, "report.json" if len(completed) == len(grid) else "partial-report.json", report)
     return report

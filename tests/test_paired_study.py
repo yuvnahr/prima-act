@@ -98,6 +98,48 @@ def test_paired_yield_and_reader_cuda_use_the_frozen_mixture_and_offer_roster():
     assert result["reader_cuda_ns_per_offer_delta"] == 0 and result["reader_cuda_ratio"] is None
 
 
+def test_crossed_depths_and_adaptive_c_share_offers_and_bound_missing_interactions():
+    arms = paired_study.CROSSED_ARMS
+    records = [source(str(i), "1", f"Public record {i}.", "2020-01-01") for i in range(100)]
+    blocks = []
+    for i in range(3):
+        name, family, offer = (digest(f"{role}-{i}".encode()) for role in ("stream", "family", "offer"))
+        order = list(arms)
+        blocks.append(dict(id=name, events=[], source_families=[family], window_ns=10, seed=i,
+                           order=order[i:] + order[:i], demands=[dict(id=offer, group=family, question=f"Question {i}?",
+                               arrival=0, deadline=10, stratum="early" if i == 0 else "late")]))
+    public = dict(schema=2, purpose="paired-strict-estimation", schedule="open-loop", initial=records, blocks=blocks)
+    registration = dict(mode="estimation", status="frozen", data={"public_sha256": digest(encode(public))},
+                        caps=LIMITS | {"certificate_pairs": 0}, model={"device": "fixture"}, reader_output_cap=48,
+                        min_alternate_reader_ns=0, independent_groups=3)
+    grid = study_grid(public, registration)
+    assert len(grid) == 24
+    assert all(len([cell for cell in grid if cell["block"] == block["id"]]) == 8 for block in blocks)
+    adaptive = [spec for spec in grid if spec["arm_name"] == "c"]
+    assert all(spec["arm"]["retrieval"] == "prefix" and spec["arm"]["recheck"]
+               and not spec["arm"]["serving_v2"]["strict_reuse"] for spec in adaptive)
+    scores = {(spec["key"], spec["demands"][0]["id"]): {"strict": int(
+                  spec["arm"]["retrieval"] == "full100" or spec["arm_name"] == "independent" or
+                  (spec["arm_name"] == "c" and spec["seed"] != 1))} for spec in grid}
+    estimates = paired_estimates(grid, scores)
+    c = next(row for row in estimates if row["candidate"] == "c" and row["retrieval"] == "fixed32")
+    assert c["candidate_retrieval"] == "prefix" and c["wins"] == 2 and c["offered_pairs"] == c["observed_pairs"] == 3
+    full = next(row for row in estimates if row["reference"] == row["candidate"] == "restart")
+    assert full["candidate_retrieval"] == "full100" and full["bounds"] == [1, 1]
+    weights = {"early": 0.5, "late": 0.5}
+    estimate = paired_study.depth_by_reuse(grid, scores, weights=weights, draws=64, seed=7)
+    assert estimate["bounds"] == [-1, -1] and estimate["independent_groups"] == 3
+    missing = next(spec for spec in grid if spec["seed"] == 0 and spec["key"].endswith("full100-independent"))
+    scores.pop((missing["key"], missing["demands"][0]["id"]))
+    estimate = paired_study.depth_by_reuse(grid, scores, weights=weights, draws=64, seed=7)
+    assert estimate["bounds"] == [-1.5, -1] and estimate["equal_block_bounds"] == pytest.approx([-4 / 3, -1])
+    assert estimate["observed"] == 2 and estimate["offered"] == 3 and estimate["bootstrap"] is None
+    blocks[0]["order"].pop()
+    registration["data"]["public_sha256"] = digest(encode(public))
+    with pytest.raises(ValueError, match="invalid stream or policy roster"):
+        study_grid(public, registration)
+
+
 def test_resume_repeats_all_arms_in_an_interruptible_block(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

@@ -122,6 +122,8 @@ For the legacy WikiFactDiff calibration, freeze, primary and secondary commands,
 
 For the independent paired study, the custodian supplies a frozen public schedule and a separate truth file. The public plan contains only opaque offer and family IDs, questions, source bytes, arrivals, deadlines, edits, retrieval depth, and randomized arm order. The registration pins both files and sets `execution.wall_seconds` and `execution.minimum_output_free_bytes`. The private truth file has schema 1 and an exact offer `cases` map. Each case binds `demand_sha256` to the canonical `[family, question]`, lists sorted governing `sources`, and maps signed-off snapshots to answer aliases, citation support sets and independent provenance. The snapshot key hashes canonical `[source, revision, source_sha256]` triples with `null` for missing revision and hash. Preserve absent or unresolved labels in the analysis bounds.
 
+Use public schedule schema 2 for the crossed study. Each block's frozen `order` contains the eight arm IDs in the template and supplies the same offers and edits to every arm. Depth comes from each arm ID. The five fixed32 controls isolate retry stages. Full100 repeats restart and independent reuse, and `prefix-c` applies C's adaptive retrieval under the shared strict serving policy. The scorer estimates the reuse-by-depth interaction on each common offer and retains bounded outcomes for incomplete blocks. The narrow schema 1 design takes a single `retrieval` per block and five policy IDs. [Crossed estimation template](../configs/final-estimation-template-v2.json)
+
 ```powershell
 $paired = @('-m', 'prima_act.benchmarks', 'paired-study', '--public', $publicSchedule,
     '--truth', $privateTruth, '--registration', $estimationRegistration, '--out', $newPrivateRun,
@@ -134,6 +136,8 @@ Wait for independent authorization before the next commands. A Windows Job Objec
 Finish any measurement recovery before `--audit-only`. The audit seals the available completed blocks and the expected truth digest in `scoring-input.json` before reading private truth. The seal closes the run to further inference, including if scoring is interrupted. Rerun `--audit-only` to finish scoring from the same closure.
 
 The `cluster-estimation-v2` report keeps the prescheduled denominator for yield and reader cost. It reports equal-block yield bounds separately. If the registration fixes a stratum mixture, apply it to both yield and reader CUDA means and ratios within each resample. Actual reader CUDA totals remain physical totals. Incomplete physical cost measurements and zero reference time leave the ratio unavailable. Use `analysis_draws` and `analysis_seed` in the frozen registration to reproduce the interval, leave-one-group-out range and uncertainty suppression. Concurrent audit and model execution on the same Windows output directory fail the study lock.
+
+The `cluster-estimation-v3` report adds cross-depth and adaptive-C contrasts to those paired estimates. It separately reports the Full100 reuse effect minus the fixed32 reuse effect, using the four paired outcomes for each offer. Its interval resamples connected groups when all four outcomes are available throughout the study. The missing-outcome bounds use every scheduled offer.
 
 ```powershell
 $authorization = @('--study-attestation', $approvedScope, '--study-attestation-sha256', $trustedScopeSha256)
