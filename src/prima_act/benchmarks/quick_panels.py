@@ -192,7 +192,7 @@ def run_natural(args, state, serving, design):
             label = natural_label(labels)
         return label
 
-    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], labels_for, serving, defer_scoring=True)
+    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], labels_for, serving)
     return dict(cells=items, omitted=omitted, review_manifest_sha256=manifest_sha,
                 natural_cells=sum(spec["mode"] == "natural" for spec in admitted))
 

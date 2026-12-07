@@ -138,6 +138,28 @@ def test_direct_protected_cli_denies_absent_attestation_before_worker_start(tmp_
     assert not out.exists()
 
 
+def test_secondary_requires_independent_checks_for_held_out_scoring(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "untouched"
+    plan = {"scope": ["B09"], "plan": {"operations": {"secondary": {}}}}
+    monkeypatch.setattr(benchmark_cli, "open_attestation", lambda *_: (plan, tmp_path))
+    monkeypatch.setattr(benchmark_cli.subprocess, "check_output", lambda argv, **_: "1" * 40 if "rev-parse" in argv else b"")
+
+    def attestation(_approved, _root, name, **_):
+        if name == "independent semantic reviews":
+            raise FileNotFoundError("independent semantic review receipt missing")
+        return {"identity_frame_sha256": "2" * 64}
+
+    monkeypatch.setattr(benchmark_cli, "attested_stage", attestation)
+    monkeypatch.setattr(benchmark_cli, "serving_worker", lambda *_: pytest.fail("unreviewed workload reached inference"))
+    monkeypatch.setattr("sys.argv", ["benchmarks", "secondary", "--card", "B09", "--prepared", str(tmp_path),
+                                   "--registration", "absent-registration", "--models", "absent-models",
+                                   "--worker-python", "absent-worker", "--device", "cpu", "--out", str(out)])
+    with pytest.raises(SystemExit) as exit_info:
+        benchmark_cli.main()
+    assert exit_info.value.code == 1 and "independent semantic review receipt missing" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_reviewed_correction_requires_a_separate_import_pin_before_worker(tmp_path, monkeypatch, capsys):
     out = tmp_path / "untouched"
     monkeypatch.setattr("sys.argv", ["benchmarks", "correction", "--prepared", str(tmp_path),

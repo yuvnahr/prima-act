@@ -1,6 +1,7 @@
 """Budgeted research work using development inputs and normal paid callbacks."""
 import argparse
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from random import Random
 from time import perf_counter, process_time_ns
@@ -8,7 +9,7 @@ from time import perf_counter, process_time_ns
 from ..native import Native
 from ..wire import digest, encode, require
 from .__main__ import add_worker_arguments, serving_worker
-from .cells import materialize_cell, primary_blocks, score_cell, seal
+from .cells import materialize_cell, primary_blocks, score_cell, seal, verify_cell
 from .components import BEIR_PROFILES, correction_panel
 from .correction_io import open_correction_import
 from .data import file_hash, write_json
@@ -159,25 +160,27 @@ def matched_specs(card, units, design, index, size):
     return [dict(spec, block=f"{index:03d}-{spec['block']}") for spec in specs]
 
 
-def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None, defer_scoring=False):
+def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None):
     if previous_grid:
         require((previous_grid / "grid.json").read_bytes() == encode(specs), "secondary retry has different grid inputs")
     seal(out, "grid.json", specs)
-    def capture():
-        for spec in specs:
-            path = out / spec["key"]
-            records = corpus_for(spec)
-            previous = previous_grid / spec["key"] if previous_grid else None
-            if previous and (previous / "sealed.json").is_file():
-                require((previous / "inputs.json").read_bytes() == encode(spec), "secondary prior seal input differs")
-                path = previous
-            else:
-                serving = reference if spec["worker"] == "registered" else start_alternate()
-                materialize_cell(path, spec, records, serving)
-            yield spec, path, records
+    captured = []
+    for spec in specs:
+        path = out / spec["key"]
+        records = corpus_for(spec)
+        previous = previous_grid / spec["key"] if previous_grid else None
+        if previous and (previous / "sealed.json").is_file():
+            require((previous / "inputs.json").read_bytes() == encode(spec), "secondary prior seal input differs")
+            verify_cell(previous, records)
+            path = previous
+        else:
+            serving = reference if spec["worker"] == "registered" else start_alternate()
+            materialize_cell(path, spec, records, serving)
+        captured.append((spec, path))
 
     summaries = []
-    for spec, path, records in list(capture()) if defer_scoring else capture():
+    for spec, path in captured:
+        records = corpus_for(spec)
         score = score_cell(path, records, labels_for(spec))
         trace = read(path / "trace.json")
         summaries.append(dict(key=spec["key"], arm=spec["arm_name"], block=spec["block"], seed=spec["seed"],
@@ -187,11 +190,10 @@ def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alterna
 
 
 def run_matched(args, design, serving):
-    root = verify_partition(args.development, "comparison")
+    root = verify_partition(args.development, "comparison", public_only=True)
     records = read(root / "corpus.public.json")
     public = read(root / "development.public.json")
     units = select_units(public, len(public["units"]), seed=SEED)
-    labels = wiki_labels(root / "development.truth.json")
     specs = matched_specs(args.card, units, design, args.index, args.count)
     alternate = None
     if args.card == "B11" and args.alternate_models:
@@ -214,9 +216,14 @@ def run_matched(args, design, serving):
             alternate_serving = Serving(worker, serving.native)
         return alternate_serving
 
+    @cache
+    def labels():
+        verify_partition(args.development, "comparison")
+        return wiki_labels(root / "development.truth.json")
+
     args.out.mkdir()
     summaries = execute_grid(args.out, specs, lambda spec: cell_corpus(spec, records),
-                             lambda spec: cell_labels(spec, labels), serving, start_alternate=start_alternate,
+                             lambda spec: cell_labels(spec, labels()), serving, start_alternate=start_alternate,
                              previous_grid=args.previous_grid)
     result = dict(purpose=PURPOSE, cells=summaries, alternate=alternate)
     if alternate_serving:

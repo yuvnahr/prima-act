@@ -20,6 +20,7 @@ from prima_act.benchmarks.quick_process import run_owned
 from prima_act.benchmarks.quick_work import execute_grid, verify_partition
 from prima_act.benchmarks.retrieval import rerank
 from prima_act.benchmarks.serve import ARMS, Serving
+from prima_act.benchmarks.terminal_audit import partial_terminals
 from prima_act.native import Native
 from prima_act.wire import digest, encode, read_json, require
 
@@ -162,7 +163,7 @@ def specs(phase, units, records, serving):
 def measured(args):
     partition = "baseline" if args.phase == "pilot" else "comparison"
     final = args.phase == "final-development"
-    root = verify_partition(args.development, partition, public_only=final)
+    root = verify_partition(args.development, partition, public_only=True)
     records = read_json((root / "corpus.public.json").read_bytes())
     units = {row["id"]: row for row in read_json((root / "development.public.json").read_bytes())["units"]}
     plan_path = FINAL_PLAN if final else MATCHED_PLAN
@@ -171,7 +172,7 @@ def measured(args):
         serving = Serving(worker, Native(args.library))
         if args.phase != "pilot":
             # Each comparison process begins with the same out-of-sample warm-up.
-            pilot_root = verify_partition(args.development, "baseline", public_only=final)
+            pilot_root = verify_partition(args.development, "baseline", public_only=True)
             pilot_units = {row["id"]: row for row in read_json(
                 (pilot_root / "development.public.json").read_bytes())["units"]}
             sample = (select_units({"units": list(pilot_units.values())}, 1, seed=plan["warmup_seed"])[0]
@@ -189,8 +190,7 @@ def measured(args):
 
         @cache
         def offline_labels():
-            if final:
-                verify_partition(args.development, partition)
+            verify_partition(args.development, partition)
             return wiki_labels(root / "development.truth.json")
 
         execute_grid(args.out, cases, lambda _: records, lambda _: offline_labels(), serving)
@@ -312,6 +312,35 @@ def verify_execution_manifest(path, current):
     return file_hash(path)
 
 
+def report_only(args, plan_path, final):
+    root = verify_partition(args.development, "comparison", public_only=True)
+    records = read_json((root / "corpus.public.json").read_bytes())
+    grid = read_json((args.out / "grid.json").read_bytes())
+    require(grid and all(cell["plan_sha256"] == file_hash(plan_path) for cell in grid), "matched plan bytes differ from the grid")
+    if final:
+        coverage = []
+        for spec in grid:
+            key = spec["key"]
+            require(key == f"{spec['block']}-{spec['arm_name']}" and key.isascii()
+                    and all(part.isalnum() for part in key.split("-")), "invalid final diagnostic cell key")
+            target = args.out / key
+            status = "PARTIAL" if target.exists() else "NOT RUN"
+            if (target / "sealed.json").is_file():
+                require((target / "inputs.json").read_bytes() == encode(spec), "final diagnostic cell differs from the grid")
+                verify_cell(target, records)
+                status = "AUDITED"
+            coverage.append(dict(key=key, offered=len(spec["demands"]), status=status, **partial_terminals(target, spec)))
+        if any(cell["status"] != "AUDITED" for cell in coverage):
+            seal(args.out, "report-partial.json", dict(truth_status="UNJOINED", cells=coverage,
+                                                       offered=sum(cell["offered"] for cell in coverage)))
+            return 2
+    verify_partition(args.development, "comparison")
+    labels = wiki_labels(root / "development.truth.json")
+    report = regenerate(args.out, records, labels, contrasts=FINAL_CONTRASTS if final else MATCHED_CONTRASTS)
+    seal(args.out, "report-offline.json", report)
+    return 2 if report["integrity"]["incomplete_cells"] else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=PHASES)
@@ -337,14 +366,7 @@ def main():
             "experiment input pins differ")
     if args.report_only:
         require(plan and not args.resume and not args.owned_child, "offline report requires the matched phase")
-        root = verify_partition(args.development, "comparison")
-        records = read_json((root / "corpus.public.json").read_bytes())
-        labels = wiki_labels(root / "development.truth.json")
-        grid = read_json((args.out / "grid.json").read_bytes())
-        require(all(cell["plan_sha256"] == file_hash(plan_path) for cell in grid), "matched plan bytes differ from the grid")
-        report = regenerate(args.out, records, labels, contrasts=FINAL_CONTRASTS if final else MATCHED_CONTRASTS)
-        seal(args.out, "report-offline.json", report)
-        return 2 if report["integrity"]["incomplete_cells"] else 0
+        return report_only(args, plan_path, final)
     seconds = args.seconds if args.seconds is not None else PHASES[args.phase]
     require(0 < seconds <= PHASES[args.phase], "requested duration exceeds the fixed phase ceiling")
     context = None

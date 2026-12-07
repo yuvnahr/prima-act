@@ -77,7 +77,7 @@ def authorize_protected(args):
         require(args.estimation_only == (approved["mode"] == "estimation"), "freeze and authorization modes differ")
     reviewed_natural_freeze = name == "freeze" and ("B12" in approved["scope"] or any(
         (args.natural_public, args.natural_truth, args.natural_review_manifest_sha256)))
-    if name in {"primary", "paired-study", "hotpot", "versionqa", "history", "natural"} or reviewed_natural_freeze:
+    if name in {"freeze", "primary", "paired-study", "secondary", "hotpot", "versionqa", "history", "natural"}:
         attested_stage(approved, root, "independent semantic reviews", portable_sha256=None)
     if reviewed_natural_freeze:
         require("B12" in approved["scope"] and args.natural_public and args.natural_truth and args.natural_review_manifest_sha256,

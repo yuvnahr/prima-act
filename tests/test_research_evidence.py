@@ -197,11 +197,68 @@ def test_secondary_recovery_reuses_only_a_prior_seal_bound_to_the_grid(tmp_path,
     monkeypatch.setattr(quick_work, "score_cell", lambda path, *_: visited.append(path)
                         or dict(offered=1, successes=0, rows=[]))
     monkeypatch.setattr(quick_work, "load_metrics", lambda *_: {})
+    monkeypatch.setattr(quick_work, "verify_cell", lambda path, _: path == cell)
     monkeypatch.setattr(quick_work, "materialize_cell", lambda *_: pytest.fail("a sealed cell started again"))
     quick_work.execute_grid(new, [spec], lambda _: [], lambda _: None, None, previous_grid=old)
     assert visited == [cell]
     with pytest.raises(ValueError, match="different grid inputs"):
         quick_work.execute_grid(new, [spec | {"seed": 18}], lambda _: [], lambda _: None, None, previous_grid=old)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_development_grid_joins_truth_after_every_capture(tmp_path, monkeypatch, interrupted):
+    specs = [dict(key=name, arm_name=name, block="block", seed=17, worker="registered") for name in ("a", "b")]
+    calls = []
+
+    def materialize(path, *_):
+        calls.append(path.name)
+        if interrupted and path.name == "b":
+            raise OSError("fixture interruption")
+        path.mkdir()
+        write_json(path / "sealed.json", {})
+        write_json(path / "trace.json", {})
+
+    def labels(_):
+        assert all((tmp_path / spec["key"] / "sealed.json").exists() for spec in specs)
+        calls.append("truth")
+
+    monkeypatch.setattr(quick_work, "materialize_cell", materialize)
+    monkeypatch.setattr(quick_work, "score_cell", lambda *_: dict(offered=1, successes=0, rows=[]))
+    monkeypatch.setattr(quick_work, "load_metrics", lambda *_: {})
+    if interrupted:
+        with pytest.raises(OSError, match="fixture interruption"):
+            quick_work.execute_grid(tmp_path, specs, lambda _: [], labels, None)
+        assert calls == ["a", "b"]
+    else:
+        assert len(quick_work.execute_grid(tmp_path, specs, lambda _: [], labels, None)) == 2
+        assert calls == ["a", "b", "truth", "truth"]
+
+
+def test_interrupted_final_development_report_keeps_truth_unopened(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tools import measure_development_v2 as diagnostic
+
+    plan = tmp_path / "plan.json"
+    write_json(plan, {})
+    write_json(tmp_path / "corpus.public.json", [])
+    spec = dict(key="block-arm", block="block", arm_name="arm", plan_sha256=file_hash(plan), demands=[{"id": "a"}, {"id": "b"}])
+    write_json(tmp_path / "grid.json", [spec])
+    terminals = tmp_path / spec["key"] / "partial-terminals"
+    terminals.mkdir(parents=True)
+    write_json(terminals / (digest(encode("a")) + ".json"), {"id": "a", "artifact": None})
+
+    def verify_public_only(_path, _cohort, *, public_only=False):
+        assert public_only
+        return tmp_path
+
+    monkeypatch.setattr(diagnostic, "verify_partition", verify_public_only)
+    monkeypatch.setattr(diagnostic, "wiki_labels", lambda _: pytest.fail("an incomplete grid opened truth"))
+    assert diagnostic.report_only(SimpleNamespace(development=tmp_path, out=tmp_path), plan, True) == 2
+    report = read_json((tmp_path / "report-partial.json").read_bytes())
+    assert report["truth_status"] == "UNJOINED" and report["offered"] == 2
+    assert report["cells"] == [dict(key=spec["key"], status="PARTIAL", offered=2, terminal_rows=1, success_lower=0, success_upper=1)]
+    assert not (tmp_path / "report-offline.json").exists()
 
 
 def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):
