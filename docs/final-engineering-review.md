@@ -147,3 +147,10 @@ The offline bill of materials verified 84 assets and 10,736,111,470 bytes of dis
 34 public files, both VersionQA original trees, the cached CPU and CUDA model profiles, the cached CUDA alternate
 reader, three build inputs and two private archives. The private archives were verified by their complete ZIP
 digests. The check downloaded zero bytes. [Asset bill](../benchmark-readiness/20261205-final-engineering/asset-bill-v1.json)
+
+The operating exhibit carries 64 rows from the sealed development observations and the planning scenario.
+The recorded open-loop cells delivered 0/12 strict answers at the 1× deadline. Six other load and deadline
+conditions come from an unsigned template and have no observed results. In the separate edit-stress workload,
+0/12 offers published, so harm conditional on publication is unavailable. The MuSiQue display traces the two
+required paragraphs of the single exposed answerable offer. Two Windows regenerations produced identical SVG,
+CSV and JSON bytes. [Operating exhibit and data](../benchmark-readiness/20261205-final-engineering/operating-exhibits.svg) · [CSV](../benchmark-readiness/20261205-final-engineering/operating-observations.csv)

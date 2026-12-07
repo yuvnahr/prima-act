@@ -17,6 +17,7 @@ from beir_evidence import spots as beir_spots, verify_evidence as verify_beir
 from final_asset_bill import verify as verify_asset_bill
 from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, project as project_development, verify as verify_development
 from final_packing_evidence import export as project_packing
+from operating_exhibits import MEMBERS as OPERATING_EXHIBITS, OBSERVATIONS as OPERATING_DATA, verify as verify_operating_exhibits
 
 
 MEMBERS = {"execution-plan.json", "packing-execution-plan.json", "packing-observations.json", "power-simulation.json",
@@ -32,7 +33,8 @@ ASSET_BILL = "asset-bill-v1.json"
 def release_members(schema):
     members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
     return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
-        {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | ({ASSET_BILL} if schema >= 5 else set())
+        {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | (
+        {ASSET_BILL} if schema >= 5 else set()) | (OPERATING_EXHIBITS if schema >= 6 else set())
 
 
 def read(path):
@@ -109,13 +111,15 @@ def manuscript(root, project):
     for row in rows:
         report.append(f"| {row['study']} | {row['endpoint']} | {row['value']} | {row['interpretation']} [Source]({row['source']}) |")
     report += ["", "[Paired transitions and missingness bounds](development/pairs.csv) · [Reader work](development/reader-work.svg)", ""]
+    if (root / OPERATING_DATA).is_file():
+        report.append("[Operating figures](operating-exhibits.svg) · [Source data](operating-observations.csv)\n")
     return csv_bytes(rows), "\n".join(report).encode()
 
 
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5) and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5, 6) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -176,6 +180,8 @@ def verify(root, project, expected=None):
                 "shared-family execution receipt differs from the protocol or result")
     if manifest["schema"] >= 5:
         verify_asset_bill(read(root / ASSET_BILL), root)
+    if manifest["schema"] >= 6:
+        verify_operating_exhibits(root, project)
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -217,7 +223,7 @@ def main():
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
         version = 1
-        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL), 2):
+        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA), 2):
             if (root / filename).is_file():
                 version = schema
         members = release_members(version)

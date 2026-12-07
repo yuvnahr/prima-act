@@ -523,6 +523,10 @@
         "offline_asset_bill": {"source_revision": "eb9a7d3dd31ff7ab53969cdf7116b2e327fd8795",
             "evidence": "asset-bill-v1.json", "verified_assets": 84, "cache_bytes": 10736111470,
             "public_inputs": 34, "restricted_archives_hashed": 2, "network_bytes": 0},
+        "operating_exhibits": {"rows": 64, "open_loop_offers": 12, "open_loop_strict_deliveries": 0,
+            "unmeasured_template_conditions": 6, "edit_stress_offers": 12, "edit_stress_publications": 0,
+            "csv_sha256": "9da4021b37f69547c8e1912f42d7dabff96717b7d4c83bd632a9b96165f0100b",
+            "svg_sha256": "e5c2bb35f2f2b71d3ad7345cf5f2a68ead838014a927f3e90dab32031f1ba1f4"},
         "additional_model_wall_ns": 3690805407900
     },
     "current_blockers": [

@@ -52,6 +52,12 @@ That publisher accepts the existing quick run format. The final-development runn
 
 Regenerate the permitted compact release and manuscript figure from sealed, authorized raw observations. The export verifies the immutable producing plan and regenerates the independent audit before collecting anything for publication.
 
+The operating figure uses the checked public evidence. Rebuild its SVG and exact CSV and JSON source tables with
+`tools/operating_exhibits.py --release benchmark-readiness/20261205-final-engineering --out <new-directory>`.
+The figure labels the observed open-loop sessions, the unsigned template conditions and the opportunity scenario
+separately. The closed stress workload had zero publications. It supplies a coverage observation and gives no
+estimate of harm among future publications.
+
 ```powershell
 & $controller tools/final_evidence.py --run $output --development $development --execution-manifest $execution `
     --out 'runs/verified-public-export'

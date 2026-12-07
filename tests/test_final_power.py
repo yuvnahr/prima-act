@@ -105,3 +105,25 @@ def test_final_release_rejects_a_resealed_unreaped_simulation(tmp_path, monkeypa
     manifest_path.write_bytes(encode(manifest))
     with pytest.raises(ValueError, match="execution receipt differs"):
         verify(release, project)
+
+
+def test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data(tmp_path, monkeypatch):
+    project = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(project / "tools"))
+    from operating_exhibits import DATA, FIGURE, OBSERVATIONS, csv_bytes, observations, render, verify
+
+    release = tmp_path / "copied-release"
+    copytree(project / "benchmark-readiness/20261205-final-engineering", release)
+    payload = observations(project, release)
+    open_loop = [row for row in payload["rows"] if row["endpoint"] == "open_loop"]
+    measured = [row for row in open_loop if row["status"] == "observed"]
+    future = [row for row in open_loop if row["status"] == "unsigned template only"]
+    assert len(measured) == len(future) == 6 and sum(row["offered"] for row in measured) == 12
+    assert all("offered" not in row and row["deadline_multiple"] != 1 for row in future)
+    (release / OBSERVATIONS).write_bytes(encode(payload))
+    (release / DATA).write_bytes(csv_bytes(payload["rows"]))
+    render(release / FIGURE, payload)
+    verify(release, project)
+    (release / DATA).write_bytes(b"changed evidence row")
+    with pytest.raises(ValueError, match="operating exhibit data does not reproduce"):
+        verify(release, project)

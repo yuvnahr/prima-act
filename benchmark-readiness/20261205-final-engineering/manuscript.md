@@ -34,3 +34,5 @@ NR indicates unavailable evidence. Keep each endpoint and cohort separate.
 | Original confirmation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 
 [Paired transitions and missingness bounds](development/pairs.csv) · [Reader work](development/reader-work.svg)
+
+[Operating figures](operating-exhibits.svg) · [Source data](operating-observations.csv)

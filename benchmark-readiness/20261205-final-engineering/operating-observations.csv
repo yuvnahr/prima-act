@@ -1,0 +1,65 @@
+accepted_edits,arm,attainable,attempt,conditional_rescue_needed,controlled_history,deadline_misses,deadline_multiple,endpoint,load_multiple,observation_ns,offered,offered_edits,opportunity,published,queue_p95_ns,reader_cuda_ns_saved,reference_sha256,reranker_pairs_saved,retained,scheduled_edits,semantic_harm,session,source,source_id,spillover_loss,stage,status,strict,upper_gain
+1,C,,,,,2,1,open_loop,0.3,451959613559,2,1,,,2206500,,,,,,,original,bounded development,9010dd7de3e498d1744c56d672c9224b9643411911736407b250a8769de76227,,,observed,0,
+1,B,,,,,2,1,open_loop,0.3,451959613559,2,1,,,771900,,,,,,,original,bounded development,8bbff55027a5c28ec28ca1cd774ef89211d400d0119f034e03bfae485e577b8c,,,observed,0,
+1,C,,,,,2,1,open_loop,0.7,227434984225,2,1,,,846625000,,,,,,,recovery,bounded development,2957cf8fe48204e45bc28f943c969090e4e0cb813db7c127969f0f5177517abb,,,observed,0,
+1,B,,,,,2,1,open_loop,0.7,227434984225,2,1,,,553800,,,,,,,recovery,bounded development,7edfdbfdcf6c0a58367203d490c6575adfaf148963718d9eba1ecaf6ea217b3c,,,observed,0,
+1,C,,,,,2,1,open_loop,1.2,157271037559,2,1,,,11436245700,,,,,,,recovery,bounded development,93131b1332c510986db27217ac7cd64683195369368f42ff54d2198df1c67b3c,,,observed,0,
+1,B,,,,,2,1,open_loop,1.2,157271037559,2,1,,,11269651300,,,,,,,recovery,bounded development,3bc2b5003bd7c5457873c3566bfe2cee5332964ccce0bb82814a0984423ce160,,,observed,0,
+,,,,,,,0.5,open_loop,0.3,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+,,,,,,,2,open_loop,0.3,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+,,,,,,,0.5,open_loop,0.7,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+,,,,,,,2,open_loop,0.7,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+,,,,,,,0.5,open_loop,1.2,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+,,,,,,,2,open_loop,1.2,,,,,,,,,,,,,,unsigned schedule,,,,unsigned template only,,
+12,B-optimized,,,,,,,edit_stress,,227434984225,3,,,0,,,,,,12,0,,bounded development,e17ac949a141ff16cef9f47ffe89eeab71c12a3fb35af0fe0b8142d92df729f3,,,observed,0,
+12,B-strictReuse,,,,,,,edit_stress,,227434984225,3,,,0,,,,,,12,0,,bounded development,8f337415d5348c0c5448fb3da5c25978db67107fc24d452e48308799c1ba0f4b,,,observed,0,
+12,B-cert100,,,,,,,edit_stress,,227434984225,3,,,0,,,,,,12,0,,bounded development,94ae45f32f874fba85f0d4e2c4de901f586d865f4a5008e399316563e077a7cd,,,observed,0,
+12,C-optimized,,,,,,,edit_stress,,227434984225,3,,,0,,,,,,12,0,,bounded development,adeb63594ca434874c4d32a733887a48d6006b468e8bee1f74e7d4caf0124024,,,observed,0,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,corpus,observed,,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,dense,observed,,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,candidates,observed,,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,top_ten,observed,,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,atomized,observed,,
+,rank-only-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,fd23c479b823335203c647643baa8f58d53924b483d4f68ace8bc4b54513d59e,,packed,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,corpus,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,dense,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,candidates,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,top_ten,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,atomized,observed,,
+,legacy,,1,,,,,support,,,2,,,,,,,,2,,,,packing,d633971af16665400c3359a692cdcda936ef7040dfad953b476a6ffd9ba9e751,,packed,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,corpus,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,dense,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,candidates,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,top_ten,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,2,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,atomized,observed,,
+,source-balanced-v1,,1,,,,,support,,,2,,,,,,,,1,,,,packing,eb3ce8f60db207e302d0f66a1ab67a32e8a1b5112ea24b07d2f298ed2e6ac8b3,,packed,observed,,
+,coupled,,,,separating,,,work,,,1,,,,,-71546874,fbf29bb8ef965a9cdd7227b76078aa4b2f96881d96e1bf88b9b7a2fa804dab96,0,,,,,independent reuse,d3ab0e448707519424480c3cb1c8511a7121e18a98b8fb03f1f280ec846af771,,,observed,,
+,independent,,,,separating,,,work,,,1,,,,,29328996094,fbf29bb8ef965a9cdd7227b76078aa4b2f96881d96e1bf88b9b7a2fa804dab96,0,,,,,independent reuse,bc2da38571c50852e5069f61d5a7cb321b851d3593404510c87e9bec87fcfc15,,,observed,,
+,reader,,,,separating,,,work,,,1,,,,,28067447266,fbf29bb8ef965a9cdd7227b76078aa4b2f96881d96e1bf88b9b7a2fa804dab96,0,,,,,independent reuse,57ed5532088e397738bf1a95c63ed42d1666ba64b3051dd10c4258b37e4e3613,,,observed,,
+,retrieval,,,,separating,,,work,,,1,,,,,-1812060547,fbf29bb8ef965a9cdd7227b76078aa4b2f96881d96e1bf88b9b7a2fa804dab96,0,,,,,independent reuse,d03ef074b26e0ab06f4fc9aa010db163d96436cf59ee00a5cd8801bbde0b4bf2,,,observed,,
+,retrieval,,,,unrelated,,,work,,,1,,,,,1523824218,9fb5edbd27756ed12c1de188b66a754a3105f7a0a26fa39b234af964786ef5b0,32,,,,,independent reuse,7d28670499e29d17fc2c1df2e033ed88d2c30d062b490a09603e28976336eada,,,observed,,
+,reader,,,,unrelated,,,work,,,1,,,,,32037441406,9fb5edbd27756ed12c1de188b66a754a3105f7a0a26fa39b234af964786ef5b0,0,,,,,independent reuse,84730aca02e25694326d9882e2a30e1f2d4ee53ba8bf983c426cc5fac00facc2,,,observed,,
+,independent,,,,unrelated,,,work,,,1,,,,,32031673828,9fb5edbd27756ed12c1de188b66a754a3105f7a0a26fa39b234af964786ef5b0,32,,,,,independent reuse,94df64f3fcf35d6441d92c12f1d4efeb4eb6226d5625328cd460658e5a422bf2,,,observed,,
+,coupled,,,,unrelated,,,work,,,1,,,,,31879892578,9fb5edbd27756ed12c1de188b66a754a3105f7a0a26fa39b234af964786ef5b0,32,,,,,independent reuse,43fa463bacdf9998c4c584459b45be8c44444fff96fb59da40cf097667d8e77b,,,observed,,
+,independent,,,,changing,,,work,,,1,,,,,17808593,e3800877d07846c7dd3f0d7f841720fd07b61b26834d491247482f3bb4c14a29,0,,,,,independent reuse,40c6742eb2092981b73980bf5464ec238a2ac2e40db98482e30f32d1d2e99d68,,,observed,,
+,retrieval,,,,changing,,,work,,,1,,,,,-82162109,e3800877d07846c7dd3f0d7f841720fd07b61b26834d491247482f3bb4c14a29,0,,,,,independent reuse,16a1c4d9cd86c54413105eb9af988197b476ff7f7c37389b82e928ef7af7704a,,,observed,,
+,reader,,,,changing,,,work,,,1,,,,,-467050782,e3800877d07846c7dd3f0d7f841720fd07b61b26834d491247482f3bb4c14a29,0,,,,,independent reuse,61740e3b090ff29ee3c091fbefbab8a258885060d14045618fde90e5b73b2042,,,observed,,
+,coupled,,,,changing,,,work,,,1,,,,,-1295277344,e3800877d07846c7dd3f0d7f841720fd07b61b26834d491247482f3bb4c14a29,0,,,,,independent reuse,974300e0b2b5a8a865996a1e4b5e4467f9c99ae9398d8dec80776c7788253812,,,observed,,
+,,False,,,,,,opportunity,,,,,0.0,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.0
+,,False,,,,,,opportunity,,,,,0.0,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,-0.01
+,,False,,,,,,opportunity,,,,,0.0,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,-0.02
+,,False,,3.0,,,,opportunity,,,,,0.01,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.01
+,,False,,4.0,,,,opportunity,,,,,0.01,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,0.0
+,,False,,5.0,,,,opportunity,,,,,0.01,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,-0.01
+,,True,,1.0,,,,opportunity,,,,,0.03,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.03
+,,False,,1.3333333333333333,,,,opportunity,,,,,0.03,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,0.02
+,,False,,1.6666666666666667,,,,opportunity,,,,,0.03,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,0.01
+,,True,,0.6,,,,opportunity,,,,,0.05,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.05
+,,True,,0.8,,,,opportunity,,,,,0.05,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,0.04
+,,True,,1.0,,,,opportunity,,,,,0.05,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,0.03
+,,True,,0.3,,,,opportunity,,,,,0.1,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.1
+,,True,,0.4,,,,opportunity,,,,,0.1,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,0.09
+,,True,,0.5,,,,opportunity,,,,,0.1,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,0.08
+,,True,,0.12,,,,opportunity,,,,,0.25,,,,,,,,,,opportunity scenarios,,0.0,,scenario,,0.25
+,,True,,0.16,,,,opportunity,,,,,0.25,,,,,,,,,,opportunity scenarios,,0.01,,scenario,,0.24
+,,True,,0.2,,,,opportunity,,,,,0.25,,,,,,,,,,opportunity scenarios,,0.02,,scenario,,0.23
