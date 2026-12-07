@@ -100,6 +100,29 @@ def test_shared_simulation_does_not_replace_missing_histories_with_arm_repeats()
         verify_family_result(protocol, result)
 
 
+def test_shared_guarded_v3_counts_connected_histories_and_unresolved_pairs():
+    design = dict(seed=51, trials=4, bootstrap_draws=160, planned_blocks=6, minimum_independent_blocks=6,
+                  block_size=4, mixture=dict.fromkeys(STRATA, 0.25), seconds_per_arm_offer=60, decision_rule="guarded-v3")
+    scenario = dict(id="repeated", available_blocks=6, history_repeats=2, ambiguous_publication=0,
+                    effects=dict.fromkeys(CONTRASTS, 0.15), discordance=0.2, within_block=0, shared_transition=1,
+                    block_loss=0, missing_pair=0, missing_cost=0, semantic_harm=0, operational_failure=0,
+                    cost_ratios=dict.fromkeys(CONTRASTS, 0.6))
+    protocol = dict(schema=3, id="fixture", design=design, scenarios=[scenario,
+        dict(scenario, id="unknown", available_blocks=4, history_repeats=1, ambiguous_publication=1)])
+    result = prospective_family(protocol)
+    repeated, unknown = result["outcomes"]
+    assert repeated["observed_connected_block_range"] == [3, 3]
+    assert repeated["missing_pairs"] == repeated["unresolved_strict_pairs"] == 0
+    assert repeated["decision_rejections"]["insufficient_prospectively_justified_independent_blocks"] == 16
+    assert unknown["observed_connected_block_range"] == [4, 4]
+    assert unknown["missing_pairs"] == 128 < unknown["unresolved_strict_pairs"]
+    assert repeated["rates"]["any_claim"]["events"] == unknown["rates"]["any_claim"]["events"] == 0
+    verify_family_result(protocol, result)
+    repeated["unresolved_strict_pairs"] = repeated["prescheduled_pairs"] + 1
+    with pytest.raises(ValueError, match="strict coverage"):
+        verify_family_result(protocol, result)
+
+
 def test_final_release_rejects_a_resealed_unreaped_simulation(tmp_path, monkeypatch):
     project = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(project / "tools"))
