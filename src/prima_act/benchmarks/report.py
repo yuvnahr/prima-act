@@ -21,7 +21,7 @@ from .serve import ARMS
 from .statistics import bootstrap_cluster, paired_primary
 from .trace_audit import audit_trace
 from .terminal_audit import partial_terminals
-from .transfer import published_versionrag
+from .transfer import published_versionrag, verify_transfer_inference
 
 
 def read(path):
@@ -660,7 +660,7 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     **{f"used_{key}": value for key, value in decision["used"].items()})
         if timed:
             summary["tables"]["confirmation_timed"] = [dict(arm=arm, **counts) for arm, counts in sorted(timed.items())]
-    transfer, version_routes, upstream_versionrag, transfer_pairs = [], [], [], []
+    transfer, version_routes, upstream_versionrag, transfer_pairs, original_coordinates = [], [], [], [], []
     for card in ("B08a-Software", "B08a-Legal", "B08b"):
         path = run / card / "receipt.json"
         if not path.exists():
@@ -673,6 +673,21 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
             actual_rows = {(row["id"], row["track"], row["arm"]) for row in receipt["rows"]}
             require(expected_rows == actual_rows and len(receipt["rows"]) == len(expected_rows)
                     and receipt["annotation_sha256"] == plan["annotation_sha256"], f"incomplete transfer plan for {card}")
+            sealed_transfer = "inference_sha256" in receipt or "inference_sha256" in plan or (
+                path.parent / "transfer-inference.json").is_file()
+            if sealed_transfer:
+                verify_transfer_inference(path.parent, receipt, plan)
+            projection = None
+            original_path = path.with_name("original-citations.json")
+            if "original_citations_sha256" in receipt or original_path.is_file():
+                raw = original_path.read_bytes()
+                require(sealed_transfer and card != "B08b" and digest(raw) == receipt.get("original_citations_sha256"),
+                        "VersionQA original citation projection changed")
+                projection = read_json(raw)
+                originals = {(row["id"], row["track"], row["arm"]): row for row in projection["publications"]}
+                statuses = Counter()
+                require(type(projection["schema"]) is int and projection["schema"] == 1
+                        and len(originals) == len(projection["publications"]), "invalid VersionQA original citation grid")
             if plan.get("oracle_sha256"):
                 oracle = receipt["oracle"]
                 require([row["id"] for row in oracle] == plan["selected"]
@@ -684,10 +699,41 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                 retained = path.parent / filename
                 require(row["trace_path"] == filename and file_hash(retained) == row["trace_sha256"],
                         f"transfer trace differs for {card}/{row['id']}")
+                if sealed_transfer or row["arm"] == "local_version_graph":
+                    terminal, = read(retained)["rows"]
+                if sealed_transfer:
+                    identity = (digest(encode(["longmemeval-public-v1", row["id"]])) if card == "B08b" else row["id"])
+                    strict = row["strict"]
+                    require(terminal["id"] == identity and row["published"] is (terminal["artifact"] is not None)
+                            and (strict is None or type(strict["success"]) is bool and (not strict["success"] or row["published"])),
+                            "transfer endpoint contradicts its sealed release trace")
                 if row["arm"] == "local_version_graph":
-                    attempts = read(retained)["rows"][0]["attempts"]
+                    attempts = terminal["attempts"]
                     require(row["version_graph"] == (attempts[-1].get("version_graph") if attempts else None),
                             "version routing differs from its retained attempt")
+                if projection is not None and row["published"]:
+                    projected = originals.pop((row["id"], row["track"], row["arm"]), None)
+                    require(projected is not None and projected["trace_sha256"] == row["trace_sha256"],
+                            "VersionQA original projection differs from the sealed publication")
+                    artifact = read_json(terminal["artifact"])
+                    require(len(projected["citations"]) == len(artifact["citations"]),
+                            "VersionQA original projection omits a published citation")
+                    for span, original in zip(artifact["citations"], projected["citations"], strict=True):
+                        if original["status"] == "exact":
+                            start, end = original["codepoints"]
+                            first, last = original["bytes"]
+                            require(all(type(offset) is int for offset in (start, end, first, last))
+                                    and original["revision"] == span["revision"] and 0 <= start < end and 0 <= first < last
+                                    and end - start == len(span["text"]) and last - first == len(span["text"].encode("utf-8")),
+                                    "VersionQA original projection contradicts its published subspan")
+                        else:
+                            require(original["status"] == "UNKNOWN" and original["reason"], "invalid original citation status")
+                        statuses[original["status"]] += 1
+                        original_coordinates.append(dict(dataset=card, id=row["id"], track=row["track"], arm=row["arm"],
+                                                         mapping_sha256=projection["mapping_sha256"], **original))
+            if projection is not None:
+                require(not originals and projection["citation_status"] == dict(statuses),
+                        "VersionQA original citation totals differ from the sealed publications")
             if upstream := receipt.get("published_versionrag"):
                 directory = path.parent
                 source, gold = directory / "published-versionrag.json", directory / "published-versionrag-gold.json"
@@ -771,6 +817,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
         summary["tables"]["transfer_paired"] = transfer_pairs
     if version_routes:
         summary["tables"]["local_version_graph"] = version_routes
+    if original_coordinates:
+        summary["tables"]["versionqa_original_coordinates"] = original_coordinates
     if upstream_versionrag:
         summary["tables"]["published_versionrag"] = upstream_versionrag
     for name, rows in summary["tables"].items():

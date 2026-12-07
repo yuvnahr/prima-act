@@ -21,7 +21,6 @@ from .report import read
 from .research_reservations import (MUSIQUE_PANEL, PANEL_SOURCES, campaign_exclusions, record_development_use,
                                     record_training_use, require_development_approval, verify_panel)
 from .transfer import history_panel, versionqa_panel
-from .versionqa_sources import verify_saved as verify_versionqa_coordinates
 
 
 BEIR_SPOT = dict(id="nfcorpus-disjoint-spot-v1", corpus="nfcorpus", groups=2, skip=26, live_stride=2,
@@ -41,7 +40,7 @@ def ordered(ids, namespace):
     return sorted(ids, key=lambda id: (digest(encode([SEED, namespace, id])), id))
 
 
-def panel_ids(state, name, raw, count):
+def panel_selection(state, name, raw, count):
     require(state["panels"], f"{name} needs a reserved development panel")
     manifest = read(Path(state["panels"]))
     require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED,
@@ -54,7 +53,7 @@ def panel_ids(state, name, raw, count):
     require(approval["frames"].get(name) == frame, f"{name} approved identity universe differs")
     groups = panel["groups"]
     require(type(count) is int and count > 0, "development sample requires positive group count")
-    ids = [id for group in ordered(groups, name)[:count] for id in groups[group]]
+    selected = {id: {"group": group} for group in ordered(groups, name)[:count] for id in groups[group]}
     lock_pin = approval.get("protected_registry_sha256") or approval.get("protected_locks_sha256")
     registration_path = state.get("protected_registration")
     if state["locked_public_campaign"] or lock_pin or registration_path:
@@ -67,10 +66,14 @@ def panel_ids(state, name, raw, count):
                    and approval.get("protected_registry_sha256") == binding.get("registry_sha256")
                    and approval.get("protected_registration_sha256") == digest(registration_raw))
         require((legacy or current) and binding.get("panels", {}).get(name, {}).get("frame_sha256") == frame
-                and set(ids) <= campaign_exclusions(registration, name, raw),
+                and selected.keys() <= campaign_exclusions(registration, name, raw),
                 f"{name} has no exact exclusion receipt outside the locked campaign")
-    record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, ids)
-    return ids
+    record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, list(selected))
+    return selected
+
+
+def panel_ids(state, name, raw, count):
+    return list(panel_selection(state, name, raw, count))
 
 
 def beir_development(data, name, state, count, *, defer_qrels=False, skip_groups=0):
@@ -219,9 +222,11 @@ def run_panel(args, worker, serving, design):
         return result
     if card == "B05":
         path = pinned(data, "hotpotqa/dev-distractor.json")
-        ids = panel_ids(state, "HotpotQA", path, count)
+        selection = panel_selection(state, "HotpotQA", path, count)
+        ids = list(selection)
         started = perf_counter_ns()
-        result = hotpot_panel(path, args.out, serving, count=len(ids), panel_ids=ids, exact_panel_ns=8 * NS)
+        result = hotpot_panel(path, args.out, serving, count=len(ids), panel_ids=ids, exact_panel_ns=8 * NS,
+                              reserved_groups={key: case["group"] for key, case in selection.items()})
         return dict(offered=result["offered"], query_ids=ids, source_sha256=file_hash(path), metrics=result["metrics"],
                     combined_wall_ns=perf_counter_ns() - started)
     if card == "B05-MuSiQue":
@@ -240,28 +245,30 @@ def run_panel(args, worker, serving, design):
         raw = pinned(data, folder + "/evaluation.csv")
         for name in ("chunks.parquet", "final_labels.csv", "audit_sample.csv"):
             pinned(data, folder + "/" + name)
-        ids = panel_ids(state, f"VersionQA {domain.title()}", raw, count)
+        selection = panel_selection(state, f"VersionQA {domain.title()}", raw, count)
+        ids = list(selection)
         annotations = data / "labels" / (folder + ".json")
         versionrag = data / "labels" / f"versionrag-{domain}.json"
         result = versionqa_panel(raw.parent, args.out, serving, settings, legal=domain == "legal",
-                                 count=len(ids), panel_ids=ids, annotations=annotations if annotations.is_file() else None,
+                                 count=len(ids), public_schedule=selection, annotations=annotations if annotations.is_file() else None,
                                  versionrag_results=versionrag if versionrag.is_file() else None)
         mapping = "unavailable"
-        if (raw.parent / "original-coordinates.json").is_file():
-            coverage = verify_versionqa_coordinates(folder, raw.parent)
-            write_json(args.out / "original-coordinate-coverage.json", coverage)
-            mapping = "independently verified exact-match coverage; see original-coordinate-coverage.json"
+        if result.get("original_citations_sha256"):
+            projection = read(args.out / "original-citations.json")
+            write_json(args.out / "original-coordinate-coverage.json", projection["mapping_coverage"])
+            mapping = "published subspans verified against pinned originals; see original-citations.json"
         return dict(queries=result["queries"], raw_sha256=file_hash(raw), ids=ids, strict_labeled=result["strict_labeled"],
                     source_coordinates="released chunk-relative offsets", original_document_mapping=mapping,
                     local_graph="separate arm", upstream_versionrag=result["published_versionrag"])
     if card == "B08b":
         raw = pinned(data, "longmemeval/s.json")
-        ids = panel_ids(state, "LongMemEval", raw, count)
+        selection = panel_selection(state, "LongMemEval", raw, count)
+        ids = list(selection)
         oracle = data / "longmemeval/oracle.json"
         if oracle.is_file():
             oracle = pinned(data, "longmemeval/oracle.json")
         annotations = data / "labels/longmemeval.json"
-        result = history_panel(raw, args.out, serving, settings, count=len(ids), panel_ids=ids,
+        result = history_panel(raw, args.out, serving, settings, count=len(ids), public_schedule=selection,
                                annotations=annotations if annotations.is_file() else None,
                                oracle=oracle if oracle.is_file() else None)
         return dict(histories=result["histories"], ids=ids, raw_sha256=file_hash(raw),

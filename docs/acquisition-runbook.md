@@ -39,6 +39,15 @@ $python = '.\.venv\Scripts\python.exe'
 
 VersionQA original coordinates bind the exact bytes from the pinned release trees. The availability report identifies ambiguous text that appears more than once. Keep `originals` and the derived coordinate map in the local dataset root and retain the upstream license inventory.
 
+Scoped VersionQA runs with a verified map retain published citations in `original-citations.json`.
+The report records original coordinates separately from native answer estimates and chunk-relative support.
+Ambiguous or missing originals produce `UNKNOWN`. Reproduce the original-coordinate projection from the retained
+traces and pinned documents with `--project-run <private-stage-directory> --verify-only`.
+
+Reserved HotpotQA, VersionQA and LongMemEval offers retain their approved family IDs. A family can span multiple
+offers without increasing the independent-group count. VersionQA and LongMemEval seal the entire public trace grid
+before opening scoring judgments. The report checks the recorded families and publications against that seal.
+
 ```powershell
 & $python -m prima_act.benchmarks.versionqa_sources --domain software --git-cache runs/research-upstream/VersionQA-Software
 & $python -m prima_act.benchmarks.versionqa_sources --domain legal --git-cache runs/research-upstream/VersionQA-Legal

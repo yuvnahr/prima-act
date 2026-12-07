@@ -738,6 +738,8 @@ def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatc
 
 
 def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_path, monkeypatch):
+    from prima_act.benchmarks import versionqa_sources
+
     raw = tmp_path / "raw"
     raw.mkdir()
     for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv"):
@@ -747,21 +749,42 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     metadata = {"chunk": record | {"group": "docker", "document": "docker_compose"}}
     monkeypatch.setattr(transfer, "versionqa_corpus", lambda *_: ([record], metadata, Counter()))
     monkeypatch.setattr(transfer, "versionqa_audit", lambda *_: {})
-    out = tmp_path / "versionqa"
+    out = tmp_path / "run" / "B08a-Software"
+    original_name = "corpus/source.md"
+    original = raw / "originals" / original_name
+    original.parent.mkdir(parents=True)
+    text = "prefix\nNew option.\n"
+    original.write_bytes(text.encode())
+    mapping = raw / "original-coordinates.json"
+    write_json(mapping, dict(revision="fixture-release", documents={original_name: dict(
+        sha256=file_hash(original), license="fixture-license", url="https://example.invalid/source")},
+        chunks={"chunk": versionqa_sources.locate(text, record["text"]) | {"path": original_name, "version": "2.0"}}))
+    monkeypatch.setattr(versionqa_sources, "verify_saved", lambda *_: dict(release="fixture-release", sha256=file_hash(mapping)))
 
     def queries(*_, include_truth=True):
         if include_truth:
             assert len(list((out / "traces").glob("*.json"))) == 10
+            assert (out / "transfer-inference.json").is_file()
             return [question.copy()], {"q": "New option"}, Counter()
         assert not list((out / "traces").glob("*.json"))
+        assert not (out / "transfer-inference.json").exists()
         return [question.copy()], {}, Counter()
 
     monkeypatch.setattr(transfer, "versionqa_questions", queries)
-    engine = SimpleNamespace(attempt=lambda demand, visible, snapshot, *_:
-                             dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss"))
+    engine = SimpleNamespace(attempt=lambda demand, visible, snapshot, *_: dict(frontier=snapshot, charges={},
+        approved=dict(request=demand["id"], frontier=snapshot, answer="New option",
+                      claims=["New option."], citations=[citation(record, 0, 3)]), reason="approved"))
     registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
     result = transfer.versionqa_panel(raw, out, engine, registration, legal=False, count=1, public_schedule={"q": {}})
     assert len(result["rows"]) == 10 and (out / "public-grid.json").exists()
+    retained = out / "original-citations.json"
+    projected = versionqa_sources.project_run("versionqa-software", raw, out)
+    assert projected["citation_status"] == {"exact": 10}
+    assert result["original_citations_sha256"] == file_hash(retained) and json.loads(retained.read_bytes()) == projected
+    write_json(out.parent / "matrix.json", [dict(id=out.name, status="partial")])
+    campaign_report(out.parent, tmp_path / "report")
+    rows = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]["versionqa_original_coordinates"]
+    assert all(row["codepoints"] == row["bytes"] == [7, 10] for row in rows) and len(rows) == 10
 
 
 def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(tmp_path):
@@ -827,6 +850,37 @@ def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(t
         for row in result["rows"]:
             trace = json.loads((tmp_path / f"public-history-{index}" / row["trace_path"]).read_bytes())
             assert row["id"] == "abc" and trace["rows"][0]["id"] == digest(encode(["longmemeval-public-v1", "abc"]))
+
+
+def test_history_preserves_two_offers_in_one_approved_family(tmp_path):
+    item = dict(question_id="q1", question="What was said?", question_type="knowledge-update",
+                question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["shared"],
+                haystack_dates=["2023/05/20 (Sat) 02:21"],
+                haystack_sessions=[[dict(role="user", content="Earlier")]], answer_session_ids=["shared"], answer="Earlier")
+    raw = tmp_path / "history.json"
+    write_json(raw, [item, item | {"question_id": "q2"}])
+    engine = SimpleNamespace(attempt=lambda demand, visible, snapshot, *_:
+                             dict(frontier=snapshot, charges={}, approved=None, reason="retrieval_miss"))
+    registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
+    scope = {key: {"group": "shared-family"} for key in ("q1", "q2")}
+    out = tmp_path / "run" / "B08b"
+    result = history_panel(raw, out, engine, registration, count=2, public_schedule=scope)
+    assert result["histories"] == 2 and len(result["rows"]) == 8
+    assert {row["group"] for row in result["rows"]} == {"shared-family"}
+    assert json.loads((out / "census.json").read_bytes())["groups"] == 1
+    write_json(out.parent / "matrix.json", [dict(id="B08b", status="partial")])
+    campaign_report(out.parent, tmp_path / "report")
+    summary = json.loads((tmp_path / "report" / "summary.json").read_bytes())
+    assert {row["known_groups"] for row in summary["tables"]["transfer"]} == {1}
+    result["rows"][0]["group"] = "invented-family"
+    (out / "receipt.json").write_bytes(encode(result))
+    with pytest.raises(ValueError, match="splits a public family"):
+        campaign_report(out.parent, tmp_path / "bad-report")
+    result["rows"][0]["group"] = "shared-family"
+    result["rows"][0]["published"] = True
+    (out / "receipt.json").write_bytes(encode(result))
+    with pytest.raises(ValueError, match="endpoint contradicts"):
+        campaign_report(out.parent, tmp_path / "bad-publication")
 
 
 def test_paired_bootstrap_and_power_keep_cluster_denominators():

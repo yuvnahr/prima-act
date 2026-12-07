@@ -512,7 +512,7 @@ def hotpot_serving_id(key):
 
 
 def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, expansion_count=300,
-                 panel_ids=None, exact_panel_ns=None, protected_panel=None):
+                 panel_ids=None, exact_panel_ns=None, protected_panel=None, reserved_groups=None):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
     out.mkdir(parents=True)
     trace_root = out / "traces"
@@ -552,8 +552,11 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
                               *("t:" + record["source_id"] for record in records)])
                              for key, (item, records, _, _) in by_id.items()))
     if protected_panel is not None:
-        require(set(panel_ids) == protected_panel["locked_groups"].keys(), "HotpotQA protected family assignment differs")
-        groups.update(protected_panel["locked_groups"])
+        require(reserved_groups is None, "HotpotQA got two family assignments")
+        reserved_groups = protected_panel["locked_groups"]
+    if reserved_groups is not None:
+        require(panel_ids is not None and set(panel_ids) == reserved_groups.keys(), "HotpotQA approved family assignment differs")
+        groups.update(reserved_groups)
     ordered = sorted(by_id, key=lambda key: (digest(encode([17, groups[key], key])), key))
     if panel_ids is not None:
         require(set(panel_ids) <= by_id.keys(), "development Hotpot panel contains an ineligible question")

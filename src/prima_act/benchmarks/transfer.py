@@ -363,6 +363,33 @@ def retain_transfer_trace(out, row):
     return row
 
 
+def seal_transfer_inference(out, captured):
+    grid = out / "public-grid.json"
+    roster = [list(key) for key in captured]
+    require(read_json(grid.read_bytes())["cells"] == roster, "transfer inference did not cover the public grid")
+    seal(out, "transfer-inference.json", dict(schema=1, grid_sha256=file_hash(grid),
+                                              traces=[captured[key]["trace_sha256"] for key in captured]))
+    return file_hash(out / "transfer-inference.json")
+
+
+def verify_transfer_inference(out, receipt, plan):
+    path = out / "transfer-inference.json"
+    raw = path.read_bytes()
+    pin = digest(raw)
+    inference = read_json(raw)
+    grid_raw = (out / "public-grid.json").read_bytes()
+    grid = read_json(grid_raw)
+    roster = [[row[key] for key in ("id", "track", "arm")] for row in receipt["rows"]]
+    require(pin == receipt["inference_sha256"] == plan["inference_sha256"]
+            and type(inference["schema"]) is int and inference["schema"] == 1
+            and inference["grid_sha256"] == digest(grid_raw) and grid["cells"] == roster
+            and inference["traces"] == [row["trace_sha256"] for row in receipt["rows"]],
+            "transfer inference differs from the sealed public grid or report")
+    require(set(grid["scope"]) == set(plan["selected"])
+            and all(row["group"] == grid["scope"][row["id"]].get("group", row["id"]) for row in receipt["rows"]),
+            "transfer report splits a public family")
+
+
 def load_transfer_trace(out, captured, key):
     if key not in captured:
         return None
@@ -483,6 +510,7 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
     graph = LocalVersionGraph(metadata)
     cells = [(query, track, name) for query in queries for track in ("static", "stream") for name in arms]
     captured = {}
+    inference = {}
 
     def run_cell(query, track, name, expected=None, label=None, trace=None):
         scope = public_schedule[query["id"]] if public_schedule is not None else None
@@ -497,6 +525,7 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         for i, (query, track, name) in enumerate(cells, 1):
             print(f"Progress {i}/{len(cells)} VersionQA {track} {name}", flush=True)
             captured[query["id"], track, name] = run_cell(query, track, name)
+        inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         require(all(file_hash(Path(root) / name) == pin for name, pin in raw_files.items()),
                 "VersionQA release bytes changed after the public grid was captured")
         _, answers, _ = versionqa_questions(root, legal)
@@ -530,7 +559,7 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
                raw_files=raw_files, published_versionrag_sha256=published["source_sha256"] if published else None,
                published_gold_sha256=published_gold_pin,
                annotation_sha256=annotation_sha256, selected=[row["id"] for row in queries],
-               arms=arms))
+               arms=arms, **inference))
     rows = []
     for i, (query, track, name) in enumerate(cells, 1):
         key = query["id"]
@@ -543,10 +572,17 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         row = run_cell(query, track, name, answers.get(key), label, load_transfer_trace(out, captured, (key, track, name)))
         rows.append(dict(row, released_reference_audit=audited.get(key)))
     receipt = dict(domain="legal" if legal else "software", queries=len(queries), strict_labeled=len(provided), rows=rows,
-                   published_versionrag=published, **transfer_coverage(rows, annotation_sha256))
+                   published_versionrag=published, **transfer_coverage(rows, annotation_sha256), **inference)
     if published is None or len(published["rows"]) != len(queries):
         gap = "published VersionRAG comparison unavailable for all matched questions"
         receipt["coverage_reason"] = "; ".join(filter(None, (receipt["coverage_reason"], gap)))
+    if public_schedule is not None and (Path(root) / "original-coordinates.json").is_file():
+        from .versionqa_sources import project_run
+
+        folder = "versionqa-legal" if legal else "versionqa-software"
+        projection = project_run(folder, Path(root), out, receipt=receipt)
+        seal(out, "original-citations.json", projection)
+        receipt["original_citations_sha256"] = file_hash(out / "original-citations.json")
     write_json(out / "receipt.json", receipt)
     return receipt
 
@@ -613,7 +649,6 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
         require(len({grouped[key] for key in labels}) == len(labels), "annotated histories must use independent groups")
     else:
         grouped = {key: scope.get("group", key) for key, scope in public_schedule.items()}
-        require(len(set(grouped.values())) == len(grouped), "public history schedule has repeated independent groups")
     selected, excluded = {}, Counter()
     if removed:
         excluded["reserved_development"] = len(removed)
@@ -628,13 +663,15 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                       "post-question session in LongMemEval history": "post_question_session"}.get(str(exc), "malformed_history")
             excluded[reason] += 1
             continue
-        selected.setdefault(grouped[key], (records, question | {"group": grouped[key]}, offline, membership))
+        selected.setdefault(grouped[key] if public_schedule is None else key,
+                            (records, question | {"group": grouped[key]}, offline, membership))
     cases = list(selected.values())[:count]
     require(cases, "no eligible history for transfer")
     if public_schedule is not None:
         require(len(cases) == len(public_schedule), "a prescheduled public history was ineligible")
     arms = {key: arm_panel(registration)[key] for key in ("B", "C")}
     captured = {}
+    inference = {}
 
     def timed_question(demand, track, scope):
         retimed = track == "stream" and scope.get("stream_after") is not None
@@ -655,6 +692,7 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                     row = transfer_case(records, question, None, serving, arm, registration["caps"],
                                         registration["primary"]["deadline_ns"], stream=track == "stream", public_scope=scope)
                     captured[demand["id"], track, name] = retain_transfer_trace(out, dict(row, track=track, arm=name))
+        inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         labels, annotation_sha256 = transfer_labels(annotations)
         require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")
         labels = {key: label for key, label in labels.items() if key in public_schedule}
@@ -674,7 +712,9 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                         and bool(label["question"].strip()), "invalid retimed public question")
             visible = revision_prefix(records, label["stream_after"]) if label.get("stream_after") is not None else records
             transfer_label(label, {(row["source_id"], row["revision"]): row for row in visible})
-    write_json(out / "census.json", dict(offered=len(cases), groups=len(selected), excluded=dict(excluded),
+    group_count = len(set(grouped.values())) if public_schedule is not None else len(selected)
+    write_json(out / "census.json", dict(offered=len(cases), groups=group_count,
+                                        excluded=dict(excluded),
                                         cohort="native LongMemEval-S", strict_labeled=len(labels),
                                         omitted_replication=sorted(set(upstream) - {demand["id"] for _, demand, _, _ in cases})))
     design_key = "development_design_sha256" if registration.get("purpose") == "development_only" else "registration_sha256"
@@ -685,7 +725,7 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                selected=[question["id"] for _, question, _, _ in cases],
                retimed={key: {field: scope[field] for field in ("stream_after", "question") if field in scope}
                         for key, scope in retimed.items() if scope.get("stream_after") is not None},
-               arms=arms))
+               arms=arms, **inference))
     rows = []
     for i, (records, demand, offline, membership) in enumerate(cases, 1):
         if public_schedule is None:
@@ -720,6 +760,6 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                            native_turn_recall=len(ranked & turns) / len(turns) if turns else None,
                            turn_recall=max((len(ranked & group) / len(group) for group in independent), default=None))
                 rows.append(retain_transfer_trace(out, row))
-    receipt = dict(histories=len(cases), rows=rows, oracle=oracle_rows, **transfer_coverage(rows, annotation_sha256))
+    receipt = dict(histories=len(cases), rows=rows, oracle=oracle_rows, **transfer_coverage(rows, annotation_sha256), **inference)
     write_json(out / "receipt.json", receipt)
     return receipt

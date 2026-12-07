@@ -324,7 +324,7 @@ def test_prelock_development_reservation_checks_authentic_family_before_use(tmp_
     state = prepare_approval()
     with pytest.raises(ValueError, match="independently supplied approval"):
         quick_panels.panel_ids(state | {"development_approval_sha256": None}, panel, raw, 1)
-    assert quick_panels.panel_ids(state, panel, raw, 1) == ["a", "b"]
+    assert quick_panels.panel_selection(state, panel, raw, 1) == {key: {"group": group} for key in ("a", "b")}
     receipt, = journal.glob("*.json")
     assert read_json(receipt.read_bytes())["selected_ids"] == ["a", "b"]
     protected = tmp_path / "relocated-registration.json"

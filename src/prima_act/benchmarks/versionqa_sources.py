@@ -218,17 +218,20 @@ def project_span(span, chunk_id, mapping, originals, source_record):
                 codepoints=[start, end], bytes=[byte_start, byte_end])
 
 
-def project_run(folder, root, run):
+def project_run(folder, root, run, *, receipt=None):
     from .transfer import versionqa_corpus
 
     verified = verify_saved(folder, root)
-    mapping = read_json((root / "original-coordinates.json").read_bytes())
+    mapping_raw = (root / "original-coordinates.json").read_bytes()
+    require(digest(mapping_raw) == verified["sha256"], "verified VersionQA coordinate map changed")
+    mapping = read_json(mapping_raw)
     corpus, metadata, _ = versionqa_corpus(root, folder.endswith("legal"))
     require(read_json((run / "sources.json").read_bytes()) == metadata, "retained source identities differ from the pinned release")
     by_key = {(row["source_id"], row["revision"]): row for row in corpus}
     identifiers = {(row["source_id"], row["revision"]): chunk_id for chunk_id, row in metadata.items()}
     require(len(identifiers) == len(metadata) == len(by_key), "ambiguous VersionQA chunk identity")
-    receipt = read_json((run / "receipt.json").read_bytes())
+    if receipt is None:
+        receipt = read_json((run / "receipt.json").read_bytes())
     releases = []
     for row in receipt["rows"]:
         path = run / row["trace_path"]
@@ -251,7 +254,7 @@ def project_run(folder, root, run):
             key = span["source_id"], span["revision"]
             citations.append(project_span(span, identifiers[key], mapping, root / "originals", by_key[key]))
         releases.append(dict(id=row["id"], arm=row["arm"], track=row["track"], trace_sha256=row["trace_sha256"], citations=citations))
-    return dict(schema=1, release=verified["release"], mapping_sha256=verified["sha256"], publications=releases,
+    return dict(schema=1, release=verified["release"], mapping_sha256=verified["sha256"], mapping_coverage=verified, publications=releases,
                 citation_status=dict(Counter(span["status"] for release in releases for span in release["citations"])))
 
 
@@ -268,10 +271,17 @@ def main():
     folder = "versionqa-" + args.domain
     root = args.data.resolve() / folder
     if args.project_run:
-        if not args.out or args.out.exists():
+        if not args.verify_only and (not args.out or args.out.exists()):
             parser.error("citation projection needs a new --out file")
         result = project_run(folder, root, args.project_run)
-        atomic_json(args.out, result)
+        if args.verify_only:
+            retained = args.project_run / "original-citations.json"
+            receipt = read_json((args.project_run / "receipt.json").read_bytes())
+            raw = retained.read_bytes()
+            require(digest(raw) == receipt["original_citations_sha256"] and read_json(raw) == result,
+                    "VersionQA original citation projection did not reproduce")
+        else:
+            atomic_json(args.out, result)
         print(result["citation_status"])
         return
     if args.verify_only:
