@@ -9,10 +9,12 @@ from threading import Event, Thread
 
 import pytest
 
+from prima_act._vendor.runtime import Source, pack as pack_citations, prompt
 from prima_act.benchmarks import cells, paired_study
 from prima_act.benchmarks.authority import Authority
 from prima_act.benchmarks.certificate import DIMENSIONS, PROFILE, configuration, with_certificate
 from prima_act.benchmarks.data import citation, source
+from prima_act.benchmarks.packing import RANKED_CONTEXT, candidates as packing_candidates, select as select_evidence
 from prima_act.benchmarks.replay import Stream
 from prima_act.benchmarks.scoring import score_trace
 from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
@@ -124,7 +126,7 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
     demand = dict(DEMAND, id=offer, group=family, stratum="stable", deadline=750_000_000)
     public = dict(schema=2, purpose="paired-strict-estimation", schedule="open-loop", initial=RECORDS,
                   blocks=[dict(id=stream, source_families=[family], demands=[demand], events=[], seed=17,
-                               window_ns=demand["deadline"], order=list(paired_study.CROSSED_ARMS))])
+                               window_ns=demand["deadline"], order=[*paired_study.CROSSED_ARMS, "fixed32-ranked-context"])])
     record = RECORDS[0]
     snapshot = digest(encode([[record["source_id"], record["revision"], record["sha256"]]]))
     truth_path = tmp_path / "truth.json"
@@ -134,6 +136,7 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
     truth_path.write_bytes(encode(private))
     registration = dict(mode="estimation", status="frozen", model=Model.provenance, reader_output_cap=48,
                         min_alternate_reader_ns=0, independent_groups=1, caps=dict(CAPS, certificate_pairs=0),
+                        ranked_context_control=True,
                         data={"public_sha256": digest(encode(public)), "truth_sha256": digest(encode(private))})
     grid = paired_study.study_grid(public, registration)
     cells.seal(tmp_path, "grid.json", grid)
@@ -142,11 +145,26 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
     session = "a" * 32
     cells.seal(sessions, f"{session}.json", dict(session=session, grid_sha256=digest(encode(grid))))
     result = paired_study.run_study(public, registration, tmp_path, Serving(Reader(), Native()), session)
-    assert result["cells"] == 8
+    assert result["cells"] == 9
     report = paired_study.audit_study(public, registration, truth_path, tmp_path)
-    assert report["analysis"] == "cluster-estimation-v3" and report["audited_cells"] == report["offered_cells"] == 8
+    assert report["analysis"] == "cluster-estimation-v3" and report["audited_cells"] == report["offered_cells"] == 9
     assert report["depth_by_reuse"]["bounds"] == [0, 0]
     assert all(row["ties"] == 1 and row["outcomes"]["candidate"]["strict"] == 1 for row in report["estimates"])
+    assert {row["candidate"] for row in report["estimates"] if row["reference"] == "ranked-context"} == {"restart", "independent"}
+
+
+def test_ranked_context_skips_large_passages_and_cites_the_exact_fitting_version():
+    sources = [Source("S0", "large", "2", "Very long. " * 100), Source("S1", "small", "3", "Café 3 🧭.")]
+    atoms, graph = packing_candidates(sources, method=RANKED_CONTEXT)
+    count = lambda text: len(text.encode("utf-8"))
+    budget = count(prompt("What is current?", pack_citations(sources, atoms, [1])))
+    result = select_evidence("What is current?", sources, atoms, graph, [0, 0], budget, count, RANKED_CONTEXT)
+    assert result["selected"] == [1] and result["tokens"] == budget and result["count_calls"] == 3
+    record, = result["records"]
+    assert (record["source_id"], record["version"], record["start"], record["end"], record["text"]) == (
+        "small", "3", 0, len(sources[1].text), sources[1].text)
+    overflow = select_evidence("What is current?", sources, atoms, graph, [0, 0], 0, count, RANKED_CONTEXT)
+    assert overflow["status"] == "base_prompt_overflow" and overflow["records"] == []
 
 
 def audit(trace, demands, events, arm, caps=CAPS):

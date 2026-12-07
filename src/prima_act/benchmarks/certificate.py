@@ -8,7 +8,7 @@ from time import perf_counter_ns, process_time_ns
 
 from ..wire import digest, encode, require
 from .data import validate_source
-from .packing import ORDERS
+from .packing import ORDERS, RANKED_CONTEXT
 from .retrieval import FIXED
 
 PROFILE = "cpu-singleton-f32-fsum-v1"
@@ -34,6 +34,9 @@ def with_certificate(arm, mode="cert100", *, admission=None):
 
 def validate_arm(arm):
     profile = arm.get("scoring_profile")
+    if arm.get("packing") == RANKED_CONTEXT:
+        require(profile == PROFILE and arm.get("strict") is True and not arm.get("certificate_mode"),
+                "ranked context requires canonical strict release without a certificate")
     if "candidate_order" in arm:
         require(not arm.get("certificate_mode") and arm.get("strict") is True and arm["candidate_order"] in ORDERS
                 and arm.get("packing", "closure") in {"closure", "coalesced"}
@@ -47,7 +50,7 @@ def validate_arm(arm):
             and set(arm) <= {"strict", "retry", "retrieval", "recheck", "packing", "scoring_profile",
                              "certificate_mode", "certificate_admission", "serving_v2", "candidate_order"}
             and type(arm.get("retry")) is bool and type(arm.get("recheck")) is bool
-            and arm.get("packing", "closure") in ("closure", "sentence", "coalesced")
+            and arm.get("packing", "closure") in ("closure", "sentence", "coalesced", RANKED_CONTEXT)
             and ("certificate_mode" not in arm or mode in MODES), "unsupported canonical arm")
     if "certificate_admission" in arm:
         table = arm["certificate_admission"]

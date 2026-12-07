@@ -7,14 +7,14 @@ from random import Random
 from time import perf_counter_ns
 from uuid import uuid4
 
-from .._vendor.runtime import Source, greedy, pack, utility_scores
+from .._vendor.runtime import Source, pack
 from .._vendor.selector import closure, prompt
 from ..native import WIRE_CAP, Usage
 from ..wire import digest, encode, read_json, require
 from .certificate import compute_delta, configuration
 from .data import citation, file_hash, normalize, source, valid_citation, write_json
 from .embedding_cache import profile as embedding_profile
-from .packing import candidates as packing_candidates
+from .packing import candidates as packing_candidates, select as select_evidence, utilities as packing_utilities
 from .pilot import SEEDS, select_units, wiki_labels
 from .replay import NS, run_trace
 from .scoring import score_trace
@@ -269,13 +269,14 @@ def audit_inference(trace, spec, records):
                 ranking = [tuple(row) for row in attempt["ranking"]]
                 sources = [Source(f"S{i}", key[0], key[1], current[key]["text"]) for i, key in enumerate(ranking)]
                 order = spec["arm"].get("candidate_order")
-                atoms, graph = packing_candidates(sources, order)
+                method = spec["arm"].get("packing", "closure")
+                atoms, graph = packing_candidates(sources, order, method=method)
                 require(packing.get("candidate_order") == order, "packing candidate order differs from its frozen arm")
                 require(packing["graph"] == {str(key): sorted(values) for key, values in graph.items()}
-                        and packing["utility"] == utility_scores(offer["question"], sources, atoms)
+                        and packing["utility"] == packing_utilities(offer["question"], sources, atoms, method)
                         and packing["tokens"] <= spec["caps"]["prompt_tokens"], "packing graph, utility or cap differs")
                 selected = packing["selected"]
-                require(packing["method"] == spec["arm"].get("packing", "closure")
+                require(packing["method"] == method
                         and (packing["method"] == "sentence" or set(selected) == closure(selected, graph)),
                         "selected evidence violates the pack, graph or arm policy")
                 if spec.get("certificate") or order:
@@ -287,8 +288,8 @@ def audit_inference(trace, spec, records):
                                 type(entry[1]) is int and entry[1] >= 0, "packing tokenizer input or count differs")
                         return entry[1]
 
-                    expected = greedy(offer["question"], sources, atoms, graph, packing["utility"],
-                                      spec["caps"]["prompt_tokens"], count, packing["method"])
+                    expected = select_evidence(offer["question"], sources, atoms, graph, packing["utility"],
+                                                spec["caps"]["prompt_tokens"], count, method)
                     require(next(tape, None) is None and all(expected[name] == packing[name] for name in (
                         "tokens", "selected", "status")) and encode(packing["atoms"]) == encode([asdict(atom) for atom in atoms]),
                         "canonical packing replay differs")

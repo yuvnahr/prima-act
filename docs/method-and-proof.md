@@ -26,6 +26,10 @@ flowchart LR
 
 The forced separating fixture changes a record within fixed32's purchased prefix. Both attempts rerank 32 pairs. The edit leaves ranked evidence, packed identities, text and exact reader input unchanged. The default coupled policy makes a second physical reader call. `independent-v2` and `reader-only-v2` each avoid that call, repeat public verification and approve new bytes at the newer frontier. The policies tie in this fixture. A remote-source relevance shift, a new evidence version with the same text, a reduced output allowance and an incompletely stopped reply have independent refusal paths. [Fixture and controls](../tests/test_certificate.py)
 
+A same-demand cache keyed by the global accepted version misses on every retry in this experiment. The retry requires a stale prior attempt and a new frontier. A key that includes that frontier therefore pays the same operations as optimized restart, represented by its existing arm. Exact dependency fingerprinting reuses the corresponding stage when its full admissibility inputs match. `reader-only-v2` checks that rule after fresh retrieval and packing, which isolates what the simple reader cache can recover. [Retry implementation](../src/prima_act/benchmarks/serve.py)
+
+The `fixed32-ranked-context` control passes whole passages to the same reader in reranked order. It skips a passage when the exact serialized prompt would exceed the token cap and checks every retained citation against its original revision and offsets. The common approval and final-sample checks apply to its answers. The control gives a matched comparison with graph-based evidence selection and carries its own observed packing and reader charges. [Crossed design](../configs/final-estimation-template-v2.json)
+
 ## Transition
 
 ```text

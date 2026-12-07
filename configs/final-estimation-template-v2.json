@@ -8,7 +8,8 @@
   "operations": {},
   "public_schedule_schema": 2,
   "estimand": "STRICT-REUSE-DELIVERY-v1",
-  "arms": ["fixed32-restart", "fixed32-coupled", "fixed32-independent", "fixed32-reader", "fixed32-retrieval", "full100-restart", "full100-independent", "prefix-c"],
+  "arms": ["fixed32-restart", "fixed32-coupled", "fixed32-independent", "fixed32-reader", "fixed32-retrieval", "full100-restart", "full100-independent", "prefix-c", "fixed32-ranked-context"],
+  "ranked_context_control": true,
   "unit": "connected components of public streams and their source histories",
   "seed": 17,
   "analysis_seed": 20261201,
@@ -19,7 +20,7 @@
   "primary_contrast": "fixed32-independent minus fixed32-restart",
   "depth_interaction": "(full100-independent minus full100-restart) minus (fixed32-independent minus fixed32-restart) on each common offer",
   "missingness": "retain every prescheduled offer and use the worst and best outcome compatible with observed arms",
-  "stopping": "fixed independent-unit and wall budgets approved before observations, with whole eight-arm blocks",
+  "stopping": "fixed independent-unit and wall budgets approved before observations, with the full registered arm roster in every block",
   "required_before_freeze": ["authenticated complete exposure history", "independent labels", "opaque demand identities", "predeclared group count and mixture", "bounded open-loop schedules", "scope and exact execution bytes"],
   "superiority_margin": null
 }

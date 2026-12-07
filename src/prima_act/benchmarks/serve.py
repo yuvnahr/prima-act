@@ -5,13 +5,13 @@ from functools import lru_cache
 from math import isfinite
 from time import perf_counter_ns
 
-from .._vendor.runtime import Source, greedy, utility_scores
+from .._vendor.runtime import Source
 from ..native import Usage, WIRE_CAP
 from ..wire import digest, encode, read_json, require
 from .certificate import CanonicalRetrieval, validate_arm
 from .data import citation, normalize, valid_citation
 from .embedding_cache import prime
-from .packing import candidates as packing_candidates
+from .packing import candidates as packing_candidates, select as select_evidence, utilities as packing_utilities
 from .retrieval import Lexical, reciprocal_rank, rerank
 from .serving_v2 import (ALTERNATE, REPAIR, alternate_prompt, can_reserve_alternate, diagnosis, exact_reader_binding,
                          exact_reply, policy as serving_policy, reader_binding, repair_reason, retrieval_binding,
@@ -192,9 +192,9 @@ class Serving:
         trace["ranking"] = ranking
         barrier("post_retrieval")
         sources = [Source(f"S{i}", key[0], key[1], records[key]["text"]) for i, key in enumerate(ranking)]
-        atoms, graph = packing_candidates(sources, arm.get("candidate_order"))
         packing = arm.get("packing", "closure")
-        scores = utility_scores(question, sources, atoms)
+        atoms, graph = packing_candidates(sources, arm.get("candidate_order"), method=packing)
+        scores = packing_utilities(question, sources, atoms, packing)
         count = self.count
         if arm.get("scoring_profile") or "candidate_order" in arm:
             trace["packing_token_counts"] = tape = []
@@ -205,7 +205,7 @@ class Serving:
                 tape.append([digest(text.encode()), tokens])
                 return tokens
 
-        packed = measure("packing", greedy, question, sources, atoms, graph, scores, caps["prompt_tokens"], count, packing)
+        packed = measure("packing", select_evidence, question, sources, atoms, graph, scores, caps["prompt_tokens"], count, packing)
         trace["packing"] = dict(tokens=packed["tokens"], selected=packed["selected"], status=packed["status"],
                                 atoms=[asdict(atom) for atom in atoms], graph={str(k): sorted(v) for k, v in graph.items()},
                                 utility=scores, method=packing)

@@ -15,6 +15,7 @@ from ..wire import digest, encode, read_json, require
 from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
 from .data import connected_groups, file_hash, normalize, validate_source
+from .packing import RANKED_CONTEXT
 from .quick_plan import V2_POLICY
 from .quick_process import NS, monotonic_clock, run_owned
 from .serve import ARMS, LIMITS
@@ -50,6 +51,10 @@ def study_grid(public, registration):
     require(blocks and len({row["id"] for row in blocks}) == len(blocks), "duplicate or empty stream blocks")
     crossed = public["schema"] == 2
     roster = CROSSED_ARMS if crossed else POLICIES
+    context_control = registration.get("ranked_context_control", False)
+    require(type(context_control) is bool and (crossed or not context_control), "ranked context needs the crossed study schema")
+    if context_control:
+        roster = roster | {"fixed32-ranked-context": ("fixed32", "ranked-context")}
     block_fields = {"id", "demands", "events", "order", "source_families", "window_ns", "seed"}
     if not crossed:
         block_fields.add("retrieval")
@@ -87,12 +92,14 @@ def study_grid(public, registration):
     for block in blocks:
         name, offers, events = block["id"], block["demands"], block["events"]
         for arm_key in block["order"]:
-            depth, policy = CROSSED_ARMS[arm_key] if crossed else (block["retrieval"], arm_key)
+            depth, policy = roster[arm_key] if crossed else (block["retrieval"], arm_key)
             selected = POLICIES.get(policy)
             settings = dict(V2_POLICY, min_reader_ns=registration["min_alternate_reader_ns"], strict_reuse=selected is not None)
             if selected not in {None, "legacy"}:
                 settings["reuse_policy"] = selected
             arm = dict(ARMS["C" if policy == "c" else "B"], retrieval=depth, scoring_profile=PROFILE, serving_v2=settings)
+            if policy == "ranked-context":
+                arm["packing"] = RANKED_CONTEXT
             result.append(dict(key=f"{name}-{arm_key}", arm_name=policy, block=name, group=groups[name], seed=block["seed"],
                                arm=arm, events=events, demands=offers, caps=caps, model=registration["model"],
                                reader_output_cap=registration["reader_output_cap"], certificate=configuration(arm, caps),
@@ -153,6 +160,8 @@ def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
     if ("prefix", "c") in by_arm:
         contrasts += [(("fixed32", policy), ("full100", policy)) for policy in ("restart", "independent")]
         contrasts += [((depth, "restart"), ("prefix", "c")) for depth in ("fixed32", "full100")]
+    if ("fixed32", "ranked-context") in by_arm:
+        contrasts += [(("fixed32", "ranked-context"), ("fixed32", policy)) for policy in ("restart", "independent")]
     output = []
     for base, target in contrasts:
         retrieval, reference = base
