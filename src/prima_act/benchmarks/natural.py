@@ -141,7 +141,7 @@ def attribution_pin(dataset):
     return provenance.get("source_manifest_sha256") if isinstance(provenance, dict) else None
 
 
-def natural_panel(public, truth, registration, out, serving, *, source_manifest=None):
+def natural_panel(public, truth, registration, out, serving, *, source_manifest=None, review_manifest=None):
     require(registration["status"] == "frozen" and serving.worker.provenance == registration["model"],
             "natural replay needs the frozen model and registration")
     public_path = Path(public)
@@ -150,7 +150,14 @@ def natural_panel(public, truth, registration, out, serving, *, source_manifest=
     dataset = read_json(public)
     grid, block_records = natural_grid(dataset, None, registration, digest(public))
     inputs = {"source-public.json": public, "source-registration.json": encode(registration)}
+    if review_pin := registration.get("natural_review_sha256"):
+        require(review_manifest is not None, "B12 frozen study needs its reviewed import manifest")
+        review = review_manifest.read_bytes()
+        require(digest(review) == review_pin, "natural review import differs from the frozen digest")
+        inputs["source-review.json"] = review
     if pin := attribution_pin(dataset):
+        if source_manifest is None and review_manifest is not None:
+            source_manifest = review_manifest.parent / "development-attribution.json"
         manifest = Path(source_manifest) if source_manifest else public_path.parent / "capture" / "source-manifest.json"
         attribution = manifest.read_bytes()
         require(digest(attribution) == pin, "natural attribution differs from the frozen public trace")
@@ -212,6 +219,8 @@ def natural_tables(directory, cells, verified, registration, *, historical_analy
     require(frozen["natural"] == {"public_sha256": file_hash(public), "truth_sha256": file_hash(truth)}
             == {"public_sha256": publication["trace_sha256"], "truth_sha256": publication["truth_sha256"]},
             "natural report inputs do not match their frozen digests")
+    if review_pin := frozen.get("natural_review_sha256"):
+        require(file_hash(directory / "source-review.json") == review_pin, "natural review import differs from the frozen digest")
     dataset, labels = read_json(public.read_bytes()), read_json(truth.read_bytes())
     if pin := attribution_pin(dataset):
         require(file_hash(directory / "source-manifest.json") == pin, "natural attribution differs from the frozen public trace")

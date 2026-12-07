@@ -1492,8 +1492,9 @@ def test_wikimedia_capture_keeps_parent_chain_attribution_and_cached_bytes(tmp_p
         wikimedia.collect(frame, out, "BenchmarkBot/1.0 (test)")
 
 
-def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path):
-    from prima_act.benchmarks.natural_review import approved_inputs, authorized_inputs, verify_natural_inputs
+def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path, monkeypatch):
+    from prima_act.benchmarks import __main__ as benchmark_cli
+    from prima_act.benchmarks.natural_review import REVIEW_MANIFEST, approved_inputs, authorized_inputs, verify_natural_inputs
     from prima_act.benchmarks.quick_panels import run_natural
 
     origin = "2023-01-01T00:00:00Z"
@@ -1579,6 +1580,39 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
         (natural_assets / name).write_bytes(data)
     trusted_import = file_hash(natural_assets / "development-review.json")
     assert verify_natural_inputs(natural_assets, trusted_import)["planned_cells"] == 12
+    protected = tmp_path / "natural-estimation"
+    protected.mkdir()
+    protected_approval = capture / "protected-approval.json"
+    write_json(protected_approval, approval | {"task": "natural-estimation-v1"})
+    protected_inputs, _ = authorized_inputs(*authorized[:-2], protected_approval, file_hash(protected_approval))
+    for name, data in protected_inputs.items():
+        (protected / name).write_bytes(data)
+    review_path = protected / REVIEW_MANIFEST
+    protected_pin = file_hash(review_path)
+    approved_public, approved_truth = (protected / f"development-{key}.json" for key in ("public", "truth"))
+    frozen = registration | {"study": "fixture", "natural_review_sha256": protected_pin,
+                            "natural": {"public_sha256": file_hash(approved_public), "truth_sha256": file_hash(approved_truth)}}
+    frozen_path = tmp_path / "frozen.json"
+    write_json(frozen_path, frozen)
+    worker_stub = tmp_path / "worker-stub"
+    worker_stub.write_bytes(b"fixture only")
+    args = SimpleNamespace(command="natural", public=approved_public, truth=approved_truth, registration=frozen_path,
+                           library=worker_stub, device="cpu", source_manifest=None, study_attestation=None,
+                           study_attestation_sha256=None, natural_review_manifest_sha256=protected_pin)
+    operation = {"inputs": {key: file_hash(getattr(args, key)) for key in ("public", "truth", "registration", "library")},
+                 "parameters": {"device": "cpu", "natural_review_manifest_sha256": protected_pin}}
+    operation["inputs"]["worker_script"] = file_hash(Path(__file__).resolve().parents[1] / "tools/model_worker.py")
+    approved_scope = dict(mode="estimation", scope=["B12"], plan=dict(id="fixture", operations={"natural": operation}))
+    monkeypatch.setattr(benchmark_cli, "open_attestation", lambda *_: (approved_scope, tmp_path))
+    monkeypatch.setattr(benchmark_cli, "attested_stage", lambda *_a, **_kw: {"identity_frame_sha256": "a" * 64})
+    monkeypatch.setattr(benchmark_cli.subprocess, "check_output", lambda argv, **_: "1" * 40 if "rev-parse" in argv else b"")
+    assert benchmark_cli.authorize_protected(args)[0] == approved_scope
+    with pytest.raises(ValueError, match="invalid B12 review import"):
+        benchmark_cli.authorize_protected(SimpleNamespace(**(vars(args) | {"public": natural_assets / approved_public.name,
+            "truth": natural_assets / approved_truth.name, "natural_review_manifest_sha256": trusted_import})))
+    with pytest.raises(ValueError, match="review import differs from the frozen"):
+        frozen_path.write_bytes(encode(frozen | {"natural_review_sha256": "b" * 64}))
+        benchmark_cli.authorize_protected(args)
 
     invalid = dict(dataset, trace_blocks=[dict(block, events=[dict(edit, arrival=1)])])
     with pytest.raises(ValueError, match="provider revision or timestamp"):
@@ -1619,6 +1653,16 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     assert all(row["ties"] == 3 and row["independent_blocks"] == 1 for row in summary["natural_contrast"])
     assert "1-demand" in json.loads((stage / "receipt.json").read_bytes())["coverage_reason"]
     assert file_hash(stage / "source-manifest.json") == file_hash(attribution)
+    protected_run = tmp_path / "protected-run"
+    engine.output = protected_run / "B12"
+    assert natural_panel(approved_public, approved_truth, frozen, engine.output, engine,
+                         review_manifest=review_path) == {"cells": 12, "offered": 12}
+    assert file_hash(engine.output / "source-review.json") == protected_pin
+    write_json(protected_run / "matrix.json", [dict(id="B12", status="partial")])
+    campaign_report(protected_run, tmp_path / "protected-report")
+    (engine.output / "source-review.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="review import differs from the frozen"):
+        campaign_report(protected_run, tmp_path / "edited-protected-report")
     (stage / "source-truth.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="frozen digests"):
         campaign_report(run, tmp_path / "edited-report")

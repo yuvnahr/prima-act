@@ -141,6 +141,8 @@ Generate a packet with `--complete-lineages` for replay admission. An approved s
 
 For a later authorized quick B12 run, install the verified import under the dataset root’s `natural/` directory. Use the independently verified digest of `development-review.json` as `-NaturalReviewManifestSha256`. The quick path checks the approved deadline, caps, primary depth and repeats, schedules the public workload and seals every admitted inference trace before loading scoring truth. Unresolved or unapproved candidates stay outside the live workload.
 
+For a protected B12 study, the same importer accepts a custodian approval with task `natural-estimation-v1` or `natural-confirmation-v1`, according to the intended study. Use the prospective replay settings in `--registration` at import. The protected freeze checks those settings against the eventual frozen design. Include B12 and its independent review in the study attestation and bind the trusted import digest as the operation parameter `natural_review_manifest_sha256`. The protected freeze and `natural` commands both take `--natural-review-manifest-sha256`. The run archives the original import manifest and attribution as `source-review.json` and `source-manifest.json`. The offline report checks both digests against the frozen inputs. Quick development imports stay scoped to development.
+
 From the clean acquisition revision, follow the [precommitted matched run](research-diagnostic-plan.md). Use `--report-only` with the same arguments to independently replay retained cells. The Run 2 raw seal command needs the authorized local output tree. The portable command needs only a clone.
 
 ```powershell

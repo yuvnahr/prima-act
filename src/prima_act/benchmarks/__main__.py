@@ -20,6 +20,7 @@ from .musique import musique_panel, musique_report, retained_train
 from .packing import ORDERS
 from .paired_study import audit_study, run_study, study_grid, supervise_study
 from .natural import natural_panel
+from .natural_review import REVIEW_MANIFEST, replay_settings_sha256, verify_study_natural
 from .pilot import model_check, pilot, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
 from .provision import acquire_alternate, acquire_models
@@ -74,8 +75,26 @@ def authorize_protected(args):
                 "historical primary registration and authorization modes differ")
     if name == "freeze":
         require(args.estimation_only == (approved["mode"] == "estimation"), "freeze and authorization modes differ")
-    if name in {"primary", "paired-study", "hotpot", "versionqa", "history", "natural"}:
+    reviewed_natural_freeze = name == "freeze" and ("B12" in approved["scope"] or any(
+        (args.natural_public, args.natural_truth, args.natural_review_manifest_sha256)))
+    if name in {"primary", "paired-study", "hotpot", "versionqa", "history", "natural"} or reviewed_natural_freeze:
         attested_stage(approved, root, "independent semantic reviews", portable_sha256=None)
+    if reviewed_natural_freeze:
+        require("B12" in approved["scope"] and args.natural_public and args.natural_truth and args.natural_review_manifest_sha256,
+                "B12 freeze needs the independently authorized natural review import and matching scope")
+    if name == "natural":
+        registration = read_json(args.registration.read_bytes())
+        freeze_pin = registration.get("natural_review_sha256")
+        manifest = verify_study_natural(args.public, args.truth, args.natural_review_manifest_sha256, approved["mode"])
+        require(registration["status"] == "frozen" and registration["study"] == approved["plan"]["id"]
+                and freeze_pin == args.natural_review_manifest_sha256
+                and registration["natural"] == {"public_sha256": manifest["files"][args.public.name],
+                                                "truth_sha256": manifest["files"][args.truth.name]}
+                and replay_settings_sha256(registration) == manifest["replay_settings_sha256"],
+                "B12 review import differs from the frozen study or replay settings")
+        if args.source_manifest:
+            require(file_hash(args.source_manifest) == manifest["files"]["development-attribution.json"],
+                    "B12 source manifest differs from the authorized review import")
     if name in {"freeze", "primary"} and approved["mode"] == "confirmation":
         portable = file_hash(project / "benchmark-readiness/20261204-acquisition/manifest.json")
         design = attested_stage(approved, root, "prospective power and design", portable_sha256=portable)
@@ -119,6 +138,8 @@ def authorize_protected(args):
             parameters[key] = getattr(args, key)
     if name == "beir" and getattr(args, "timing_profile", "legacy-v1") != "legacy-v1":
         parameters["timing_profile"] = args.timing_profile
+    if name == "natural" or reviewed_natural_freeze:
+        parameters["natural_review_manifest_sha256"] = args.natural_review_manifest_sha256
     require(action["inputs"] == {key: file_hash(path) for key, path in paths.items()} and action["parameters"] == parameters,
             "protected input bytes or operation parameters differ from the authorized plan")
     return approved, identity["identity_frame_sha256"]
@@ -352,6 +373,7 @@ def main(*, paired_session=None):
     lock.add_argument("--alternate-models", type=Path, help="pin a B11 reader or reranker manifest")
     lock.add_argument("--natural-public", type=Path, help="pin the B12 revision traces")
     lock.add_argument("--natural-truth", type=Path, help="pin the independent B12 labels")
+    lock.add_argument("--natural-review-manifest-sha256", help="trusted SHA-256 of the purpose-specific B12 import")
     lock.add_argument("--reservation-data", type=Path)
     lock.add_argument("--development-reservations", type=Path)
     lock.add_argument("--reservation-lock-identities", type=Path)
@@ -388,6 +410,7 @@ def main(*, paired_session=None):
     natural.add_argument("--truth", required=True, type=Path)
     natural.add_argument("--registration", required=True, type=Path)
     natural.add_argument("--source-manifest", type=Path, help="archive the attribution manifest pinned by the collector")
+    natural.add_argument("--natural-review-manifest-sha256", help="trusted SHA-256 of the purpose-specific B12 import")
     collection = commands.add_parser("natural-collect", help="cache a predeclared Wikimedia revision window for B12")
     collection.add_argument("--frame", required=True, type=Path)
     collection.add_argument("--out", required=True, type=Path)
@@ -440,12 +463,13 @@ def main(*, paired_session=None):
             else:
                 result = score_cell(args.cell, corpus, cell_labels(spec, wiki_labels(args.truth)))
         elif args.command == "freeze":
-            code = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            code = authorization[0]["source_revision"]
             result = freeze(args.prepared, args.pilot, args.calibration, args.out, study=args.study, approved_by=args.approved_by,
                             code_revision=code, count=args.count, design_effect=args.design_effect,
                             estimation_only=args.estimation_only, race_gate=args.race_gate,
                             alternate_models=args.alternate_models, natural_public=args.natural_public,
                             natural_truth=args.natural_truth, transfer_development=transfer_binding,
+                            natural_review_sha256=args.natural_review_manifest_sha256,
                             decision_support=authorization[0].get("verified_decision_support"))
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -535,7 +559,8 @@ def main(*, paired_session=None):
                             result = {"histories": receipt["histories"]}
                         elif args.command == "natural":
                             result = natural_panel(args.public, args.truth, registration, args.out, serving,
-                                                   source_manifest=args.source_manifest)
+                                                   source_manifest=args.source_manifest,
+                                                   review_manifest=args.public.parent / REVIEW_MANIFEST)
         if args.command in {"hotpot", "versionqa", "history"}:
             seal(args.out, "exposure.json", dict(schema=1, study_attestation_sha256=args.study_attestation_sha256,
                 registry_sha256=transfer_binding["registry_sha256"], journal_sha256=transfer_binding["journal_sha256"],

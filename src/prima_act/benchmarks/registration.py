@@ -178,11 +178,17 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposur
 
 def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by, code_revision, count=1024,
            design_effect=1.0, estimation_only=False, race_gate=None, alternate_models=None,
-           natural_public=None, natural_truth=None, reservation_data=None, development_reservations=None,
+           natural_public=None, natural_truth=None, natural_review_sha256=None, reservation_data=None, development_reservations=None,
            reservation_lock_identities=None, transfer_development=None, decision_support=None):
     prepared, pilot_root, output = Path(prepared), Path(pilot_root), Path(output)
     require(study.strip() and approved_by.strip() and len(code_revision) == 40, "study, signoff and code revision are required")
-    require(bool(natural_public) == bool(natural_truth), "B12 needs both public input and independent truth to freeze")
+    natural_inputs = (natural_public, natural_truth, natural_review_sha256)
+    require(not any(natural_inputs) or all(natural_inputs), "B12 freeze needs the public inputs, independent truth and trusted review import")
+    if natural_public:
+        from .natural_review import replay_settings_sha256, verify_study_natural
+
+        natural_review = verify_study_natural(Path(natural_public), Path(natural_truth), natural_review_sha256,
+                                             "estimation" if estimation_only else "confirmation")
     block_size = 8
     if decision_support is not None:
         planned_blocks = (count + block_size - 1) // block_size
@@ -247,7 +253,13 @@ def freeze(prepared, pilot_root, calibration_path, output, *, study, approved_by
         from .natural import natural_grid
         public, truth = Path(natural_public).read_bytes(), Path(natural_truth).read_bytes()
         registration["natural"] = dict(public_sha256=digest(public), truth_sha256=digest(truth))
-        natural_grid(read_json(public), read_json(truth), registration, registration["natural"]["public_sha256"])
+        registration["natural_review_sha256"] = natural_review_sha256
+        grid, _ = natural_grid(read_json(public), read_json(truth), registration, registration["natural"]["public_sha256"])
+        require(registration["natural"] == {"public_sha256": natural_review["files"]["development-public.json"],
+                                            "truth_sha256": natural_review["files"]["development-truth.json"]}
+                and natural_review["planned_cells"] == len(grid)
+                and replay_settings_sha256(registration) == natural_review["replay_settings_sha256"],
+                "B12 frozen settings or inputs differ from the authorized reviews")
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json(output, registration)
     output.chmod(stat.S_IREAD)

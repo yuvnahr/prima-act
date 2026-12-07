@@ -280,10 +280,7 @@ stratum. The efficiency comparison pairs strict yield with elapsed reader
 CUDA stream time per offer, summed across attempts. A CPU run or a missing
 CUDA interval does not establish that efficiency margin.
 
-The optional `natural` B12 command uses `public.json` and `truth.json`
-under `datasets/natural/`. Supply both files before freeze. Direct CLI
-users pass them to `freeze --natural-public ... --natural-truth ...`.
-The freeze pins both original byte hashes.
+The optional `natural` B12 command uses a purpose-specific review import under the dataset root's `natural/` directory. The combined launcher takes `-NaturalReviewManifestSha256`. Direct CLI users pass the original imported public and truth files to `freeze --natural-public ... --natural-truth ...` and supply `--natural-review-manifest-sha256` both at freeze and execution. The freeze pins the two original byte hashes and the import manifest. The independent custodian authorizes the exact replay settings and review purpose before the freeze. [B12 import commands](acquisition-runbook.md)
 
 To collect the public revisions once, save a frame with a Wikimedia
 `project` hostname, integer `acceleration` above one, and `blocks`.

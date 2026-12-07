@@ -10,6 +10,7 @@ param(
     [string]$DevelopmentUseJournal,
     [string]$CorrectionImport,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$CorrectionImportSha256,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$NaturalReviewManifestSha256,
     [string]$PilotCheckpoint,
     [string]$Study,
     [string]$ApprovedBy,
@@ -412,10 +413,12 @@ try {
     $pilotEstimate = 10800
     $primaryEstimate = 118800
     if (-not $FixturesOnly) {
-        $naturalPublic = Join-Path $DatasetRoot 'natural/public.json'
-        $naturalTruth = Join-Path $DatasetRoot 'natural/truth.json'
-        $hasNatural = (Test-Path -LiteralPath $naturalPublic -PathType Leaf) -and
-            (Test-Path -LiteralPath $naturalTruth -PathType Leaf)
+        $naturalPublic = Join-Path $DatasetRoot 'natural/development-public.json'
+        $naturalTruth = Join-Path $DatasetRoot 'natural/development-truth.json'
+        $hasNatural = $NaturalReviewManifestSha256 -and (Test-Path -LiteralPath $naturalPublic -PathType Leaf) -and
+            (Test-Path -LiteralPath $naturalTruth -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $DatasetRoot 'natural/development-review.json') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $DatasetRoot 'natural/development-attribution.json') -PathType Leaf)
         if (-not $Registration) { $Registration = Join-Path $DatasetRoot 'registration.json' }
         $Registration = [IO.Path]::GetFullPath($Registration)
         $dataOk = $false
@@ -572,7 +575,10 @@ try {
                 '--study', $Study, '--approved-by', $ApprovedBy, '--out', $Registration)
             if ($EstimationOnly) { $freeze += '--estimation-only' }
             if ($AlternateModels) { $freeze += @('--alternate-models', [IO.Path]::GetFullPath($AlternateModels)) }
-            if ($hasNatural) { $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth) }
+            if ($hasNatural) {
+                $freeze += @('--natural-public', $naturalPublic, '--natural-truth', $naturalTruth,
+                    '--natural-review-manifest-sha256', $NaturalReviewManifestSha256)
+            }
             $freeze += $wikiIdentityArgs + $studyArgs
             [void](Invoke-Stage -Id 'Freeze' -Name 'Verify the power calculation and write signed-off registration' -Exe $py `
                 -Arguments $freeze -Estimate 10 -Artifact $Registration)
@@ -696,12 +702,13 @@ try {
             [void](Invoke-Stage -Id 'B12' -Name 'Natural edit trace replication' -Exe $py -Gpu $gpu -Hardware $modelHardware `
                 -Datasets $dataLabel -Missing $needsFreeze -Estimate 14400 -Artifact (Join-Path $naturalPath 'receipt.json') `
                 -Arguments ($bench + @('natural', '--public', $naturalPublic, '--truth', $naturalTruth,
+                    '--natural-review-manifest-sha256', $NaturalReviewManifestSha256,
                     '--registration', $Registration, '--out', $naturalPath) + $workerArgs))
         } else {
             $b12Hardware = if ($modelHardware) { 'OK' } else { 'unavailable' }
             $b12Gpu = if ($gpu) { 'yes' } else { 'no' }
             Write-Host "B12 Natural edit trace replication | datasets needed | hardware $b12Hardware | GPU $b12Gpu | optional"
-            Receipt 'B12' 'Natural edit trace replication' 'planned' 'optional source frame and independent labels unavailable' @() 0 ''
+            Receipt 'B12' 'Natural edit trace replication' 'planned' 'needs an independent B12 review import and its trusted digest' @() 0 ''
         }
     }
     $reportPath = Join-Path $run 'report'

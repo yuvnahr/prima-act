@@ -17,6 +17,8 @@ PROSE = re.compile(r"^[A-Z][^{}<>=\r\n]{29,499}$", re.MULTILINE)
 NUMBER = re.compile(r"(?<!\w)\d+(?:[,.]\d+)*(?!\w)")
 PIN = re.compile(r"[0-9a-f]{64}")
 REPLAY_FILES = {"development-public.json", "development-truth.json", "development-attribution.json"}
+REVIEW_MANIFEST = "development-review.json"
+REVIEW_PURPOSES = {"natural-development-v1", "natural-estimation-v1", "natural-confirmation-v1"}
 
 
 def checked_capture(capture):
@@ -273,7 +275,7 @@ def authorized_inputs(capture, packet_path, review_paths, schedule_path, registr
     require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256) and digest(raw) == expected_sha256,
             "independent natural review approval differs from the trusted digest")
     approval = read_json(raw)
-    require(type(approval["schema"]) is int and approval["schema"] == 1 and approval["task"] == "natural-development-v1"
+    require(type(approval["schema"]) is int and approval["schema"] == 1 and approval["task"] in REVIEW_PURPOSES
             and isinstance(approval["custodian"], str) and approval["custodian"].strip(), "invalid natural review approval")
     timestamp(approval["approved_utc"])
     paths = {"capture": capture / "receipt.json", "packet": packet_path, "schedule": schedule_path, "registration": registration_path}
@@ -298,24 +300,31 @@ def authorized_inputs(capture, packet_path, review_paths, schedule_path, registr
     result, cells = approved_inputs(capture, packet_path, list(reviews.values()), read_json(payloads["schedule"]), registration)
     require(all(file_hash(path) == approval["inputs"][key] for key, path in paths.items()),
             "natural review input bytes changed during import")
-    result["development-review.json"] = encode(dict(schema=1, purpose="natural-development-v1", approvals_sha256=expected_sha256,
+    result[REVIEW_MANIFEST] = encode(dict(schema=1, purpose=approval["task"], approvals_sha256=expected_sha256,
         files={name: digest(data) for name, data in result.items()}, planned_cells=cells,
         replay_settings_sha256=replay_settings_sha256(registration)))
     return result, cells
 
 
-def verify_natural_inputs(data, expected_sha256):
+def verify_natural_inputs(data, expected_sha256, *, purpose="natural-development-v1"):
     require(type(expected_sha256) is str and PIN.fullmatch(expected_sha256), "B12 needs an independently verified import manifest digest")
-    raw = (data / "development-review.json").read_bytes()
+    raw = (data / REVIEW_MANIFEST).read_bytes()
     require(digest(raw) == expected_sha256, "B12 review import manifest differs from the trusted digest")
     manifest = read_json(raw)
-    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and manifest["purpose"] == "natural-development-v1"
+    require(type(manifest["schema"]) is int and manifest["schema"] == 1 and manifest["purpose"] == purpose
             and PIN.fullmatch(manifest["approvals_sha256"]) and manifest["files"].keys() == REPLAY_FILES
             and PIN.fullmatch(manifest["replay_settings_sha256"])
             and type(manifest["planned_cells"]) is int and manifest["planned_cells"] > 0,
             "invalid B12 review import manifest")
     require(all(file_hash(data / name) == pin for name, pin in manifest["files"].items()), "B12 imported bytes changed")
     return manifest
+
+
+def verify_study_natural(public, truth, review_sha256, mode):
+    require(mode in {"estimation", "confirmation"}, "invalid B12 protected review purpose")
+    require(public.name == "development-public.json" and truth.name == "development-truth.json"
+            and public.parent.resolve() == truth.parent.resolve(), "B12 study needs the original reviewed import files")
+    return verify_natural_inputs(public.parent, review_sha256, purpose=f"natural-{mode}-v1")
 
 
 def main():
@@ -352,7 +361,7 @@ def main():
             for name, raw in inputs.items():
                 (stage / name).write_bytes(raw)
             stage.rename(target)
-        print(json.dumps(dict(planned_cells=cells, manifest_sha256=digest(inputs["development-review.json"]))))
+        print(json.dumps(dict(planned_cells=cells, manifest_sha256=digest(inputs[REVIEW_MANIFEST]))))
         return
     if args.review or args.view:
         packet = read_json(path.read_bytes())
