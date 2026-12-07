@@ -32,10 +32,24 @@ $arguments = @('tools/measure_development_v2.py', 'final-development', '--develo
 & $controller @arguments --plan-only
 ```
 
-Before live execution, preserve the preflight JSON bytes as a committed execution manifest. Commit only that manifest after the tested source revision, and push both commits to the intended GitHub branch. The runner checks that the manifest from the working tree equals the committed blob, its original source tree is present and its environment pins match the executing host. Then run on the approved machine:
+For a fresh authorized run, save preflight to a new execution manifest. The execution manifest in the published evidence records an earlier run. Preserve it with that run. Save the fresh manifest while the source checkout is clean.
 
 ```powershell
-$execution = 'benchmark-readiness/20261205-final-engineering/execution-plan.json'
+$runId = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+$execution = "benchmark-readiness/final-development-execution-$runId.json"
+if (Test-Path -LiteralPath $execution) { throw 'Choose a new execution manifest path' }
+$plan = (& $controller @arguments --plan-only) -join "`n"
+if ($LASTEXITCODE -ne 0) { throw 'Development preflight failed' }
+$null = $plan | ConvertFrom-Json
+[IO.File]::WriteAllText((Join-Path $PWD $execution), "$plan`n", [Text.UTF8Encoding]::new($false))
+git add -- $execution
+if ($LASTEXITCODE -ne 0) { throw 'Could not stage the execution manifest' }
+& $controller -m prima_act.benchmarks.git_attribution --manifest configs/project-coauthors.txt --commit 'Freeze the exposed development run'
+```
+
+Commit only this manifest after the tested source revision and publish both commits to the intended GitHub branch. The runner checks the committed manifest bytes, original source tree and executing host's environment. Run the measured command only under the approved development budget.
+
+```powershell
 & $controller @arguments --execution-manifest $execution
 & $controller @arguments --report-only
 ```
@@ -150,10 +164,12 @@ Prepare `--correction-v2` under `prima_act.benchmarks.research_review` with the 
 For example, a synthetic response with a citation that supports proposal 1 and contradicts proposal 2 is `correct` for proposal 1 and `incorrect` for proposal 2. Two reviewers submit independently. A third assigned reviewer resolves a disagreement while both original submissions remain in the record. The custodian verifies the actual people and their independence, binds their assigned case IDs and exact response file digests in an approval receipt, and supplies the trusted receipt digest independently. No script grants that approval.
 
 ```powershell
+$correctionApproval = '<custodian receipt.json>'
+$correctionDeadlineNs = (Get-Content -LiteralPath $correctionApproval -Raw | ConvertFrom-Json).deadline_ns
 & $controller -m prima_act.benchmarks.research_review --raw '<authorized raw run>' `
     --correction-packet '<private correction.json>' --review '<first private form.csv>' --review '<second private form.csv>' `
-    --review-approval '<custodian receipt.json>' --review-approval-sha256 '<trusted SHA-256>' `
-    --deadline-ns <approved-nanoseconds> --out '<new private adjudication directory>'
+    --review-approval $correctionApproval --review-approval-sha256 '<trusted SHA-256>' `
+    --deadline-ns $correctionDeadlineNs --out '<new private adjudication directory>'
 ```
 
 ## Later studies
