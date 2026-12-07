@@ -1494,7 +1494,8 @@ def test_wikimedia_capture_keeps_parent_chain_attribution_and_cached_bytes(tmp_p
 
 def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tmp_path, monkeypatch):
     from prima_act.benchmarks import __main__ as benchmark_cli
-    from prima_act.benchmarks.natural_review import REVIEW_MANIFEST, approved_inputs, authorized_inputs, verify_natural_inputs
+    from prima_act.benchmarks.natural_review import (REVIEW_MANIFEST, approved_inputs, authorized_inputs,
+                                                   validate_reviews, verify_natural_inputs)
     from prima_act.benchmarks.quick_panels import run_natural
 
     origin = "2023-01-01T00:00:00Z"
@@ -1583,8 +1584,27 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     protected = tmp_path / "natural-estimation"
     protected.mkdir()
     protected_approval = capture / "protected-approval.json"
-    write_json(protected_approval, approval | {"task": "natural-estimation-v1"})
-    protected_inputs, _ = authorized_inputs(*authorized[:-2], protected_approval, file_hash(protected_approval))
+    disagreement = reviews[1] | {"decisions": {"d": decisions | {"103": {"status": "reject", "aliases": [], "support_sets": []}}}}
+    review_paths[1].write_bytes(encode(disagreement))
+    resolver = reviews[0] | {"reviewer": "third", "reviewed_utc": "2023-01-01T00:00:01Z", "decisions": {"d": {"103": decisions["103"]}}}
+    resolver_path = capture / "third.json"
+    write_json(resolver_path, resolver)
+    assignments = {"d": {"reviewers": ["one", "two"], "adjudicator": "third"}}
+    revisions = {("page", record["revision"]): record for record in (before, after)}
+    census = validate_reviews(packet, revisions, [reviews[0], disagreement, resolver], assignments=assignments)
+    assert census["revision_rows"] == {"consensus_accept": 1, "adjudicated_accept": 1}
+    assert census["agreement"] == {"comparable": 2, "exact": 1, "disposition": 1}
+    with pytest.raises(ValueError, match="whole reference history"):
+        approved_inputs(capture, packet, [reviews[0], disagreement], schedule, registration, assignments=assignments)
+    with pytest.raises(ValueError, match="adjudication needs two differing"):
+        validate_reviews(packet, revisions, [*reviews, resolver], assignments=assignments)
+    write_json(protected_approval, approval | {"task": "natural-estimation-v1", "schema": 2,
+        "approved_utc": "2023-01-01T00:00:02Z", "assignments": assignments,
+        "reviewers": approval["reviewers"] | {"two": {"person_sha256": "c" * 64, "response_sha256": file_hash(review_paths[1])},
+                                             "third": {"person_sha256": "d" * 64, "response_sha256": file_hash(resolver_path)}}})
+    protected_inputs, _ = authorized_inputs(capture, packet, [*review_paths, resolver_path], schedule_path, registration_path,
+                                             protected_approval, file_hash(protected_approval))
+    assert json.loads(protected_inputs["development-truth.json"])["d"]["provenance"]["adjudicated_revisions"] == {"103": "third"}
     for name, data in protected_inputs.items():
         (protected / name).write_bytes(data)
     review_path = protected / REVIEW_MANIFEST

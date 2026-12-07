@@ -261,6 +261,30 @@ def test_interrupted_final_development_report_keeps_truth_unopened(tmp_path, mon
     assert not (tmp_path / "report-offline.json").exists()
 
 
+def test_natural_review_handout_omits_unassigned_cases_and_provisional_answers(tmp_path, monkeypatch):
+    record = source("page", "1", "Café profile is P1.", "2026-01-01T00:00:00Z")
+    other = source("other", "2", "Unassigned fixture.", "2026-01-01T00:00:00Z")
+    questions = {key: {"question": question, "page": row["source_id"], "revisions": {row["revision"]: {
+        "source_sha256": row["sha256"], "context_start": 0, "context_end": len(row["text"])}}}
+        for key, question, row in (("assigned", "What is the profile?", record), ("unassigned", "Private prompt", other))}
+    path = tmp_path / "packet.json"
+    write_json(path, dict(schema=1, questions=questions))
+    monkeypatch.setattr(natural_review, "checked_packet", lambda *_: {("page", "1"): record, ("other", "2"): other})
+    assignments = {"assigned": {"reviewers": ["one", "two"], "adjudicator": "three"},
+                   "unassigned": {"reviewers": ["four", "five"], "adjudicator": None}}
+    output = tmp_path / "to-reviewer"
+    result = natural_review.reviewer_handout(tmp_path, path, assignments, "one", output)
+    rows = read_json((output / "review-cases.json").read_bytes())
+    form = read_json((output / "review-form.json").read_bytes())
+    assert result["cases"] == 1 and rows["cases"] == {"assigned": {
+        "question": "What is the profile?", "role": "reviewer", "revisions": {"1": citation(record)}}}
+    assert form["packet_sha256"] == file_hash(path) and form["reviewer"] == "one"
+    assert form["decisions"] == {"assigned": {"1": {"status": None, "aliases": [], "support_sets": []}}}
+    with pytest.raises(ValueError, match="distinct authorized people"):
+        natural_review.reviewer_handout(tmp_path, path, assignments | {
+            "assigned": assignments["assigned"] | {"adjudicator": "One"}}, "one", tmp_path / "invalid")
+
+
 def test_dense_index_resumes_and_only_invalidates_the_changed_shard(tmp_path, monkeypatch):
     class Worker:
         provenance = {"model": "fixture"}
