@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from prima_act.wire import digest, encode
-from prima_act.benchmarks import datasets, research, research_workflow, versionqa_sources, wikimedia
+from prima_act.benchmarks import datasets, research, research_assurance, research_workflow, versionqa_sources, wikimedia
 from prima_act.benchmarks.data import citation, source
 
 
@@ -21,6 +21,29 @@ def test_public_verification_continues_after_missing_and_corrupt_files(monkeypat
     assert [(row["located"], row["hash_verified"]) for row in rows.values()] == [
         ("BLOCKED", "NOT RUN"), ("PASS", "FAIL"), ("PASS", "PASS")]
     assert "1/3 selected files match release pins" in research.render(rows)
+
+
+def test_public_verification_keeps_unstarted_files_when_wall_expires(monkeypatch, tmp_path):
+    names = ["beir/fiqa.zip", "beir/nfcorpus.zip"]
+    monkeypatch.setattr(datasets, "sources", lambda: {
+        name: ("https://example.invalid", "sha256", digest(b"valid"), {}) for name in names})
+    (tmp_path / "beir").mkdir()
+    for name in names:
+        (tmp_path / name).write_bytes(b"valid")
+    tick = [0]
+    monkeypatch.setattr(research, "monotonic", lambda: tick[0])
+
+    def hash_once(_path):
+        assert tick[0] == 0
+        tick[0] = 3
+        return digest(b"valid")
+
+    monkeypatch.setattr(research, "file_hash", hash_once)
+    progress = []
+    rows = research.capture(tmp_path, ["B04"], online=False, seconds=3, storage_bytes=0, deadline=3,
+                            checkpoint=lambda current: progress.append([row["hash_verified"] for row in current.values()]))
+    assert list(rows) == names
+    assert progress == [["NOT RUN", "NOT RUN"], ["RUNNING", "NOT RUN"], ["PASS", "NOT RUN"]]
 
 
 def test_bounded_download_rejects_oversize_and_preserves_verified_target(monkeypatch, tmp_path):
@@ -46,6 +69,39 @@ def test_report_rejects_altered_receipt(tmp_path):
     path.write_bytes(encode(record))
     with pytest.raises(ValueError, match="receipt differs"):
         research.receipt(path)
+
+
+def test_report_uses_completed_scope_after_new_attempt_reaches_only_public_inputs(tmp_path):
+    history = tmp_path / "receipts"
+    history.mkdir()
+
+    def capture(name):
+        rows = {name: dict(expected=1, present=1, hash_verified="PASS", problem=None)}
+        pin = digest(encode(rows))
+        value = encode(dict(schema=1, kind="public-release-inputs", files=rows, sha256=pin))
+        (history / f"{pin}.json").write_bytes(value)
+        (tmp_path / "public-inputs.json").write_bytes(value)
+        return pin
+
+    earlier = capture("beir/fiqa.zip")
+    workflow = dict(public_input_sha256=earlier, stages={"public release pins": {"status": "PASS"}})
+    (tmp_path / "readiness.json").write_bytes(encode(dict(record=workflow, sha256=digest(encode(workflow)))))
+    capture("other-input")
+    options = SimpleNamespace(mode="Report", output=tmp_path, watchdog_dir=None, public_only=False)
+    assert research.execute(options, float("inf")) == 0
+    assert "beir/fiqa.zip" in (tmp_path / "public-inputs.md").read_text(encoding="utf-8")
+    assert "other-input" in (tmp_path / "public-inputs.json").read_text(encoding="utf-8")
+
+
+def test_acquisition_rejects_an_out_of_scope_card_before_touching_inputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(research.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+    monkeypatch.setattr(research_assurance, "open_attestation", lambda *_: ({"scope": ["B04"]}, tmp_path))
+    monkeypatch.setattr(research, "capture", lambda *args, **kwargs: pytest.fail("out-of-scope input was opened"))
+    options = SimpleNamespace(mode="Verify", output=tmp_path, watchdog_dir=None, public_only=False,
+                              study_attestation=tmp_path / "approval.json", study_attestation_sha256="b" * 64,
+                              card=["B08a"])
+    with pytest.raises(ValueError, match="outside the attested scope"):
+        research.execute(options, float("inf"))
 
 
 @pytest.mark.parametrize(("pin_status", "input_status"), [("PASS", "PASS"), ("FAIL", "FAIL"), ("NOT RUN", "BLOCKED")])

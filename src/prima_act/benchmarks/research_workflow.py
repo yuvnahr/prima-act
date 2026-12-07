@@ -1,9 +1,10 @@
 """Run independent acquisition and verification stages with explicit coverage."""
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import subprocess
 import sys
-from time import monotonic
+from time import monotonic, perf_counter_ns
 
 from ..wire import digest, encode, read_json, require
 from .beir_audit import completed_corpus, verify as beir_scores
@@ -21,13 +22,13 @@ from .research_history import RUN, raw_seals
 from .registration import WIKI_OPERATIONS
 from .research_reservations import MUSIQUE_PANEL, WIKI_PANEL, build as reserve, verify_exposure_registry
 from .versionqa_sources import coordinates, verify_saved
-from .quick_process import atomic_json
+from .quick_process import NS, atomic_json, run_owned
 
 
 STAGES = tuple(f"B{i:02d}" for i in range(9)) + ("B08a", "B08b") + tuple(f"B{i:02d}" for i in range(9, 13)) + ("Calibration",)
 
 
-def assess(options, rows, project):
+def assess(options, rows, project, *, deadline=float("inf"), checkpoint=None):
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
     attestation, authority_dir = open_attestation(getattr(options, "study_attestation", None),
         getattr(options, "study_attestation_sha256", None), source)
@@ -37,23 +38,15 @@ def assess(options, rows, project):
     require(selected_cards <= set(scoped_cards), "readiness request includes panels outside the attested scope")
     checked_cards = tuple(card for card in scoped_cards if card in selected_cards)
     results = {}
+    scheduled = {}
     online = options.mode in ("All", "Resume") and not options.offline
     data, runs = options.data.resolve(), options.run_root.resolve()
     budget = monotonic() + options.preparation_seconds
 
     def stage(name, cards, operation):
-        if not selected_cards.intersection(cards):
-            return
-        started = monotonic()
-        try:
-            evidence = operation()
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
-            results[name] = dict(status="BLOCKED" if isinstance(exc, FileNotFoundError) else "FAIL",
-                                 detail=f"{type(exc).__name__}: {exc}")
-        else:
-            results[name] = dict(status="PASS", evidence=evidence)
-        results[name].update(cards=cards, elapsed_seconds=round(monotonic() - started, 3),
-                             checked_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if selected_cards.intersection(cards):
+            scheduled[name] = operation
+            results[name] = dict(status="NOT RUN", cards=cards)
 
     historical = project / "benchmark-results" / RUN
     portable = project / "benchmark-readiness/20261204-acquisition"
@@ -111,18 +104,28 @@ def assess(options, rows, project):
     live_root = runs / "research-beir-live/measured"
     if online and "B04" in selected_cards and not live_root.exists():
         def measure_beir():
-            require(options.device == "cuda" and options.model_seconds >= 1440
-                    and all(results[f"{name} full index"]["status"] == "PASS" for name in ("scifact", "nfcorpus", "fiqa")),
-                    "full CUDA-profile indexes and a 1440-second model allocation are required")
+            seconds = min(options.model_seconds, deadline - monotonic())
+            if (os.name != "nt" or options.device != "cuda" or seconds < 1440
+                    or any(results[f"{name} full index"]["status"] != "PASS" for name in ("scifact", "nfcorpus", "fiqa"))):
+                raise FileNotFoundError("the committed BEIR work requires Windows, full CUDA indexes and 1440 seconds of wall budget")
             callback = runs / "research-beir-live/Model/receipt.json"
-            require(callback.is_file(), "verified CUDA callback receipt is missing")
+            if not callback.is_file():
+                raise FileNotFoundError("verified CUDA callback receipt is missing")
             argv = [sys.executable, "-B", project / "tools/run_beir_research.py", "--data", data, "--out", live_root,
                     "--model-check", callback, "--models", manifest, "--worker-python", options.worker_python.resolve(),
                     "--pilot", runs / "quick-benchmarks" / RUN / "B02/pilot.json"]
-            log = options.output.resolve() / "beir-workflow.log"
-            with log.open("ab") as stream:
-                subprocess.run(argv, cwd=project, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=options.model_seconds)
-            return {"execution_sha256": file_hash(live_root / "execution.json")}
+            out = options.watchdog_dir or options.output.resolve()
+            started = perf_counter_ns()
+            usage, code = {}, None
+            try:
+                code = run_owned(argv, started + int(seconds * NS), out / "beir-workflow.log", usage=usage, cwd=project)
+            finally:
+                atomic_json(out / "beir-worker-execution.json", dict(exit_code=code, elapsed_ns=perf_counter_ns() - started, **usage))
+            require(usage.get("remaining_job_processes") == 0, "BEIR process-tree cleanup could not be verified")
+            if code is None:
+                raise TimeoutError("BEIR allocation expired")
+            require(code == 0, f"BEIR workflow exit {code}")
+            return {"execution_sha256": file_hash(live_root / "execution.json"), "worker_usage": usage}
 
         stage("bounded BEIR worker", ("B04",), measure_beir)
     for name in ("scifact", "nfcorpus", "fiqa"):
@@ -197,6 +200,27 @@ def assess(options, rows, project):
         return {"required_stages": sorted(required)}
 
     stage("strict research readiness", STAGES, strict_gate)
+    if checkpoint:
+        checkpoint(results)
+    for name, operation in scheduled.items():
+        started = monotonic()
+        if started >= deadline:
+            break
+        row = results[name]
+        row.update(status="RUNNING", started_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if checkpoint:
+            checkpoint(results)
+        try:
+            evidence = operation()
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+            status = "PARTIAL" if isinstance(exc, TimeoutError) else "BLOCKED" if isinstance(exc, FileNotFoundError) else "FAIL"
+            row.update(status=status, detail=f"{type(exc).__name__}: {exc}")
+        else:
+            row.update(status="PASS", evidence=evidence)
+        row.update(elapsed_seconds=round(monotonic() - started, 3),
+                   checked_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if checkpoint:
+            checkpoint(results)
     return dict(schema=1, source_revision=source, device=options.device, stages=results, checked_cards=checked_cards,
                 attested_cards=scoped_cards if attestation else None,
                 scoped_study=study_state(results, attestation["mode"] if attestation else "confirmation",

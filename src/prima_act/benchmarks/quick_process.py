@@ -59,7 +59,7 @@ class JobAccounting(c.Structure):
 
 
 def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counter_ns, cancelled=lambda: False,
-              error_log=None):
+              error_log=None, cwd=None):
     """Assign the suspended process before it can spawn a child or load a model."""
     import _winapi as win
     import msvcrt
@@ -98,7 +98,7 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
                 os.set_handle_inheritable(handle, True)
             process, thread, _, _ = win.CreateProcess(
                 str(argv[0]), subprocess.list2cmdline([str(arg) for arg in argv]), None, None, True,
-                CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, env, None, startup)
+                CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, env, str(cwd) if cwd else None, startup)
             try:
                 if not kernel.AssignProcessToJobObject(job, process):
                     error = c.get_last_error()

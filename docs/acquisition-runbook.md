@@ -19,6 +19,13 @@ The readiness report records the checked cards and any independently attested st
 `-Card` selects which public input pins and shared prerequisites are checked; the broad readiness gate still
 requires the full campaign. With an attestation, an omitted card blocks the attested scope from receiving approval.
 
+On Windows the acquisition command puts the controller and its descendants in an owned Job Object.
+`-WallSeconds` covers acquisition, offline replay, and report generation together. Exit 124 records expiration.
+The printed attempt directory preserves the controller logs, planned and completed checks, and the terminal
+process-tree receipt. Create `stop-requested` inside that directory to interrupt the attempt.
+`Resume` rechecks the cache and retains prior receipts. `Report` reads the last completed snapshot.
+On Linux the offline CLI checks the deadline between files and stages.
+
 The controller can acquire the public files before running model setup. With the repository environment installed, the legacy cache manifest commands continue to work.
 
 ```powershell

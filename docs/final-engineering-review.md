@@ -122,3 +122,10 @@ These scenarios retain uncertainty and adverse outcomes. In particular, the gain
 The legacy PowerShell launcher completed its normal fixture run through the watchdog, including the report. A separate run under a 25-second campaign limit stopped B00 after 15.750 seconds of owned execution and left zero processes in the job. The matrix retained B00 as partial, B01 and B03 as blocked, and the report as complete. No model jobs ran. The local Windows suite passed 287 tests in 86.50 seconds at `b382b720f9b43a7ab4d62324503c18159d2c6efa`. The private review rebuild added three records to the exposure journal. [Fixture receipt digests and source revisions](../benchmark-readiness/20261205-final-engineering/task-ledger.json)
 
 A later full Windows regression passed 290 tests in 95.60 seconds. The updated 19-file compact release verified from a fresh GitHub clone at `fb3d9107c2d6f5526993e0f4fa7fddd53674f2b8`. The single-command private replay authenticated all 135 archived files and reproduced the strict-retry and MuSiQue packing projections exactly on the original host. Private second-host verification and independent human truth remain pending. [Replay instructions](final-benchmark-runbook.md)
+
+The acquisition launcher verified 34 public files on Windows. A separate four-second attempt expired after
+3.756 seconds, leaving two readiness checks complete, one partial and 16 unstarted. An operator stop also left
+zero processes in its job. The resumed BEIR and VersionQA check verified 19 public files, three existing indexes,
+three historical training replays and both original-coordinate maps. The inputs gate passed for those cards.
+Independent research approvals still block study execution. Report mode regenerated the completed snapshot.
+[Acquisition commands](acquisition-runbook.md#public-release-acquisition)
