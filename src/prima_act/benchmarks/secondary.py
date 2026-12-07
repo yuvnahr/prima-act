@@ -291,7 +291,7 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
     public_path = prepared / "final.public.json"
     truth_path = prepared / "final.truth.json"
     corpus_path = prepared / "corpus.public.json"
-    for path in (public_path, truth_path, corpus_path):
+    for path in (public_path, corpus_path):
         require(file_hash(path) == registration["data"][path.name], f"frozen input changed: {path.name}")
     corpus = read_json(corpus_path.read_bytes())
     count = registration["secondary"]["count"]
@@ -321,8 +321,6 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
         require(grid_path.read_bytes() == encode(specs), "secondary expected grid changed")
     else:
         seal(out, "grid.json", specs)
-    label = wiki_labels(truth_path)
-    results = []
     alternate = None
     for ordinal, spec in enumerate(specs, 1):
         print(f"Progress {ordinal}/{len(specs)} {spec['key']}", flush=True)
@@ -331,9 +329,13 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
             alternate = start_alternate()
             require(alternate.worker.provenance == alternate_model, "alternate runtime changed after planning")
         engine = alternate if spec["worker"] == "alternate" else serving
-        observed = cell_corpus(spec, corpus)
-        materialize_cell(path, spec, observed, engine)
-        score = score_cell(path, observed, cell_labels(spec, label))
+        materialize_cell(path, spec, cell_corpus(spec, corpus), engine)
+    require(file_hash(truth_path) == registration["data"][truth_path.name], "frozen secondary truth changed")
+    label = wiki_labels(truth_path)
+    results = []
+    for spec in specs:
+        path = out / spec["key"]
+        score = score_cell(path, cell_corpus(spec, corpus), cell_labels(spec, label))
         rows = score["rows"]
         queue = [row["queue_ns"] for row in rows]
         terminal = [row["terminal_ns"] for row in rows]

@@ -909,6 +909,51 @@ def test_scoped_transfer_bounds_include_a_known_side_of_a_missing_pair():
         assert row["observed_strict_delta"] == 1 and row["strict_delta_bounds"] == [0, 0.5]
 
 
+@pytest.mark.parametrize("valid_truth", [True, False])
+def test_legacy_secondary_defers_truth_until_the_whole_grid_is_sealed(tmp_path, monkeypatch, valid_truth):
+    from prima_act.benchmarks import secondary
+
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    write_json(prepared / "corpus.public.json", [])
+    write_json(prepared / "final.public.json", {"units": []})
+    truth = prepared / "final.truth.json"
+    write_json(truth, {"units": []})
+    model = {"device": "cpu"}
+    registration = dict(status="frozen", model=model, secondary={"count": 1},
+                        data={path.name: file_hash(path) for path in prepared.iterdir()})
+    if not valid_truth:
+        truth.write_bytes(b"changed")
+    calls = []
+    specs = [dict(key=arm, block="fixture", seed=17, worker="registered", settings={}, arm_name=arm) for arm in ("B", "C")]
+    monkeypatch.setattr(secondary, "select_units", lambda *args, **kwargs: [])
+    monkeypatch.setattr(secondary, "experiment_specs", lambda *_: specs)
+
+    def capture(path, *_):
+        calls.append(path.name)
+        path.mkdir()
+        write_json(path / "sealed.json", {})
+
+    def labels(_):
+        assert calls == ["B", "C"]
+        calls.append("truth")
+        return None
+
+    monkeypatch.setattr(secondary, "materialize_cell", capture)
+    monkeypatch.setattr(secondary, "wiki_labels", labels)
+    monkeypatch.setattr(secondary, "score_cell", lambda *_: dict(rows=[dict(queue_ns=0, terminal_ns=1)],
+        successes=0, offered=1, goodput_per_second=0, producer_admission_lag_ns=[], failure_counts={}))
+    serving = SimpleNamespace(worker=SimpleNamespace(provenance=model))
+    output = tmp_path / "run"
+    if valid_truth:
+        assert secondary.run_secondary("B09", prepared, registration, output, serving)["cells"] == 2
+        assert calls == ["B", "C", "truth"]
+    else:
+        with pytest.raises(ValueError, match="secondary truth changed"):
+            secondary.run_secondary("B09", prepared, registration, output, serving)
+        assert calls == ["B", "C"] and not (output / "receipt.json").exists()
+
+
 def test_power_requires_empirical_support_for_the_target_gain():
     for discordance in (0, 0.029):
         result = power(discordance, 1024)

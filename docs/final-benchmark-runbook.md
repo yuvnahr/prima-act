@@ -143,6 +143,10 @@ Later authorized historical confirmation continues to use the original endpoint 
 
 The confirmation freeze records the `guarded-v2` decision rule, simulation commitment and independently justified range of independent block counts. It checks the planned block count before writing a registration. The live primary launcher verifies the same values against the trusted power receipt. An estimation freeze uses its separate design, and the historical report option preserves the original interpretation.
 
+New B09–B11 executions seal the complete inference grid before decoding the held-out scoring judgments. A
+changed truth file aborts scoring and leaves the inference seals available for audit. Retained earlier secondary
+reports keep their original execution identities.
+
 On Windows, `Run-Benchmarks.ps1` preserves the stage request, separate stdout and stderr streams, and the terminal Job Object receipt under `logs/` for every started stage. Default stage deadlines use twice the existing stage forecast with a 60-second floor. Supply `-WallSeconds` to tighten the total command budget and reserve time for the report. `-MinimumFreeMiB` controls the output-drive headroom check. The launcher records a deadline or an operator stop as partial and accepts a successful stage only after matching the exact request and verifying that its process tree exited. Creating `logs/<stage>.stop-requested` stops the named stage without deleting its partial artifacts. The terminal receipt contains process-tree CPU time in nanoseconds, separate from worker operation and reader CUDA time.
 
 For an offline check with the installed controller and wheel cache, use the fixture path below. It loads no model and preserves the historical quick profile's separate 18,000-second planning path.
