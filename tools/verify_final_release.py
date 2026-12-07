@@ -14,6 +14,7 @@ from prima_act.benchmarks.research_history import portable
 from prima_act.wire import digest, encode, read_json, require
 
 from beir_evidence import verify_evidence as verify_beir
+from final_asset_bill import verify as verify_asset_bill
 from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, project as project_development, verify as verify_development
 from final_packing_evidence import export as project_packing
 
@@ -25,12 +26,13 @@ SIMULATION = "full-decision-simulation-v2.json"
 BEIR_EVIDENCE = "beir-development-observations.json"
 SHARED_SIMULATION = "shared-family-simulation-v3.json"
 SHARED_EXECUTION = "shared-family-simulation-v3-execution.json"
+ASSET_BILL = "asset-bill-v1.json"
 
 
 def release_members(schema):
     members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
     return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
-        {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set())
+        {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | ({ASSET_BILL} if schema >= 5 else set())
 
 
 def read(path):
@@ -112,7 +114,7 @@ def manuscript(root, project):
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4) and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -171,6 +173,8 @@ def verify(root, project, expected=None):
                 and execution["result_sha256"] == files[SHARED_SIMULATION]["sha256"]
                 and ledger["followup_verification"]["shared_restart_planning"]["source_revision"] == source,
                 "shared-family execution receipt differs from the protocol or result")
+    if manifest["schema"] >= 5:
+        verify_asset_bill(read(root / ASSET_BILL), root)
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -212,7 +216,7 @@ def main():
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
         version = 1
-        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION), 2):
+        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL), 2):
             if (root / filename).is_file():
                 version = schema
         members = release_members(version)

@@ -59,6 +59,35 @@ def test_bounded_download_rejects_oversize_and_preserves_verified_target(monkeyp
     assert path.read_bytes() == payload
 
 
+def test_asset_bill_binds_the_pins_and_separates_cache_from_archive_bytes(monkeypatch, tmp_path):
+    from pathlib import Path
+    from tools import final_asset_bill
+
+    project = Path(__file__).resolve().parents[1]
+    data, release = tmp_path / "data", tmp_path / "release"
+    (data / "beir").mkdir(parents=True)
+    release.mkdir()
+    payload = b"valid release"
+    member = "beir/fiqa.zip"
+    (data / member).write_bytes(payload)
+    source = {member: ("https://example.invalid/source", "sha256", digest(payload),
+                      dict(source="fixture", revision="fixture-pin", license="fixture"))}
+    monkeypatch.setattr(datasets, "sources", lambda: source)
+    monkeypatch.setattr(final_asset_bill, "sources", lambda: source)
+    monkeypatch.setattr(final_asset_bill.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+    final = tmp_path / "private.zip"
+    final.write_bytes(b"archive")
+    (release / "inventory.json").write_bytes(encode(dict(private_archive=dict(
+        sha256=digest(b"archive"), archive_bytes=7, raw_bytes=11))))
+    bom = final_asset_bill.inventory(project, data, release, final=final)
+    assert bom["storage"]["verified_cache_bytes"] == len(payload)
+    assert bom["storage"]["final_diagnostics_archive_bytes"] == 7
+    assert bom["assets"]["Run 2 raw"]["status"] == "BLOCKED"
+    bom["assets"]["datasets/" + member]["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="contradicts the public release pin"):
+        final_asset_bill.verify(bom, release)
+
+
 def test_report_rejects_altered_receipt(tmp_path):
     path = tmp_path / "receipt.json"
     rows = {"beir/fiqa.zip": {"hash_verified": "FAIL"}}

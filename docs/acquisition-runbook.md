@@ -13,6 +13,18 @@ The entry point acquires public files and checks the available local preparation
 .\Prepare-Research.ps1 -Mode Report
 ```
 
+Use the offline bill of materials command to rehash the local release files, original-document trees,
+model and tokenizer files, and any separately authorized archives. It records each revision, size,
+commitment, storage class and recovery command. Cache bytes are counted by path so shared model files
+appear once. The reported download and temporary download figures describe this offline verification.
+
+```powershell
+& $python tools/final_asset_bill.py --data $data --release 'benchmark-readiness/20261205-final-engineering' `
+    --run2 '<authorized Run 2 raw ZIP>' --final '<authorized final diagnostics ZIP>' --out $newInventory
+```
+
+Omit either archive argument when its bytes are unavailable. Its recovery hash and restricted status remain in the output.
+
 Exit 0 with `-PublicOnly` records a pass for the selected published-file checks. Exit 2 records an unavailable or failed prerequisite or an incomplete readiness gate. The full workflow writes the stage statuses even when the readiness gates remain open. Campaign gate results are in the [readiness ledger](../benchmark-readiness/20261204-acquisition/task-ledger.json).
 
 The readiness report records the checked cards and any independently attested study scope. With no attestation,

@@ -75,9 +75,9 @@ def acquire_models(root, device):
     return path
 
 
-def acquire_alternate(root, device):
+def acquire_alternate(root, device, *, offline=False):
     root = Path(root)
-    baseline = acquire_models(root, device)
+    baseline = root / f"models-{device}.json" if offline else acquire_models(root, device)
     path = root / f"models-{device}-alternate.json"
     manifest = read_json(baseline.read_bytes())
     repo, revision = ALTERNATE_READER
@@ -92,6 +92,7 @@ def acquire_alternate(root, device):
                 all(file_hash(root / directory / name) == sha for name, sha in reader["files"].items()),
                 "alternate model cache differs from its manifest")
     else:
+        require(not offline, "the alternate reader manifest is missing from the offline cache")
         reader["files"] = model_files(root, directory, repo, revision)
         write_json(path, manifest)
     return path
