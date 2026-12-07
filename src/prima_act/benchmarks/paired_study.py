@@ -24,6 +24,7 @@ from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
 POLICIES = {"restart": None, "coupled": "legacy", "independent": "independent-v2",
             "reader": "reader-only-v2", "retrieval": "retrieval-only-v2"}
 OPAQUE = re.compile(r"[0-9a-f]{64}")
+SCORING_SEAL = "scoring-input.json"
 
 
 def study_grid(public, registration):
@@ -202,6 +203,11 @@ def study_lock(out):
         yield
 
 
+def require_unscored(out):
+    require(not any((out / name).exists() for name in (SCORING_SEAL, "report.json", "partial-report.json")),
+            "study measurement closed for offline scoring")
+
+
 def supervise_study(public, registration, out, seconds, approval_sha256, argv):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
@@ -217,9 +223,9 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv):
     out.mkdir(parents=True, exist_ok=True)
     require(disk_usage(out).free >= free, "study output volume lacks the approved headroom")
     with study_lock(out):
+        require_unscored(out)
         sealed_grid = out / "grid.json"
         require(not sealed_grid.exists() or sealed_grid.read_bytes() == encode(grid), "study resume changes the sealed schedule")
-        require(not (out / "report.json").exists(), "completed study can be verified offline")
         seal(out, "grid.json", grid)
         sessions = out / "executions"
         sessions.mkdir(exist_ok=True)
@@ -270,6 +276,7 @@ def completed_cells(out, grid):
 
 
 def run_study(public, registration, out, serving, session):
+    require_unscored(out)
     grid = study_grid(public, registration)
     require(serving.worker.provenance == registration["model"] and serving.output_cap == registration["reader_output_cap"],
             "worker and reader caps differ from the estimation registration")
@@ -331,11 +338,18 @@ def audit_study(public, registration, truth, out):
 def score_study(public, registration, truth, out):
     grid = study_grid(public, registration)
     require((out / "grid.json").read_bytes() == encode(grid), "audit differs from the durable study plan")
+    completed = list(completed_cells(out, grid))
+    closure = dict(grid_sha256=digest(encode(grid)), truth_sha256=registration["data"]["truth_sha256"],
+                   cells={spec["key"]: file_hash(cell / "sealed.json") for spec, cell in completed})
+    marker = out / SCORING_SEAL
+    if marker.exists():
+        require(marker.read_bytes() == encode(closure), "sealed study scoring inputs changed")
+    else:
+        seal(out, SCORING_SEAL, closure)
     raw_truth = truth.read_bytes()
     require(digest(raw_truth) == registration["data"]["truth_sha256"], "scoring truth differs from registration")
     scored = {}
     labels = study_labels(read_json(raw_truth), grid)
-    completed = list(completed_cells(out, grid))
     for spec, cell in completed:
         score = score_cell(cell, public["initial"], labels)
         trace = read_json((cell / "trace.json").read_bytes())

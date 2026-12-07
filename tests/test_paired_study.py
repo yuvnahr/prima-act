@@ -144,6 +144,30 @@ def test_truth_joins_exact_governing_snapshot_only():
         paired_study.study_labels(truth | {"cases": {}}, grid)
 
 
+def test_paired_scoring_closes_partial_inference_before_reading_truth(tmp_path, monkeypatch):
+    grid = [{"key": "a-restart", "block": "a"}]
+    monkeypatch.setattr(paired_study, "study_grid", lambda *_: grid)
+    seal(tmp_path, "grid.json", grid)
+    registration = {"data": {"truth_sha256": "a" * 64}}
+
+    class InterruptedTruth:
+        def read_bytes(self):
+            marker = read_json((tmp_path / paired_study.SCORING_SEAL).read_bytes())
+            assert marker == dict(grid_sha256=digest(encode(grid)), truth_sha256="a" * 64, cells={})
+            raise OSError("interrupted truth read")
+
+    with pytest.raises(OSError, match="interrupted truth read"):
+        paired_study.audit_study({}, registration, InterruptedTruth(), tmp_path)
+    with pytest.raises(ValueError, match="measurement closed"):
+        paired_study.run_study({}, registration, tmp_path, None, "b" * 32)
+    if os.name == "nt":
+        registration["execution"] = {"wall_seconds": 1, "minimum_output_free_bytes": 1}
+        with pytest.raises(ValueError, match="measurement closed"):
+            paired_study.supervise_study({}, registration, tmp_path, 1, "a" * 64, [])
+    with pytest.raises(OSError, match="interrupted truth read"):
+        paired_study.audit_study({}, registration, InterruptedTruth(), tmp_path)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="paired-study watchdog uses a Windows Job Object")
 def test_paired_watchdog_checks_completion_and_blocks_concurrent_scoring(tmp_path, monkeypatch):
     from prima_act.benchmarks.quick_process import run_owned

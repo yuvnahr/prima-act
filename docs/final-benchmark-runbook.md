@@ -131,6 +131,8 @@ $paired = @('-m', 'prima_act.benchmarks', 'paired-study', '--public', $publicSch
 
 Wait for independent authorization before the next commands. A Windows Job Object supervises all model descendants. Choose an allocated duration within the approved cumulative wall. Exit 124 indicates expiration. The planned grid retains all offers; incomplete arm blocks retain their partial journals. To resume, reuse the same inputs, approval and output directory with a new allocation within the remaining wall. Recovery repeats all arms in the interrupted block and carries forward completed blocks with their separate session identities. After the controller exits, `--audit-only` regenerates the audited report and counts incomplete blocks in the offer denominator.
 
+Finish any measurement recovery before `--audit-only`. The audit seals the available completed blocks and the expected truth digest in `scoring-input.json` before reading private truth. The seal closes the run to further inference, including if scoring is interrupted. Rerun `--audit-only` to finish scoring from the same closure.
+
 The `cluster-estimation-v2` report keeps the prescheduled denominator for yield and reader cost. It reports equal-block yield bounds separately. If the registration fixes a stratum mixture, apply it to both yield and reader CUDA means and ratios within each resample. Actual reader CUDA totals remain physical totals. Incomplete physical cost measurements and zero reference time leave the ratio unavailable. Use `analysis_draws` and `analysis_seed` in the frozen registration to reproduce the interval, leave-one-group-out range and uncertainty suppression. Concurrent audit and model execution on the same Windows output directory fail the study lock.
 
 ```powershell
