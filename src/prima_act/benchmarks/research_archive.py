@@ -2,14 +2,15 @@
 import argparse
 from hashlib import file_digest
 import ntpath
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from ..wire import read_json, require
+from ..wire import encode, read_json, require
 from .data import file_hash
 from .quick_results import RUN_ID
 
@@ -56,6 +57,36 @@ def verify_member_bytes(zipped, run, pins):
     for name, pin in pins.items():
         with zipped.open(f"{run}/{name}") as source:
             require(file_digest(source, "sha256").hexdigest() == pin["sha256"], "raw archive member SHA-256 differs")
+
+
+def write_archive(destination, identity, paths, storage_bytes):
+    require(RUN_ID.fullmatch(identity) and type(storage_bytes) is int and storage_bytes > 0, "invalid private archive identity or storage cap")
+    require(not destination.exists() and not destination.is_symlink(), "private archive destination already exists")
+    require(all(source.is_file() and not source.is_symlink() for source in paths.values()), "invalid private archive input member")
+    pins = {name: dict(bytes=source.stat().st_size, sha256=file_hash(source)) for name, source in paths.items()}
+    require(sum(pin["bytes"] for pin in pins.values()) <= storage_bytes, "private raw inventory exceeds its storage cap")
+    with TemporaryDirectory(prefix=".private-replay-", dir=destination.parent.resolve()) as scratch:
+        pending = Path(scratch) / destination.name
+        with ZipFile(pending, "x", compression=ZIP_DEFLATED, compresslevel=6) as zipped:
+            header = ZipInfo("manifest.json")
+            header.create_system = 3
+            zipped.writestr(header, encode(dict(schema=1, kind="local-raw-inventory", run=identity, files=pins)),
+                            compress_type=ZIP_DEFLATED, compresslevel=6)
+            for name, source in sorted(paths.items()):
+                entry = ZipInfo(f"{identity}/{name}")
+                entry.create_system = 3
+                entry.compress_type = ZIP_DEFLATED
+                with source.open("rb") as stream, zipped.open(entry, "w") as member:
+                    shutil.copyfileobj(stream, member, length=1024**2)
+        with ZipFile(pending) as zipped:
+            require(checked_members(zipped, storage_bytes)[1] == pins, "created private archive inventory differs")
+            verify_member_bytes(zipped, identity, pins)
+        archive_sha = file_hash(pending)
+        if os.name == "nt":
+            pending.rename(destination)
+        else:
+            os.link(pending, destination)
+    return archive_sha, len(pins)
 
 
 def import_archive(archive, expected_sha256, out, storage_bytes):

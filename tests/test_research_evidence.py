@@ -736,7 +736,7 @@ def test_private_diagnostic_archive_validates_before_publishing(tmp_path, monkey
         return value
 
     with monkeypatch.context() as patches:
-        patches.setattr(archive_final_experiments, "file_hash", mutate_after_hash)
+        patches.setattr(research_archive, "file_hash", mutate_after_hash)
         with pytest.raises(ValueError, match="member SHA-256 differs"):
             archive_final_experiments.archive(blocked, identity, reuse, packing, 1024)
     assert not blocked.exists()
@@ -748,3 +748,4 @@ def test_private_diagnostic_archive_validates_before_publishing(tmp_path, monkey
     with pytest.raises(ValueError, match="destination already exists"):
         archive_final_experiments.archive(completed, identity, reuse, packing, 1024)
     assert file_hash(completed) == pin
+    assert archive_final_experiments.archive(tmp_path / "repeated.zip", identity, reuse, packing, 1024) == (pin, count)

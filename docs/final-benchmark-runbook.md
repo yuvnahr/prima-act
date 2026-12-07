@@ -79,7 +79,7 @@ The top-level package also verifies its source commitments, restricted archive l
     --execution-plan 'benchmark-readiness/20261205-final-engineering/packing-execution-plan.json' --out '<new sanitized projection.json>'
 ```
 
-The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. The exporter verifies each archived member before publishing the ZIP to a new path. The verified local rebuild and import matched all 135 entries and the original inventory byte for byte. A second-machine check can use the same profile, hashes and offline commands while recording its own host identity. CPU and CUDA execution times need separate reports.
+The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. The exporter verifies each archived member before publishing the ZIP to a new path. A local rebuild matched the bytes of all 135 entries and the saved inventory. The original archive's manifest entry carried its creation timestamp. New exports use fixed ZIP entry metadata. A different compression implementation may produce a different outer digest with the same verified member bytes. CPU and CUDA execution times need separate reports.
 
 From a full clone, verify the compact release and replay both restricted development diagnostics in one command. The verifier authenticates the ZIP, extracts into temporary storage and compares the reproduced strict-retry and packing observations with the published package. It starts no model. Use `--restricted-archive-sha256` with the separately trusted digest of a rebuilt ZIP.
 
@@ -88,6 +88,26 @@ From a full clone, verify the compact release and replay both restricted develop
     --expected-sha256 '<trusted release manifest SHA-256>' `
     --restricted-archive '<restricted archive.zip>' --development $development
 ```
+
+For an authorized offline handoff, send one restricted kit containing the raw ZIP, the five files needed for the exposed comparison replay and a Git bundle of the exact published `main` history. The kit excludes model weights, calibration inputs, the other development partitions and protected data. Record the published revision and compact manifest digest through a trusted channel. Export requires the authenticated original raw ZIP listed in the release and verifies the two replays before packaging.
+
+```powershell
+git fetch origin main
+$revision = '<trusted full GitHub commit>'
+$releaseSha = '<trusted release manifest SHA-256>'
+& $controller tools/final_replay_kit.py export --revision $revision --release-sha256 $releaseSha `
+    --archive '<original restricted archive.zip>' --development $development --out 'runs/final-replay-kit.zip'
+```
+
+Share the printed kit SHA-256 separately. On the receiving device, use a trusted copy of this repository's tool and the offline controller environment. This command verifies and imports the kit, restores the pinned source into a fresh checkout, replays both diagnostics and writes a private `receipt.json`. The operator supplies a host label for the receipt. Record whether it is a different physical device in the independent handoff record. The replay starts no model and reproduces captured observations without measuring runtime on the receiving device.
+
+```powershell
+& $controller tools/final_replay_kit.py replay --kit '<restricted final-replay-kit.zip>' `
+    --kit-sha256 '<separately supplied kit SHA-256>' --revision $revision --release-sha256 $releaseSha `
+    --operator-host '<authorized host label>' --out '<new private replay directory>'
+```
+
+Keep the kit and replay receipts in the authorized store. After a failed import, retain the failed output for diagnosis and rerun into a new directory. The existing [Windows setup instructions](windows-collaborator.md) cover the controller and wheelhouse for machines without a prepared environment.
 
 ## Independent correction reviews
 
