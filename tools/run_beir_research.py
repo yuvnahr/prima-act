@@ -7,7 +7,7 @@ from time import perf_counter_ns
 
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.quick_panels import BEIR_SPOT, beir_development
+from prima_act.benchmarks.quick_panels import BEIR_SPOTS, beir_development
 from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
 from prima_act.wire import digest, encode, read_json, require
 
@@ -48,7 +48,8 @@ def main():
     parser.add_argument("--bounded-parity", action="store_true", help="encode the boundary batches of each sampled shard")
     parser.add_argument("--recover-parity-expired", type=Path, help="run one reaped wire-batch expiry under a separate cap")
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
-    parser.add_argument("--spot-check", action="store_true", help="run the separately committed disjoint NFCorpus spot check")
+    parser.add_argument("--spot-check", nargs="?", const="nfcorpus", choices=BEIR_SPOTS,
+                        help="run the selected separately committed disjoint training spot check")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
     if args.index_parity and (counterbalanced or args.retry_expired):
@@ -64,7 +65,7 @@ def main():
                 file_hash(args.models) == check["model"]["manifest_sha256"], "historical B04 model or worker differs")
     if counterbalanced and args.retry_expired:
         parser.error("the bounded counterbalanced plan has no recovery allocation")
-    spot = BEIR_SPOT if args.spot_check else None
+    spot = BEIR_SPOTS.get(args.spot_check)
     if spot:
         require(counterbalanced and not args.index_parity and args.historical_worker
                 and file_hash(args.model_check) == spot["model_check_sha256"] and file_hash(args.pilot) == spot["pilot_sha256"],

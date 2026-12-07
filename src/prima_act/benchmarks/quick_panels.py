@@ -27,6 +27,13 @@ BEIR_SPOT = dict(id="nfcorpus-disjoint-spot-v1", corpus="nfcorpus", groups=2, sk
                  cap_seconds=480, roster_sha256="71ab33cb687a5423fb0e11af2ec24caae1e8132da2e18eaccbcf4ddfe85ec7c1",
                  model_check_sha256="d1a58e323a8a7b13ef1dbd230562c81d4e60099966febb34aed309013e2eb91c",
                  pilot_sha256="7c923ea957a3db646df62699984e62e4c0759f5b851bbd58e833aa3432b21773")
+BEIR_SPOTS = {
+    "nfcorpus": BEIR_SPOT,
+    "scifact": BEIR_SPOT | dict(id="scifact-disjoint-spot-v1", corpus="scifact", cap_seconds=240,
+                               roster_sha256="cd1dd43b67103ae92c7b63aa31c2594d235a4fba11f2238383573d2de188dbcb"),
+    "fiqa": BEIR_SPOT | dict(id="fiqa-disjoint-spot-v1", corpus="fiqa", cap_seconds=300,
+                            roster_sha256="c61d4fba2151eabdff46a530a09fb1c88737479ce70702ad3ec923b87a861d34"),
+}
 
 
 def pinned(data, relative):
@@ -199,7 +206,7 @@ def run_panel(args, worker, serving, design):
         name = card.split("-", 1)[1]
         profile = getattr(args, "beir_timing_profile", "legacy-v1")
         spot = getattr(args, "beir_spot_check", False)
-        skip_groups = BEIR_SPOT["skip"] if spot else 8 if profile == "counterbalanced-v2" else 0
+        skip_groups = BEIR_SPOTS[name]["skip"] if spot else 8 if profile == "counterbalanced-v2" else 0
         path, split, corpus, queries, qrels = beir_development(data, name, state, count, defer_qrels=True,
                                                               skip_groups=skip_groups)
         pilot = read(args.pilot) if args.pilot.is_file() else {}

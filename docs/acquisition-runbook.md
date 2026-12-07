@@ -100,6 +100,11 @@ The first query in wire order runs all nine paid arms, including three random-ta
 offline projections. The hard model-job cap is 480 seconds. Coverage, work and rankings are descriptive because
 there is one timed query. Keep this result separate from the 54-offer timing study and retain any partial receipt.
 
+Select `--spot-check scifact` or `--spot-check fiqa` for the corresponding prespecified disjoint training sample.
+Each contains two training offers selected by the same rule, with nine paid arms on one query and one offline-only
+projection. The hard model-job caps are 240 seconds for SciFact and 300 seconds for FiQA. Use a separate output
+directory for each corpus and retain the terminal receipt, even if one expires.
+
 ```powershell
 & $python tools/run_beir_research.py --spot-check --timing-profile counterbalanced-v2 --data $data `
     --out $spot --models $modelManifest --model-check $modelReceipt --historical-worker $pinnedWorker `

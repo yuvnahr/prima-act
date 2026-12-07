@@ -15,7 +15,7 @@ from prima_act.wire import digest, encode, read_json
 
 def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(tmp_path):
     from tools.beir_evidence import compact, verify_evidence
-    from prima_act.benchmarks.quick_panels import BEIR_SPOT
+    from prima_act.benchmarks.quick_panels import BEIR_SPOT, BEIR_SPOTS
 
     parity = tmp_path / "parity"
     timing = tmp_path / "timing"
@@ -52,6 +52,19 @@ def test_beir_compact_preserves_unfinished_corpora_and_charges_failed_attempts(t
     result["spot_timing"]["planned"][BEIR_SPOT["corpus"]]["roster_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="spot check differs"):
         verify_evidence(result)
+    scifact = BEIR_SPOTS["scifact"]
+    extra = tmp_path / "scifact"
+    extra.mkdir()
+    extra_offers = {"scifact": dict(projected=2, timed=1, roster_sha256=scifact["roster_sha256"])}
+    write_json(extra / "execution.json", dict(source_revision="e" * 40, timing_profile="counterbalanced-v2",
+                                            spot_check=scifact["id"], offers=extra_offers,
+                                            stages={"scifact": stage | {"cap_seconds": scifact["cap_seconds"]}}))
+    write_json(extra / "audit.json", dict(timing_profile="counterbalanced-v2", execution_sha256=file_hash(extra / "execution.json"),
+                                         planned_offers=extra_offers, corpora={}))
+    result = compact([parity], timing, audit, spot_run=spot, spot_audit=spot_audit, additional=[(extra, extra / "audit.json")])
+    assert verify_evidence(result) == 4 * 10**9
+    with pytest.raises(ValueError, match="spot check differs"):
+        verify_evidence(result | {"additional_spots": [result["spot_timing"]]})
 
 
 def test_beir_parity_recovery_matches_only_an_unchanged_terminal_expiry():

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from prima_act.benchmarks.components import beir_arms
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.quick_panels import BEIR_SPOT
+from prima_act.benchmarks.quick_panels import BEIR_SPOTS
 from prima_act.wire import digest, encode, read_json, require
 
 
@@ -33,7 +33,12 @@ def measured(run):
     return receipt, result
 
 
-def compact(parity_runs, timing_run, audit_path, *, spot_run=None, spot_audit=None):
+def spots(result):
+    first = [result["spot_timing"]] if "spot_timing" in result else []
+    return [*first, *result.get("additional_spots", ())]
+
+
+def compact(parity_runs, timing_run, audit_path, *, spot_run=None, spot_audit=None, additional=()):
     attempts = []
     for run in parity_runs:
         receipt, attempt = measured(run)
@@ -52,8 +57,10 @@ def compact(parity_runs, timing_run, audit_path, *, spot_run=None, spot_audit=No
     result = dict(schema=1, purpose="development_only", parity_attempts=attempts, timing=timing)
     if spot_run:
         result["spot_timing"] = timing_evidence(spot_run, spot_audit)
-        attempts = [*attempts, result["spot_timing"]]
-    result["model_wall_ns"] = sum(stage["elapsed_ns"] for attempt in (*attempts, timing) for stage in attempt["stages"].values())
+    if additional:
+        result["additional_spots"] = [timing_evidence(run, audit) for run, audit in additional]
+    result["model_wall_ns"] = sum(stage["elapsed_ns"] for attempt in (*attempts, timing, *spots(result))
+                                  for stage in attempt["stages"].values())
     verify_evidence(result)
     return result
 
@@ -94,22 +101,24 @@ def timing_evidence(run, audit_path):
 def verify_evidence(result):
     require(result["schema"] == 1 and result["purpose"] == "development_only", "BEIR evidence scope differs")
     timing = result["timing"]
-    spot = result.get("spot_timing")
     require("spot_check" not in timing and timing["planned"].keys() == CORPORA, "BEIR sweep coverage differs")
     verify_timing(timing, 18, 9)
-    timings = [timing]
-    if spot is not None:
-        corpus = BEIR_SPOT["corpus"]
-        require(spot["spot_check"] == BEIR_SPOT["id"] and spot["planned"].keys() == {corpus}
-                and spot["planned"][corpus]["roster_sha256"] == BEIR_SPOT["roster_sha256"]
-                and spot["stages"].keys() <= {corpus} and all(stage["cap_seconds"] == BEIR_SPOT["cap_seconds"]
+    spot_results = spots(result)
+    seen = set()
+    for spot in spot_results:
+        require(len(spot["planned"]) == 1, "BEIR spot check must have one corpus")
+        corpus, = spot["planned"]
+        spec = BEIR_SPOTS.get(corpus)
+        require(spec and corpus not in seen and spot["spot_check"] == spec["id"]
+                and spot["planned"][corpus]["roster_sha256"] == spec["roster_sha256"]
+                and spot["stages"].keys() <= {corpus} and all(stage["cap_seconds"] == spec["cap_seconds"]
                                                             for stage in spot["stages"].values()),
                 "BEIR spot check differs from its registered scope")
-        verify_timing(spot, BEIR_SPOT["groups"], 1)
-        timings.append(spot)
+        seen.add(corpus)
+        verify_timing(spot, spec["groups"], 1)
     total = 0
     prior_runs = {}
-    for attempt in (*result["parity_attempts"], *timings):
+    for attempt in (*result["parity_attempts"], timing, *spot_results):
         require(attempt["stages"].keys() <= CORPORA, "unknown BEIR corpus")
         if prior_sha := attempt.get("prior_execution_sha256"):
             prior = prior_runs.get(prior_sha)
@@ -181,11 +190,13 @@ def main():
     parser.add_argument("--audit", type=Path, required=True)
     parser.add_argument("--spot-run", type=Path)
     parser.add_argument("--spot-audit", type=Path)
+    parser.add_argument("--additional-spot", type=Path, nargs=2, action="append", default=[])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if bool(args.spot_run) != bool(args.spot_audit):
         parser.error("the BEIR spot execution and audit are required together")
-    result = compact(args.parity, args.run, args.audit, spot_run=args.spot_run, spot_audit=args.spot_audit)
+    result = compact(args.parity, args.run, args.audit, spot_run=args.spot_run, spot_audit=args.spot_audit,
+                     additional=args.additional_spot)
     with args.out.open("xb") as stream:
         stream.write(encode(result) + b"\n")
 

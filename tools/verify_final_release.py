@@ -13,7 +13,7 @@ from prima_act.benchmarks.research_archive import import_archive
 from prima_act.benchmarks.research_history import portable
 from prima_act.wire import digest, encode, read_json, require
 
-from beir_evidence import verify_evidence as verify_beir
+from beir_evidence import spots as beir_spots, verify_evidence as verify_beir
 from final_asset_bill import verify as verify_asset_bill
 from final_evidence import FILES as DEVELOPMENT_FILES, csv_bytes, project as project_development, verify as verify_development
 from final_packing_evidence import export as project_packing
@@ -86,11 +86,12 @@ def manuscript(root, project):
         rows.append(dict(study="Counterbalanced BEIR training", endpoint="Audited projection and timed coverage",
                          value=f"{projected}/{planned} projected and {timed}/{planned_timed} timed",
                          source=BEIR_EVIDENCE, interpretation="Disjoint from the retained diagnostic, descriptive training evidence"))
-        if spot := beir.get("spot_timing"):
-            planned, = spot["planned"].values()
-            stage = spot["stages"].get("nfcorpus")
+        for spot in beir_spots(beir):
+            (corpus, planned), = spot["planned"].items()
+            stage = spot["stages"].get(corpus)
             durable = stage["durable"] if stage else {"projected": 0, "timed": 0}
-            rows.append(dict(study="NFCorpus disjoint spot check", endpoint="Durable projection and timed coverage",
+            label = {"nfcorpus": "NFCorpus", "scifact": "SciFact", "fiqa": "FiQA"}[corpus]
+            rows.append(dict(study=f"{label} disjoint spot check", endpoint="Durable projection and timed coverage",
                 value=f"{durable['projected']}/{planned['projected']} projected and {durable['timed']}/{planned['timed']} timed",
                 source=BEIR_EVIDENCE, interpretation="Descriptive coverage from the separately committed training sample"))
     if (root / SHARED_SIMULATION).is_file():

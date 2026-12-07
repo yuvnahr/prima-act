@@ -8,7 +8,7 @@ from ..wire import digest, encode, read_json, require
 from .components import beir_arms, beir_timing_order, verify_beir_capture
 from .data import connected_groups, file_hash, normalize
 from .pilot import quantile
-from .quick_panels import BEIR_SPOT, beir_development
+from .quick_panels import BEIR_SPOTS, beir_development
 from .quick_process import atomic_json
 from .retrieval import rerank
 from .statistics import bootstrap_cluster
@@ -75,7 +75,7 @@ def verify(data, directory, corpus, count=None, *, spot_check=False):
     quick = read_json((directory / "quick-receipt.json").read_bytes())
     receipt = read_json((directory / "receipt.json").read_bytes())
     counterbalanced = receipt.get("timing_profile") == "counterbalanced-v2"
-    skip_groups = BEIR_SPOT["skip"] if spot_check else 8 if counterbalanced else 0
+    skip_groups = BEIR_SPOTS[corpus]["skip"] if spot_check else 8 if counterbalanced else 0
     count = quick.get("requested_training_groups", 8) if count is None else count
     require(quick.get("skipped_training_groups", 0) == skip_groups, "B04 disjoint training groups differ")
     path, split, documents, queries, qrels = beir_development(data, corpus, {"panels": None}, count,
@@ -220,12 +220,13 @@ def main():
     counterbalanced = execution.get("timing_profile") == "counterbalanced-v2"
     spot = "spot_check" in execution
     if spot:
-        name = BEIR_SPOT["corpus"]
-        require(counterbalanced and execution["spot_check"] == BEIR_SPOT["id"]
-                and execution["offers"] == {name: dict(projected=BEIR_SPOT["groups"], timed=1,
-                                                     roster_sha256=BEIR_SPOT["roster_sha256"])},
+        require(len(execution["offers"]) == 1, "a BEIR spot check covers one frozen corpus")
+        name, = execution["offers"]
+        design = BEIR_SPOTS.get(name)
+        require(counterbalanced and design and execution["spot_check"] == design["id"]
+                and execution["offers"] == {name: dict(projected=design["groups"], timed=1, roster_sha256=design["roster_sha256"])},
                 "BEIR spot check receipt differs from the committed roster")
-    names = (BEIR_SPOT["corpus"],) if spot else ("scifact", "nfcorpus", "fiqa")
+    names = (name,) if spot else ("scifact", "nfcorpus", "fiqa")
     if counterbalanced and args.recovered:
         parser.error("the bounded counterbalanced plan has no recovery allocation")
     result, missing = {}, {}
