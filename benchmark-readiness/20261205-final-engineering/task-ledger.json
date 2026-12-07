@@ -151,7 +151,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Pinned VersionRAG import uses the trusted development reservation and verifies the upstream receipt."
+                                                     "Pinned VersionRAG import binds the trusted reservation, exact upstream index and query requests, and original provider usage log. Changed originals, requests and usage digests failed offline validation."
                                                  ],
                             "next_action":  "Secure the upstream services and run both matched domains with authorization."
                         },
@@ -534,13 +534,13 @@
          "remaining_engineering": "Reconcile historical development activity with the custodian journal and audit remaining legacy paths. Protected WikiFactDiff, BEIR and MuSiQue use authenticated registries and whole public identity families. Review exports and training launchers record observed use before inference.",
          "remaining_external": "Five historical exposure histories still need independent custodian records."},
         {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
-         "remaining_engineering": "Extend the sealed scoring separation to remaining legacy paths. BEIR defers relevance grades until its public rankings are sealed. MuSiQue projects public inputs and materializes official gold only after the inference seal.",
+         "remaining_engineering": "Audit remaining legacy paths. BEIR defers relevance grades until its public rankings are sealed. MuSiQue projects public inputs and materializes official gold only after the inference seal. The B09–B11 runner now seals every cell before reading held-out truth, including when later scoring rejects a mismatched truth digest.",
          "remaining_external": "Authorized matched panels and independent label adjudication."},
         {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
          "remaining_engineering": "Exercise the protected launcher with an approved real workload and verify cross-machine recovery. The legacy Windows launcher records actual successful and expired worker trees and reserves report time.",
          "remaining_external": "An eligible frozen natural workload, independent approvals and a second authorized host."},
         {"id": "upstream-versionrag", "status": "BLOCKED", "owner_role": "external service operator",
-         "remaining_engineering": "Validate upstream matched indexing, response attribution and score import end to end on the pinned service.",
+         "remaining_engineering": "Exercise matched indexing, response attribution and score import on the pinned service. The isolated application import and Docker Compose checks passed offline. Docker Engine was unavailable and none of the three expected credential slots were populated.",
          "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."},
         {"id": "prospective-decision", "status": "PARTIAL", "owner_role": "statistical reviewer and engineering",
          "remaining_engineering": "Use independently authorized development estimates to select plausible dependence and justify the realized block count. The synthetic shared-restart design measures joint coverage and boundary errors under six prespecified scenarios.",
