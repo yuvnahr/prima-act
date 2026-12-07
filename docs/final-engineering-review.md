@@ -129,3 +129,13 @@ zero processes in its job. The resumed BEIR and VersionQA check verified 19 publ
 three historical training replays and both original-coordinate maps. The inputs gate passed for those cards.
 Independent research approvals still block study execution. Report mode regenerated the completed snapshot.
 [Acquisition commands](acquisition-runbook.md#public-release-acquisition)
+
+The Windows regression at `ce4475088aeeb39b003d82f890781eea70d0e4ae` passed 297 tests. The VersionQA fixture replayed
+ten published subspans to original Markdown coordinates. The LongMemEval fixture retained two scheduled offers in
+one shared family and rejected a report that split the family or contradicted the publication trace. Real eligible
+transfer inference and independent judgments remain pending.
+
+The offline bill of materials verified 84 assets and 10,736,111,470 bytes of distinct cached inputs. It covers the
+34 public files, both VersionQA original trees, the cached CPU and CUDA model profiles, the cached CUDA alternate
+reader, three build inputs and two private archives. The private archives were verified by their complete ZIP
+digests. The check downloaded zero bytes. [Asset bill](../benchmark-readiness/20261205-final-engineering/asset-bill-v1.json)

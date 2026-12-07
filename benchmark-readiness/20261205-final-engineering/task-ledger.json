@@ -507,6 +507,17 @@
             "fixture_budget_seconds": 25, "remaining_job_processes": 0, "report_completed_on_expiry": true},
         "observed_development_use": {"training_source_revision": "b382b720f9b43a7ab4d62324503c18159d2c6efa",
             "rebuild_review_exposures": 3, "local_windows_tests_passed": 287},
+        "acquisition_windows_watchdog": {"source_revision": "c0e71c4237acaaf4cec95774a36e45425c142155",
+            "expired_receipt_sha256": "11f987ff92b78af00bb3d5f6d68f17ee1fb5e8518c1cb46a20a3b658cb6dc942",
+            "resumed_receipt_sha256": "c48657896f49eadd240d64b21ad01358a5ac07d2e5cad62a0d56ee9d9e17622e",
+            "planned_seconds_on_expiry": 4, "partial_stages": 1, "unstarted_stages": 16, "remaining_job_processes": 0},
+        "scoped_transfer_followup": {"source_revision": "ce4475088aeeb39b003d82f890781eea70d0e4ae",
+            "windows_python_passed": 297, "fixture_versionqa_original_citations": 10,
+            "fixture_longmemeval_offers": 2, "fixture_longmemeval_independent_families": 1,
+            "independently_approved_real_transfer_runs": 0},
+        "offline_asset_bill": {"source_revision": "eb9a7d3dd31ff7ab53969cdf7116b2e327fd8795",
+            "evidence": "asset-bill-v1.json", "verified_assets": 84, "cache_bytes": 10736111470,
+            "public_inputs": 34, "restricted_archives_hashed": 2, "network_bytes": 0},
         "additional_model_wall_ns": 3495227672600
     },
     "current_blockers": [
