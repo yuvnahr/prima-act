@@ -80,7 +80,15 @@ The counterbalanced BEIR run used published revision `fb81038989be03894ab555a16d
 
 The NFCorpus spot check completed in 184.3052509 seconds at `314971a62e21d42bc5bd4f493d9c1f48c797d07d`. The offline scorer verified two distinct training groups and one fully timed query across nine paid arms. The arms paid 568 reranker pairs in total and reproduced all timed rankings. Full100 took 19.387 seconds for reranking and tail processing at 100 pairs. Probe68 took 13.757 seconds at 68 pairs. The three random-tail seeds each paid 68 pairs and ranged from 12.517 to 14.897 seconds. All paid arms had zero recall and nDCG at ten on both training queries. The one timed query provides no estimate of timing variation by query or arm position. The separate 54-offer study retains its original incomplete status. [Compact spot check and historical timing evidence](../benchmark-readiness/20261205-final-engineering/beir-development-observations.json)
 
-The cumulative model-job wall charge is 4,713.5999113 seconds, including unsuccessful BEIR attempts, within the 5,400-second allocation. Outputs occupy 5,834,647 bytes for strict reuse and 198,255 bytes for packing. Their 135-file restricted ZIP imported twice with identical verified entries on the local host. It contains private evidence and stays outside Git. [Inventory and archive commitment](../benchmark-readiness/20261205-final-engineering/inventory.json)
+The separate SciFact and FiQA checks completed in 102.3864289 and 93.1913064 seconds at
+`51826cdf91c406bb6a7cbde3d7f2f67a9dc5111e`. Each used two training offers and all nine paid arms on its sole timed
+query. All rankings replayed exactly, with 568 paid pairs per corpus. Full100 and Probe68 took 6.640 and 4.335
+seconds on SciFact and 9.514 and 6.455 seconds on FiQA, respectively. Across the two projected queries, Full100
+and Probe68 tied at 0.800 recall@10 on SciFact and 0.0833 on FiQA. The paired timed recall deltas were zero.
+Each timed result is a single measurement under one arm order. The larger timing sweep remains incomplete.
+[Per-corpus work and quality receipts](../benchmark-readiness/20261205-final-engineering/beir-development-observations.json)
+
+The cumulative model-job wall charge is 4,909.1776466 seconds, including unsuccessful BEIR attempts, within the 5,400-second allocation. Outputs occupy 5,834,647 bytes for strict reuse and 198,255 bytes for packing. Their 135-file restricted ZIP imported twice with identical verified entries on the local host. It contains private evidence and stays outside Git. [Inventory and archive commitment](../benchmark-readiness/20261205-final-engineering/inventory.json)
 
 The guarded analysis reproduces the historical two-block false decision cases and reports them as unsupported. The illustrative 20,000-draw independent design at a true three-point effect detected a positive effect in 80.365% of draws and passed both the estimate and detection gates in 49.430%. They are synthetic scenario rates. Exact zero-event calibration reproduced 52.713% for four independent units and 0.583% for 512, with 299 independent zero-event units required for the one-percent upper bound. [Simulation record](../benchmark-readiness/20261205-final-engineering/power-simulation.json)
 

@@ -17,6 +17,8 @@ source-balanced-v1,Same exposed answerable and insufficient group,packing-observ
 Any family decision under the joint null,Synthetic fixed-block planning scenario,full-decision-simulation-v2.json,Prospective planning fixture,0/64 simulated campaigns
 Audited projection and timed coverage,"Disjoint from the retained diagnostic, descriptive training evidence",beir-development-observations.json,Counterbalanced BEIR training,0/54 projected and 0/27 timed
 Durable projection and timed coverage,Descriptive coverage from the separately committed training sample,beir-development-observations.json,NFCorpus disjoint spot check,2/2 projected and 1/1 timed
+Durable projection and timed coverage,Descriptive coverage from the separately committed training sample,beir-development-observations.json,SciFact disjoint spot check,2/2 projected and 1/1 timed
+Durable projection and timed coverage,Descriptive coverage from the separately committed training sample,beir-development-observations.json,FiQA disjoint spot check,2/2 projected and 1/1 timed
 shared-joint-null,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,1/80 decisions; 76/80 joint coverage
 at-gain-margin,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,75/80 decisions; 78/80 joint coverage
 above-margin-clustered,Synthetic campaigns with shared restart outcomes,shared-family-simulation-v3.json,Shared-restart planning simulation,79/80 decisions; 78/80 joint coverage

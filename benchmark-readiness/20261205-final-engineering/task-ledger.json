@@ -490,6 +490,11 @@
             "projected_queries": 2, "timed_queries": 1, "paid_arms": 9, "paid_pairs": 568,
             "ranking_replay_mismatches": 0, "paid_arm_top10_recall": 0,
             "model_wall_ns": 184305250900, "evidence": "beir-development-observations.json"},
+        "beir_scifact_and_fiqa_spot_checks": {"source_revision": "51826cdf91c406bb6a7cbde3d7f2f67a9dc5111e",
+            "projected_queries_per_corpus": 2, "timed_queries_per_corpus": 1, "paid_arms_per_corpus": 9,
+            "paid_pairs_per_corpus": 568, "ranking_replay_mismatches": 0,
+            "model_wall_ns": {"scifact": 102386428900, "fiqa": 93191306400},
+            "evidence": "beir-development-observations.json"},
         "wikifactdiff_public_frame": {"frame_sha256": "d4180254caf3de460c9ac4882b68a9f7fcbc698f1c09253fa21abff5da39d023",
             "source_sha256": "f570626179f1955b4e3fcbbd2bdf2eb3ecb9ef13c855d92fdeb02fbc9e0dec58",
             "candidate_native_ids": 27684, "public_families": 26439, "unknown_legacy_histories": 5},
@@ -518,7 +523,7 @@
         "offline_asset_bill": {"source_revision": "eb9a7d3dd31ff7ab53969cdf7116b2e327fd8795",
             "evidence": "asset-bill-v1.json", "verified_assets": 84, "cache_bytes": 10736111470,
             "public_inputs": 34, "restricted_archives_hashed": 2, "network_bytes": 0},
-        "additional_model_wall_ns": 3495227672600
+        "additional_model_wall_ns": 3690805407900
     },
     "current_blockers": [
         {"id": "canonical-exposure", "status": "PARTIAL", "owner_role": "data custodian and engineering",
