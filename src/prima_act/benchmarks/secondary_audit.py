@@ -10,7 +10,7 @@ from .pilot import select_units, wiki_labels
 from .quick_plan import SEED
 from .quick_process import atomic_json
 from .quick_work import DevelopmentDesign, matched_specs, verify_partition
-from .secondary import cell_corpus, cell_labels, factorial_contrasts, load_metrics
+from .secondary import FACTORIAL_ANALYSIS, cell_corpus, cell_labels, factorial_contrasts, load_metrics
 
 
 def read(path):
@@ -31,7 +31,7 @@ def compare(left, right):
                                        (known + (planned - len(second))) / planned])
 
 
-def summarize(card, cells):
+def summarize(card, cells, *, factorial_analysis="historical-v1"):
     completed = [cell for cell in cells if cell["audited"]]
     summary = dict(planned_cells=len(cells), sealed_cells=len(completed),
                    offered=sum(len(cell["planned_ids"]) for cell in cells),
@@ -47,16 +47,23 @@ def summarize(card, cells):
             by_point[key][cell["arm"]] = cell
         summary["pairs"] = [dict(load=point[0], deadline=point[1], **compare(arms["B"], arms["C"]))
                             for point, arms in sorted(by_point.items())]
+    elif card == "B10" and factorial_analysis == FACTORIAL_ANALYSIS and cells:
+        factorial = [cell if cell["audited"] else cell | {"rows": [dict(id=key, group=group, success=None, used=None)
+                     for key, group in cell["planned_groups"].items()]} for cell in cells]
+        summary["factorial_analysis"] = factorial_analysis
+        summary["effects"], summary["interaction"] = factorial_contrasts(factorial, draws=500, analysis=factorial_analysis)
     elif card == "B10" and completed and len(completed) == len(cells):
-        summary["effects"], summary["interaction"] = factorial_contrasts(completed, draws=500)
+        summary["effects"], summary["interaction"] = factorial_contrasts(completed, draws=500, analysis=factorial_analysis)
     elif card == "B11" and cells:
         reference, = [cell for cell in cells if cell["arm"] == "reference"]
         summary["pairs"] = [compare(reference, cell) for cell in cells if cell != reference]
     return summary
 
 
-def audit(run, development, plan_path, recovered=None):
+def audit(run, development, plan_path, recovered=None, *, factorial_analysis=None):
     config = read(plan_path)
+    factorial_analysis = factorial_analysis or config.get("factorial_analysis", "historical-v1")
+    require(factorial_analysis in {"historical-v1", FACTORIAL_ANALYSIS}, "unknown factorial audit analysis")
     require(file_hash(development / "manifest.json") == config["development_sha256"], "secondary development input differs")
     execution = read(run / "execution.json")
     require(file_hash(plan_path) == execution["plan_sha256"], "secondary execution plan differs")
@@ -113,6 +120,10 @@ def audit(run, development, plan_path, recovered=None):
             identifiers = [digest(encode(demand["id"])) for demand in spec["demands"]]
             cell = dict(key=key, block=spec["block"], seed=spec["seed"], arm=spec["arm_name"], settings=spec["settings"],
                         worker=spec["worker"], planned_ids=identifiers, audited=False, rows=[])
+            current_factorial = card == "B10" and factorial_analysis == FACTORIAL_ANALYSIS
+            if current_factorial:
+                cell["planned_groups"] = {key: digest(encode(demand.get("group", demand["id"])))
+                                          for key, demand in zip(identifiers, spec["demands"], strict=True)}
             if (path / "sealed.json").is_file():
                 require((path / "inputs.json").read_bytes() == encode(spec), "secondary sealed input differs from grid")
                 score = score_cell(path, cell_corpus(spec, corpus), cell_labels(spec, labels))
@@ -135,8 +146,10 @@ def audit(run, development, plan_path, recovered=None):
                                 overlaps=sum(any(attempt["started_at"] <= tick < attempt["checked_at"] for tick in accepted_times)
                                              for attempt in attempts),
                                 retries=max(0, row["attempt_count"] - 1))
-                    cell["rows"].append(paid | {field: row[field] for field in ("success", "published", "used", "outcome",
-                                                             "queue_ns", "terminal_ns", "failures", "offered_at", "deadline")})
+                    fields = ("success", "published", "used", "outcome", "queue_ns", "terminal_ns", "failures", "offered_at", "deadline")
+                    if current_factorial:
+                        fields += ("ambiguous", "fresh", "timely")
+                    cell["rows"].append(paid | {field: row[field] for field in fields})
                 require([row["id"] for row in cell["rows"]] == identifiers, "secondary scored offer coverage differs")
                 cell.update(audited=True, session=session, seal_sha256=file_hash(path / "sealed.json"))
             cells.append(cell)
@@ -144,7 +157,7 @@ def audit(run, development, plan_path, recovered=None):
         if (recovery or stage)["exit_code"] == 0:
             require(cells and all(cell["audited"] for cell in cells), "completed secondary stage has unsealed cells")
         cards[card] = dict(execution=stage, recovery=recovery, grid_sha256=file_hash(grid_path) if grid_path.is_file() else None,
-                           cells=cells, summary=summarize(card, cells))
+                           cells=cells, summary=summarize(card, cells, factorial_analysis=factorial_analysis))
         receipt_path = (retry_root or root) / "quick-receipt.json"
         if card == "B11" and receipt_path.is_file():
             receipt = read(receipt_path)
@@ -162,8 +175,9 @@ def main():
     parser.add_argument("--development", type=Path, required=True)
     parser.add_argument("--plan", type=Path, default=Path("configs/research-secondary-live.json"))
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--factorial-analysis", choices=("historical-v1", FACTORIAL_ANALYSIS))
     args = parser.parse_args()
-    result = audit(args.run, args.development, args.plan, args.recovered)
+    result = audit(args.run, args.development, args.plan, args.recovered, factorial_analysis=args.factorial_analysis)
     atomic_json(args.out, result)
     print({card: row["summary"]["sealed_cells"] for card, row in result["cards"].items()})
 

@@ -1,12 +1,13 @@
 """Paired B09 load, B10 interaction and B11 portability cells."""
 from collections import Counter, defaultdict
 from itertools import product
+from math import isclose
 from pathlib import Path
 from random import Random
 
 from ..wire import digest, encode, read_json, require
 from .cells import materialize_cell, primary_blocks, score_cell, seal
-from .data import citation, file_hash, source
+from .data import citation, connected_groups, file_hash, source
 from .pilot import SEEDS, quantile, select_units, wiki_labels
 from .replay import NS
 from .serve import ARMS
@@ -15,6 +16,7 @@ from .statistics import bootstrap_cluster
 UNICODE_PREFIX = 'Révision «🧭» avec "quotes", backslash \\ et séparateur\u2028'
 LONG_SUPPORT_PREFIX = "The following reference records the applicable scope and administrative context. " * 45
 CORPUS_CONTROLS = {"unicode_support", "long_support", "duplicate_passages", "version_twins", "decisive_tail"}
+FACTORIAL_ANALYSIS = "factorial-connected-v2"
 
 
 def robustness_record(record, control):
@@ -161,7 +163,76 @@ def load_metrics(spec, score, trace):
                 **{f"failure_{name}": count for name, count in score["failure_counts"].items()})
 
 
-def factorial_contrasts(cells, *, draws=10_000, seed=20261201):
+def strict_observation(row):
+    if row["success"] is None or (row.get("ambiguous") is True
+                                 and all(row.get(field) is True for field in ("published", "fresh", "timely"))):
+        return None
+    return int(row["success"])
+
+
+def factorial_estimate(entries, draws, seed):
+    group_sizes = Counter(block for block, _ in entries)
+    deltas, lo, hi, block_lo, block_hi = [], 0, 0, 0.0, 0.0
+    for block, terms in entries:
+        known = sum(coefficient * value for coefficient, value in terms if value is not None)
+        missing = [coefficient for coefficient, value in terms if value is None]
+        lower, upper = known + sum(min(0, k) for k in missing), known + sum(max(0, k) for k in missing)
+        lo, hi = lo + lower, hi + upper
+        block_weight = 1 / (len(group_sizes) * group_sizes[block])
+        block_lo, block_hi = block_lo + block_weight * lower, block_hi + block_weight * upper
+        if not missing:
+            deltas.append(dict(block=block, delta=known, weight=1))
+    complete = len(deltas) == len(entries)
+    interval = (bootstrap_cluster(deltas, draws=draws, seed=seed) if complete else
+                dict(point=None, ci95=None, lower95=None, upper95=None, leave_one_out_range=None, undefined_draws=0))
+    ci = interval["ci95"]
+    if len(group_sizes) < 3 or ci is None or isclose(*ci, rel_tol=1e-12, abs_tol=1e-12):
+        interval.update(ci95=None, lower95=None, upper95=None)
+    result = interval | dict(clusters=len(group_sizes), draws=draws, seed=seed, observed=len(deltas), offered=len(entries),
+                             bootstrap_draws_run=draws if complete else 0,
+                             bounds=[lo / len(entries), hi / len(entries)], equal_block_bounds=[block_lo, block_hi])
+    return result, Counter(item["delta"] for item in deltas)
+
+
+def connected_factorial(groups, comparisons, draws, seed):
+    histories = defaultdict(set)
+    for (block, _seed, _offer), values in groups.items():
+        histories[block].update(row["group"] for row in values.values())
+    components = connected_groups(histories, histories.items())
+    effects = []
+    for name, contrasts in comparisons.items():
+        entries = [(components[block], values[base], values[target]) for (block, _, _), values in sorted(groups.items())
+                   for base, target in contrasts]
+        observations = [(block, strict_observation(base), strict_observation(target)) for block, base, target in entries]
+        interval, transitions = factorial_estimate([(block, [(-1, base), (1, target)])
+                                                   for block, base, target in observations], draws, seed)
+        base, target = zip(*[(base, target) for _, base, target in observations], strict=True)
+        costs = Counter()
+        cost_pairs = 0
+        for _, first, second in entries:
+            if first["used"] is not None and second["used"] is not None:
+                costs.update(second["used"])
+                costs.subtract(first["used"])
+                cost_pairs += 1
+        ci = interval["ci95"] or (None, None)
+        effects.append(dict(toggle=name, pairs=len(entries), audited_pairs=interval["observed"],
+                            wins=transitions[1], losses=transitions[-1], ties=transitions[0],
+                            yield_off=sum(base) / len(base) if None not in base else None,
+                            yield_on=sum(target) / len(target) if None not in target else None,
+                            yield_delta=interval["point"], ci95_lower=ci[0], ci95_upper=ci[1], clusters=interval["clusters"],
+                            yield_delta_bounds=interval["bounds"], equal_block_bounds=interval["equal_block_bounds"],
+                            leave_one_out_range=interval["leave_one_out_range"], cost_audited_pairs=cost_pairs,
+                            **{f"cost_delta_per_offer_{key}": value / len(entries) if cost_pairs == len(entries) else None
+                               for key, value in costs.items()}))
+    interaction = [(components[block], [(sign / 2, strict_observation(values[key])) for r in (0, 1)
+                   for key, sign in ((f"1{r}1", 1), (f"0{r}1", -1), (f"1{r}0", -1), (f"0{r}0", 1))])
+                   for (block, _, _), values in sorted(groups.items())]
+    return effects, factorial_estimate(interaction, draws, seed)[0]
+
+
+def factorial_contrasts(cells, *, draws=10_000, seed=20261201, analysis="historical-v1"):
+    require(analysis in {"historical-v1", FACTORIAL_ANALYSIS}, "unknown factorial analysis version")
+    require(type(draws) is int and draws > 0 and type(seed) is int, "invalid factorial bootstrap configuration")
     design = [f"{a}{v}{r}" for a, v, r in product((0, 1), repeat=3)]
     controls = {"matched_sham", "matched_recheck"}
     groups = defaultdict(dict)
@@ -180,6 +251,8 @@ def factorial_contrasts(cells, *, draws=10_000, seed=20261201):
     comparisons["no_graph"] = [("111", "no_graph")]
     if has_controls:
         comparisons["matched_verification"] = [("matched_sham", "matched_recheck")]
+    if analysis == FACTORIAL_ANALYSIS:
+        return connected_factorial(groups, comparisons, draws, seed)
     effects = []
     for name, contrasts in comparisons.items():
         entries = [(block, values[base], values[target]) for (block, _, _), values in sorted(groups.items())
@@ -348,8 +421,10 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
     receipt = dict(card=card, cells=results)
     if card == "B10":
         primary = registration["primary"]
+        receipt["factorial_analysis"] = FACTORIAL_ANALYSIS
         receipt["toggle_effects"], receipt["retrieval_x_retry"] = factorial_contrasts(
-            results, draws=primary.get("bootstrap_draws", 10_000), seed=primary.get("bootstrap_seed", 20261201))
+            results, draws=primary.get("bootstrap_draws", 10_000), seed=primary.get("bootstrap_seed", 20261201),
+            analysis=FACTORIAL_ANALYSIS)
     elif card == "B11":
         receipt["coverage_reason"] = "second model and tokenizer measurements unavailable"
         if alternate and alternate_role == "reader":

@@ -16,7 +16,7 @@ from .pilot_audit import audit_pilot
 from .registration import calibration_report
 from .replay import NS
 from .research_assurance import verify_claim_approval
-from .secondary import factorial_contrasts, load_metrics, reference_prompts
+from .secondary import FACTORIAL_ANALYSIS, factorial_contrasts, load_metrics, reference_prompts
 from .serve import ARMS
 from .statistics import bootstrap_cluster, paired_primary
 from .trace_audit import audit_trace
@@ -363,14 +363,22 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
         require(len(cells) == sum(row["card"] == "B10" for row in cases), "factorial planned grid is incomplete")
         settings = design.get("primary", {})
         receipt = read(factorial)
-        effects, interaction = factorial_contrasts(
-            cells, draws=settings.get("bootstrap_draws", 10_000), seed=settings.get("bootstrap_seed", 20261201))
+        sealed_analysis = receipt.get("factorial_analysis", "historical-v1")
+        inference = dict(draws=settings.get("bootstrap_draws", 10_000), seed=settings.get("bootstrap_seed", 20261201))
+        effects, interaction = factorial_contrasts(cells, analysis=sealed_analysis, **inference)
         require(effects == receipt["toggle_effects"] and interaction == receipt["retrieval_x_retry"],
                 "factorial receipt differs from paired sealed scores or the frozen bootstrap")
+        if sealed_analysis == "historical-v1" and not historical_analysis:
+            effects, interaction = factorial_contrasts(cells, analysis=FACTORIAL_ANALYSIS, **inference)
         summary["tables"]["factorial_toggles"] = effects
+        ci = interaction["ci95"] or (None, None)
         summary["tables"]["factorial_interaction"] = [dict(contrast="retrieval_x_retry", point=interaction["point"],
-            ci95_lower=interaction["ci95"][0], ci95_upper=interaction["ci95"][1], clusters=interaction["clusters"],
+            ci95_lower=ci[0], ci95_upper=ci[1], clusters=interaction["clusters"],
             draws=interaction["draws"], seed=interaction["seed"])]
+        if "bounds" in interaction:
+            summary["tables"]["factorial_interaction"][0].update(analysis=FACTORIAL_ANALYSIS, offered=interaction["offered"],
+                observed=interaction["observed"], bounds=interaction["bounds"], equal_block_bounds=interaction["equal_block_bounds"],
+                leave_one_out_range=interaction["leave_one_out_range"])
     robustness = run / "B11" / "receipt.json"
     if robustness.is_file():
         cells = scored_receipt(robustness, verified["B11"])

@@ -183,6 +183,21 @@ def test_secondary_pair_bounds_preserve_the_observed_side():
     assert pair["absolute_delta_bounds"] == [0, 0.5]
 
 
+def test_modern_factorial_audit_keeps_uncaptured_arms_in_the_denominator():
+    from prima_act.benchmarks.secondary import FACTORIAL_ANALYSIS
+
+    arms = [f"{i:03b}" for i in range(8)] + ["no_graph"]
+    incomplete = "101"
+    cells = [dict(arm=arm, block="block", seed=17, planned_ids=["offer"], planned_groups={"offer": "family"},
+                  audited=arm != incomplete, rows=[] if arm == incomplete else [dict(id="offer", group="family",
+                                                                   success=False, published=False, used={"pairs": 1})]) for arm in arms]
+    summary = secondary_audit.summarize("B10", cells, factorial_analysis=FACTORIAL_ANALYSIS)
+    retrieval = summary["effects"][0]
+    assert summary["factorial_analysis"] == FACTORIAL_ANALYSIS and summary["audited_offers"] == 8 and summary["offered"] == 9
+    assert retrieval["pairs"] == 4 and retrieval["audited_pairs"] == retrieval["cost_audited_pairs"] == 3
+    assert retrieval["yield_delta_bounds"] == [0, 0.25] and retrieval["cost_delta_per_offer_pairs"] is None
+
+
 def test_secondary_recovery_reuses_only_a_prior_seal_bound_to_the_grid(tmp_path, monkeypatch):
     old, new = tmp_path / "old", tmp_path / "new"
     cell = old / "cell"

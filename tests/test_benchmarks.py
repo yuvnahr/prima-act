@@ -1394,6 +1394,27 @@ def test_factorial_scores_each_paired_toggle_and_its_paid_work():
         factorial_contrasts(cells[:-1])
 
 
+def test_connected_factorial_bounds_unknown_scores_and_keeps_same_history_together():
+    from prima_act.benchmarks.secondary import FACTORIAL_ANALYSIS
+
+    arms = [f"{i:03b}" for i in range(8)] + ["no_graph", "matched_sham", "matched_recheck"]
+    cells = [dict(arm=arm, block=block, seed=17, rows=[dict(id=f"offer-{block}", group="shared-history",
+                  success=arm in {"101", "111", "matched_recheck"}, used={"pairs": 100 if arm.startswith("0") else 64})])
+             for block in ("early", "late") for arm in arms]
+    effects, interaction = factorial_contrasts(cells, draws=32, analysis=FACTORIAL_ANALYSIS)
+    assert effects[0]["ci95_lower"] is None and effects[0]["clusters"] == 1 and effects[0]["yield_delta"] == 0.5
+    assert interaction["point"] == 1 and interaction["ci95"] is None
+    changed = next(cell["rows"][0] for cell in cells if cell["block"] == "late" and cell["arm"] == "101")
+    changed.update(success=False, published=True, ambiguous=True, fresh=True, timely=True)
+    effects, interaction = factorial_contrasts(cells, draws=32, analysis=FACTORIAL_ANALYSIS)
+    retrieval = effects[0]
+    assert (retrieval["wins"], retrieval["losses"], retrieval["ties"]) == (3, 0, 4)
+    assert retrieval["audited_pairs"] == 7 and retrieval["pairs"] == 8
+    assert retrieval["yield_delta"] is None and retrieval["yield_delta_bounds"] == [0.375, 0.5]
+    assert retrieval["cost_audited_pairs"] == 8 and retrieval["cost_delta_per_offer_pairs"] == -36
+    assert interaction["bounds"] == [0.75, 1] and interaction["bootstrap_draws_run"] == 0
+
+
 def test_report_links_robustness_loss_to_retained_cells(tmp_path):
     run, out = tmp_path / "run", tmp_path / "report"
     stage = run / "B11"

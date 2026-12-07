@@ -139,6 +139,8 @@ The `cluster-estimation-v2` report keeps the prescheduled denominator for yield 
 
 The `cluster-estimation-v3` report adds cross-depth and adaptive-C contrasts to those paired estimates. It separately reports the Full100 reuse effect minus the fixed32 reuse effect, using the four paired outcomes for each offer. Its interval resamples connected groups when all four outcomes are available throughout the study. The missing-outcome bounds use every scheduled offer.
 
+New B10 results use `factorial-connected-v2`. The analysis keeps repeats together, merges blocks that share a history and counts timely publications with unresolved truth as unknown strict outcomes. It reports paired bounds over all planned arms and keeps timing and physical cost coverage separate. Current campaign reports verify the recorded B10 statistics before rendering the connected analysis. Use `report --historical-analysis` for vintage tables. Use `secondary_audit --factorial-analysis factorial-connected-v2` to regenerate a connected analysis from an archived quick-panel run, including partial arms.
+
 ```powershell
 $authorization = @('--study-attestation', $approvedScope, '--study-attestation-sha256', $trustedScopeSha256)
 & $controller @paired @authorization --wall-seconds $allocatedSeconds

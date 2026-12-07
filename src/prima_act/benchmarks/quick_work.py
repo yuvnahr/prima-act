@@ -20,7 +20,7 @@ from .quick_plan import SEED, V2
 from .registration import calibration_observation, calibration_pool
 from .replay import NS
 from .report import read
-from .secondary import alternate_factor, cell_corpus, cell_labels, experiment_specs, factorial_contrasts, load_metrics
+from .secondary import FACTORIAL_ANALYSIS, alternate_factor, cell_corpus, cell_labels, experiment_specs, factorial_contrasts, load_metrics
 from .serve import ARMS, LIMITS, Serving
 
 
@@ -229,7 +229,10 @@ def run_matched(args, design, serving):
     if alternate_serving:
         result["alternate_model"] = alternate_serving.worker.provenance
     if args.card == "B10":
-        result["toggle_effects"], result["retrieval_retry_interaction"] = factorial_contrasts(summaries, draws=500)
+        analysis = FACTORIAL_ANALYSIS if args.profile == V2 else "historical-v1"
+        result["toggle_effects"], result["retrieval_retry_interaction"] = factorial_contrasts(summaries, draws=500, analysis=analysis)
+        if args.profile == V2:
+            result["factorial_analysis"] = analysis
     if args.card == "B11":
         result["loss_witnesses"] = [
             dict(cell=cell["key"], demand=row["id"], failures=row["failures"]) for cell in summaries
