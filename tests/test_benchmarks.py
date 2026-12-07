@@ -754,7 +754,7 @@ def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatc
     raw.mkdir()
     for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv"):
         (raw / name).write_text(name, encoding="utf-8")
-    record = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
+    record = source("docker_compose/compose/0", "2.0", "New option.", "2023-02-01")
     question = dict(id="q", question="What does Docker Compose 2.0 say?", category="content", archive=True)
     monkeypatch.setattr(transfer, "versionqa_inputs", lambda *_: (
         [record], [question], {"q": "New option"}, {"chunk": record | {"group": "docker", "document": "docker_compose"}}, {}))
@@ -793,17 +793,20 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
         (raw / name).write_text(name, encoding="utf-8")
     record = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
     question = dict(id="q", question="What does Docker Compose 2.0 say?", category="content", archive=True)
-    metadata = {"chunk": record | {"group": "docker", "document": "docker_compose"}}
+    metadata = {"chunk": record | {"group": "docker_compose", "document": "docker_compose"}}
     monkeypatch.setattr(transfer, "versionqa_corpus", lambda *_: ([record], metadata, Counter()))
     monkeypatch.setattr(transfer, "versionqa_audit", lambda *_: {})
     out = tmp_path / "run" / "B08a-Software"
-    original_name = "corpus/source.md"
+    original_name = "corpus/changelog/docker_compose_releases/source.md"
     original = raw / "originals" / original_name
     original.parent.mkdir(parents=True)
     text = "prefix\nNew option.\n"
     original.write_bytes(text.encode())
+    sources = raw / "originals/SOURCES.md"
+    sources.write_bytes(b"| docker_compose_releases | 1 | https://docs.docker.com |\n")
     mapping = raw / "original-coordinates.json"
-    write_json(mapping, dict(revision="fixture-release", documents={original_name: dict(
+    write_json(mapping, dict(revision="fixture-release", source_inventory_sha256=file_hash(sources), license_inventory_sha256="fixture",
+        documents={original_name: dict(
         sha256=file_hash(original), license="fixture-license", url="https://example.invalid/source")},
         chunks={"chunk": versionqa_sources.locate(text, record["text"]) | {"path": original_name, "version": "2.0"}}))
     monkeypatch.setattr(versionqa_sources, "verify_saved", lambda *_: dict(release="fixture-release", sha256=file_hash(mapping)))
@@ -827,12 +830,14 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     retained = out / "original-citations.json"
     projected = versionqa_sources.project_run("versionqa-software", raw, out)
     assert projected["citation_status"] == {"exact": 10}
+    assert projected["authority_status"] == {"bound": 10}
     assert result["original_citations_sha256"] == file_hash(retained) and json.loads(retained.read_bytes()) == projected
     write_json(out.parent / "matrix.json", [dict(id=out.name, status="partial")])
     campaign_report(out.parent, tmp_path / "report")
     tables = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]
     rows = tables["versionqa_original_coordinates"]
     assert all(row["codepoints"] == row["bytes"] == [7, 10] for row in rows) and len(rows) == 10
+    assert {row["authority"]["lineage"] for row in rows} == {"software:docker_compose"}
     assert all(row["offered_pairs"] == row["missing_pairs"] == 1 for row in tables["transfer_paired"])
     (out / "receipt.json").rename(out / "fixture-completed-receipt.json")
     campaign_report(out.parent, tmp_path / "partial-report")

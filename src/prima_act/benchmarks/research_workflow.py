@@ -22,7 +22,7 @@ from .research_history import RUN, raw_seals
 from .registration import WIKI_OPERATIONS
 from .research_reservations import MUSIQUE_PANEL, WIKI_PANEL, build as reserve, verify_exposure_registry
 from .versionqa_sources import coordinates, verify_saved
-from .quick_process import NS, atomic_json, run_owned
+from .quick_process import NS, atomic_json, atomic_text, run_owned
 
 
 STAGES = tuple(f"B{i:02d}" for i in range(9)) + ("B08a", "B08b") + tuple(f"B{i:02d}" for i in range(9, 13)) + ("Calibration",)
@@ -137,7 +137,7 @@ def assess(options, rows, project, *, deadline=float("inf"), checkpoint=None):
         if not (root / "original-coordinates.json").is_file() and online:
             require(monotonic() < budget, "preparation wall budget exhausted")
             value = coordinates(folder, root, runs / "research-upstream" / f"VersionQA-{domain.title()}", offline=False)
-            atomic_json(root / "original-coordinates.json", value)
+            atomic_text(root / "original-coordinates.json", encode(value).decode("utf-8"))
         return verify_saved(folder, root)
 
     for domain in ("software", "legal"):

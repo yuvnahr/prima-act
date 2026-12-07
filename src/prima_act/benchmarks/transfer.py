@@ -608,6 +608,7 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         from .versionqa_sources import project_run
 
         folder = "versionqa-legal" if legal else "versionqa-software"
+        receipt["original_citation_schema"] = 2
         projection = project_run(folder, Path(root), out, receipt=receipt)
         seal(out, "original-citations.json", projection)
         receipt["original_citations_sha256"] = file_hash(out / "original-citations.json")

@@ -39,8 +39,8 @@
         "VersionRAG": {"pinned_source": "d19f2cc37d96dd936a2c18fad63618a55c8f43b2", "isolated_import": true,
                        "docker_compose": true, "docker_engine": false, "credential_slots_present": 0,
                        "status": "BLOCKED", "owner_role": "external service operator"},
-        "VersionQA Software": {"exact_original_coordinates": 18773, "chunks": 18935, "status": "PASS"},
-        "VersionQA Legal": {"exact_original_coordinates": 21023, "chunks": 21052, "status": "PASS"}
+        "VersionQA Software": {"exact_original_coordinates": 21023, "chunks": 21052, "status": "PASS"},
+        "VersionQA Legal": {"exact_original_coordinates": 18773, "chunks": 18935, "status": "PASS"}
     },
     "observed_profiles":  [
                               "final-development-v1",

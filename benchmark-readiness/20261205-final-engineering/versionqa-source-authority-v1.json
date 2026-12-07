@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "domains": {
+    "software": {
+      "release": "6b76a11a2337597adf555c2d953a0432b0d17634",
+      "archived_coordinate_map_sha256": "d4517add5e8acb12dcecd4584f419e961e15ece6d6df69610e3ca57265ed9d58",
+      "mapping_sha256": "d14a0a7f231808de7c109ff12f15a732b2249e729d5b45a2bf4efc523e1588dd",
+      "coordinates": {"exact": 21023, "ambiguous": 29},
+      "sources": {"bound": 882},
+      "catalog_sha256": "5237aeece8f4bb70bf8d420026c91739382dd662520ca4ed0214e781f2db9369",
+      "lineages": 17,
+      "chunks": {"bound": 21052},
+      "effective_dates_verified": 0
+    },
+    "legal": {
+      "release": "6490cd770a69ddb451fed57a7cddf8ada9824f16",
+      "archived_coordinate_map_sha256": "6820d46a7c7af89d6473dc4bb6ce9254c6fabd46a24609c38a825d3bd283cf99",
+      "mapping_sha256": "23e0f2b046457cd54f2c5bc90d2a17911b07bcdaecec20532c4df26bf856cf17",
+      "coordinates": {"exact": 18773, "ambiguous": 162},
+      "sources": {"bound": 355},
+      "catalog_sha256": "c8723f404b7c66aa0a5e632108b5ee86c90225e13cc8bc698ed429c65fbf2cd0",
+      "lineages": 5,
+      "chunks": {"bound": 18935},
+      "effective_dates_verified": 0
+    }
+  }
+}

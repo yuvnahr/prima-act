@@ -79,6 +79,8 @@ The top-level package also verifies its source commitments, restricted archive l
     --execution-plan 'benchmark-readiness/20261205-final-engineering/packing-execution-plan.json' --out '<new sanitized projection.json>'
 ```
 
+Add `--versionqa-data '<authorized public dataset root>'` to the release verifier to regenerate the VersionQA coordinates and source lineages for both domains from their pinned originals. The compact check compares the domain-specific counts and archived hashes against the earlier acquisition inventory.
+
 The original `development` kit and model files use their own authorized transfer path. The ZIP keeps exact raw artifacts and execution receipts. The exporter verifies each archived member before publishing the ZIP to a new path. A local rebuild matched the bytes of all 135 entries and the saved inventory. The original archive's manifest entry carried its creation timestamp. New exports use fixed ZIP entry metadata. A different compression implementation may produce a different outer digest with the same verified member bytes. CPU and CUDA execution times need separate reports.
 
 From a full clone, verify the compact release and replay both restricted development diagnostics in one command. The verifier authenticates the ZIP, extracts into temporary storage and compares the reproduced strict-retry and packing observations with the published package. It starts no model. Use `--restricted-archive-sha256` with the separately trusted digest of a rebuilt ZIP.

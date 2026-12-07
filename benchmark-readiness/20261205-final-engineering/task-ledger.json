@@ -117,7 +117,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Pinned release/whole-family identity path implemented and existing exact original-coordinate coverage retained."
+                                                     "All 882 original files and 21,052 chunk rows match 17 software project lineages. The coordinate audit keeps 29 ambiguous chunks unresolved. Corpus lineage evidence does not resolve question-level bindings."
                                                  ],
                             "next_action":  "Review project lineage gaps, verify actual cited subspans and obtain approvals."
                         },
@@ -134,7 +134,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Pinned release/whole-family identity path implemented and existing exact original-coordinate coverage retained."
+                                                     "All 355 originals and 18,935 chunk rows match five official Act chapter lineages. The coordinate audit keeps 162 ambiguous chunks unresolved. No provision commencement dates were verified."
                                                  ],
                             "next_action":  "Review Act bindings and effective times and verify actual cited subspans."
                         },
@@ -151,7 +151,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Pinned VersionRAG import binds the trusted reservation, exact upstream index and query requests, and original provider usage log. Changed originals, requests and usage digests failed offline validation."
+                                                     "Pinned capture and import bind the reserved questions, exact upstream index and ordered requests to the original usage log. A synthetic run exercised the capture and import, and a partial index stopped before the first query."
                                                  ],
                             "next_action":  "Secure the upstream services and run both matched domains with authorization."
                         },
@@ -539,6 +539,11 @@
         "guarded_primary_smoke": {"source_revision": "efa6d0bc369a327e593ffbcacfebebe339595ef4",
             "evidence": "full-decision-guarded-v3-smoke.json", "sha256": "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc",
             "elapsed_ns": 1372390500, "model_calls": 0, "planned_pairs_per_scenario": 2304, "synthetic_campaigns_per_scenario": 12},
+        "versionqa_source_authority": {"evidence": "versionqa-source-authority-v1.json", "release_coordinate_domain_labels_corrected": true,
+            "real_independently_reviewed_questions": 0, "effective_dates_verified": 0},
+        "portable_offline_replay": {"source_revision": "5cbd4c0df79eba9392405699c0fa0bff967a071b",
+            "kit_sha256": "3768a2b47498bc447774a0317122842e70126fcdd24c63065e12d8ba8dccab56", "bytes": 5213686,
+            "archive_files": 8, "verified_raw_files": 135, "scoped_diagnostics": 2, "host_scope": "same workstation, isolated offline checkout"},
         "additional_model_wall_ns": 3690805407900
     },
     "current_blockers": [
@@ -546,13 +551,13 @@
          "remaining_engineering": "Reconcile historical development activity with the custodian journal and audit remaining legacy paths. Protected WikiFactDiff, BEIR and MuSiQue use authenticated registries and whole public identity families. Review exports and training launchers record observed use before inference.",
          "remaining_external": "Five historical exposure histories still need independent custodian records."},
         {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
-         "remaining_engineering": "Audit unscoped legacy adapters and exercise actual governed support matches. The protected B09–B11, scoped transfer and development comparison grids capture their inference before scoring. B12 enforces its independently assigned review admission.",
+         "remaining_engineering": "Exercise actual governed support matches. Both protected and reserved transfer launchers supply a public scope. The unscoped adapter branches remain an internal historical and fixture interface. The protected B09–B11, scoped transfer and development comparison grids capture their inference before scoring. B12 enforces independently assigned review admission.",
          "remaining_external": "Authorized matched panels and independent label adjudication."},
         {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
          "remaining_engineering": "Verify protected running, interruption and recovery on a second authorized host. The paired harness has fixed32 and Full100 retry contrasts with adaptive C and ranked-context controls. Primary reporting can regenerate frozen scores and bound interrupted runs.",
          "remaining_external": "An eligible frozen natural workload, independent approvals and a second authorized host."},
         {"id": "upstream-versionrag", "status": "BLOCKED", "owner_role": "external service operator",
-         "remaining_engineering": "Exercise matched indexing, response attribution and score import on the pinned service. The isolated application import and Docker Compose checks passed offline. Docker Engine was unavailable and none of the three expected credential slots were populated.",
+         "remaining_engineering": "Verify the capture and score import against a genuine authorized upstream run in both domains. The isolated application, route schema and synthetic transport passed offline checks. Docker Engine was unavailable and none of the three expected credential slots were populated.",
          "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."},
         {"id": "prospective-decision", "status": "PARTIAL", "owner_role": "statistical reviewer and engineering",
          "remaining_engineering": "Use independently authorized development estimates to select plausible dependence and justify the realized block count. The v2 simulations quantify joint coverage under the frozen scenarios. The guarded-v3 smoke checks unknown and missing outcomes at fixture scale.",

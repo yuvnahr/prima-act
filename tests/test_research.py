@@ -205,3 +205,20 @@ def test_wikimedia_retries_incomplete_page_as_a_whole(monkeypatch):
     assert wikimedia.revision_page(url, "Example/1.0") == {"query": {"pages": []}}
     assert attempts == [url, url]
     assert sleeps == [1]
+
+
+def test_versionqa_legal_lineage_keeps_snapshot_date_separate_from_effective_time(tmp_path):
+    catalog = tmp_path / "SOURCES.md"
+    catalog.write_bytes(b"| act | 2 | https://www.legislation.gov.uk |\n")
+    first = "corpus/act/part_1/original.md"
+    second = "corpus/act/part_1/later.md"
+    documents = {first: dict(url="https://www.legislation.gov.uk/ukpga/2003/1/part/1/2020-01-01", version="2020-01-01"),
+                 second: dict(url="https://www.legislation.gov.uk/ukpga/2003/1/part/1/2020-07-01", version="2020-07-01")}
+    mapping = dict(revision="fixture", source_inventory_sha256=digest(catalog.read_bytes()), license_inventory_sha256="fixture",
+                   documents=documents, chunks={"chunk": {"path": first, "status": "ambiguous"}})
+    result = versionqa_sources.authority_catalog("versionqa-legal", mapping, tmp_path)
+    row = versionqa_sources.chunk_authority("chunk", "act", mapping, result)
+    assert row["lineage"] == "ukpga/2003/1" and row["snapshot_date"] == "2020-01-01" and row["effective_at"] is None
+    assert versionqa_sources.chunk_authority("chunk", "other", mapping, result)["status"] == "UNKNOWN"
+    documents[second]["url"] = documents[second]["url"].replace("/2003/1/", "/2003/2/")
+    assert versionqa_sources.authority_catalog("versionqa-legal", mapping, tmp_path)["coverage"] == {"UNKNOWN": 2}

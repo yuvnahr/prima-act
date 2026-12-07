@@ -1,8 +1,10 @@
 """Recover pinned VersionQA source documents and audit exact chunk coordinates."""
 import argparse
 from collections import Counter
+from datetime import date
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -10,7 +12,7 @@ from urllib.parse import urlsplit
 from ..wire import digest, encode, read_json, require
 from .data import file_hash, valid_citation
 from .datasets import VERSIONQA, checksum, parquet_records, sources
-from .quick_process import atomic_json
+from .quick_process import atomic_json, atomic_text
 
 
 DOCUMENTATION = {"README.md", "SOURCES.md", "LICENSES.md"}
@@ -190,6 +192,80 @@ def verify_saved(folder, root):
                 coverage=actual["chunk_counts"], sha256=file_hash(root / "original-coordinates.json"))
 
 
+def authority_catalog(folder, mapping, originals):
+    """Bind corpus lineages to the pinned source and license tables."""
+    source_table = (originals / "SOURCES.md").read_bytes()
+    require(digest(source_table) == mapping["source_inventory_sha256"], "VersionQA source inventory bytes differ")
+    counts = {}
+    for line in source_table.decode("utf-8").splitlines():
+        if row := re.fullmatch(r"\| ([\w-]+) \| ([0-9]+) \| https://.+ \|", line):
+            name, count = row.groups()
+            require(name not in counts, "duplicate VersionQA source inventory project")
+            counts[name] = int(count)
+    legal = folder == "versionqa-legal"
+    path_groups = {}
+    legal_sources = {}
+    chapter_ids = {}
+    for path, document in mapping["documents"].items():
+        parts = PurePosixPath(path).parts
+        require(len(parts) >= 4 and parts[0] == "corpus" and (legal or parts[1] in {"docs", "changelog"}),
+                "unexpected VersionQA original corpus layout")
+        group = path_groups[path] = parts[1 if legal else 2]
+        if legal:
+            url = urlsplit(document["url"])
+            match = re.fullmatch(r"/(ukpga/[0-9]{4}/[0-9]+)/.+/([0-9]{4}-[0-9]{2}-[0-9]{2})", url.path)
+            if url.hostname == "www.legislation.gov.uk" and match and match[2] == document["version"]:
+                chapter, snapshot = match.groups()
+                try:
+                    date.fromisoformat(snapshot)
+                except ValueError:
+                    continue
+                legal_sources[path] = chapter, snapshot
+                chapter_ids.setdefault(group, set()).add(chapter)
+    require(dict(Counter(path_groups.values())) == counts and counts, "VersionQA source inventory project counts differ")
+    shared = Counter(chapter for chapters in chapter_ids.values() for chapter in chapters)
+    rows = {}
+    for path, group in path_groups.items():
+        if legal:
+            chapter, snapshot = legal_sources.get(path, (None, None))
+            if chapter_ids.get(group) != {chapter} or shared[chapter] != 1:
+                rows[path] = dict(status="UNKNOWN", reason="unresolved_act_or_source_snapshot")
+                continue
+            rows[path] = dict(status="bound", source_group=group, lineage=chapter, snapshot_date=snapshot,
+                              effective_at=None, time_basis="source_snapshot_without_provision_commencement")
+        else:
+            project = group.removesuffix("_releases").removesuffix("_whatsnew")
+            rows[path] = dict(status="bound", source_group=project, lineage=f"software:{project}", snapshot_date=None,
+                              effective_at=None, time_basis="version_only_without_release_date")
+    return dict(schema=1, release=mapping["revision"], source_inventory_sha256=mapping["source_inventory_sha256"],
+                license_inventory_sha256=mapping["license_inventory_sha256"], originals=rows,
+                coverage=dict(Counter(row["status"] for row in rows.values())))
+
+
+def chunk_authority(chunk_id, category, mapping, catalog):
+    path = mapping["chunks"].get(chunk_id, {}).get("path")
+    authority = catalog["originals"].get(path, dict(status="UNKNOWN", reason="no_original_document"))
+    if authority["status"] == "bound" and authority["source_group"] != category:
+        return dict(status="UNKNOWN", reason="released_chunk_group_differs_from_catalog")
+    return authority
+
+
+def audit_authority(folder, root):
+    verified = verify_saved(folder, root)
+    raw = (root / "original-coordinates.json").read_bytes()
+    require(digest(raw) == verified["sha256"], "VersionQA source map changed after validation")
+    mapping = read_json(raw)
+    catalog = authority_catalog(folder, mapping, root / "originals")
+    chunks = Counter(chunk_authority(row["chunk_id"], row["category"], mapping, catalog)["status"]
+                     for row in parquet_records(root / "chunks.parquet", columns=["chunk_id", "category"]))
+    require(file_hash(root / "chunks.parquet") == mapping["chunks_sha256"], "VersionQA chunks changed during lineage audit")
+    summary = dict(release=verified["release"], mapping_sha256=digest(encode(mapping)), coordinates=verified["coverage"],
+                   sources=catalog["coverage"], catalog_sha256=digest(encode(catalog)),
+                   lineages=len({row["lineage"] for row in catalog["originals"].values() if row["status"] == "bound"}),
+                   chunks=dict(chunks), effective_dates_verified=0)
+    return catalog, summary
+
+
 def project_span(span, chunk_id, mapping, originals, source_record):
     key = source_record["source_id"], source_record["revision"]
     require(valid_citation(span, {key: source_record}), "published chunk subspan does not match its immutable source")
@@ -232,6 +308,9 @@ def project_run(folder, root, run, *, receipt=None):
     require(len(identifiers) == len(metadata) == len(by_key), "ambiguous VersionQA chunk identity")
     if receipt is None:
         receipt = read_json((run / "receipt.json").read_bytes())
+    schema = receipt.get("original_citation_schema", 1)
+    require(type(schema) is int and schema in (1, 2), "unknown VersionQA citation projection scheme")
+    sources = authority_catalog(folder, mapping, root / "originals") if schema == 2 else None
     releases = []
     for row in receipt["rows"]:
         path = run / row["trace_path"]
@@ -252,10 +331,18 @@ def project_run(folder, root, run, *, receipt=None):
         citations = []
         for span in artifact["citations"]:
             key = span["source_id"], span["revision"]
-            citations.append(project_span(span, identifiers[key], mapping, root / "originals", by_key[key]))
+            chunk_id = identifiers[key]
+            projected = project_span(span, chunk_id, mapping, root / "originals", by_key[key])
+            if sources is not None:
+                projected["authority"] = chunk_authority(chunk_id, metadata[chunk_id]["group"], mapping, sources)
+            citations.append(projected)
         releases.append(dict(id=row["id"], arm=row["arm"], track=row["track"], trace_sha256=row["trace_sha256"], citations=citations))
-    return dict(schema=1, release=verified["release"], mapping_sha256=verified["sha256"], mapping_coverage=verified, publications=releases,
-                citation_status=dict(Counter(span["status"] for release in releases for span in release["citations"])))
+    result = dict(schema=schema, release=verified["release"], mapping_sha256=verified["sha256"], mapping_coverage=verified,
+                  publications=releases, citation_status=dict(Counter(span["status"] for release in releases for span in release["citations"])))
+    if sources is not None:
+        result.update(authority_catalog_sha256=digest(encode(sources)), authority_status=dict(Counter(
+            span["authority"]["status"] for release in releases for span in release["citations"])))
+    return result
 
 
 def main():
@@ -266,10 +353,19 @@ def main():
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--project-run", type=Path)
+    parser.add_argument("--authority-out", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     folder = "versionqa-" + args.domain
     root = args.data.resolve() / folder
+    if args.authority_out:
+        if args.project_run or args.out or args.git_cache or args.offline or args.verify_only or args.authority_out.exists():
+            parser.error("authority catalog needs a new output path and an existing verified source map")
+        catalog, summary = audit_authority(folder, root)
+        with args.authority_out.open("xb") as stream:
+            stream.write(encode(dict(catalog=catalog, **summary)))
+        print(summary)
+        return
     if args.project_run:
         if not args.verify_only and (not args.out or args.out.exists()):
             parser.error("citation projection needs a new --out file")
@@ -284,13 +380,13 @@ def main():
             atomic_json(args.out, result)
         print(result["citation_status"])
         return
-    if args.verify_only:
+    if args.verify_only or (root / "original-coordinates.json").is_file():
         print(verify_saved(folder, root))
         return
     if args.git_cache is None:
         parser.error("source preparation needs --git-cache")
     result = coordinates(folder, root, args.git_cache.resolve(), offline=args.offline)
-    atomic_json(root / "original-coordinates.json", result)
+    atomic_text(root / "original-coordinates.json", encode(result).decode("utf-8"))
     print(f"{folder}: {len(result['documents'])} originals, chunk mapping coverage {result['chunk_counts']}")
 
 

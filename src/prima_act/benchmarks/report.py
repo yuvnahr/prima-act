@@ -757,7 +757,9 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                 projection = read_json(raw)
                 originals = {(row["id"], row["track"], row["arm"]): row for row in projection["publications"]}
                 statuses = Counter()
-                require(type(projection["schema"]) is int and projection["schema"] == 1
+                authority_statuses = Counter()
+                require(type(projection["schema"]) is int and projection["schema"] in (1, 2)
+                        and projection["schema"] == receipt.get("original_citation_schema", 1)
                         and len(originals) == len(projection["publications"]), "invalid VersionQA original citation grid")
             if plan.get("oracle_sha256"):
                 oracle = receipt["oracle"]
@@ -800,11 +802,24 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                         else:
                             require(original["status"] == "UNKNOWN" and original["reason"], "invalid original citation status")
                         statuses[original["status"]] += 1
+                        if projection["schema"] == 2:
+                            authority = original["authority"]
+                            require((authority["status"] == "bound" and authority["lineage"] and authority["source_group"]
+                                     and authority["effective_at"] is None and authority["time_basis"] in
+                                     ("source_snapshot_without_provision_commencement", "version_only_without_release_date"))
+                                    or (authority["status"] == "UNKNOWN" and authority["reason"]),
+                                    "invalid VersionQA original source lineage")
+                            authority_statuses[authority["status"]] += 1
                         original_coordinates.append(dict(dataset=card, id=row["id"], track=row["track"], arm=row["arm"],
                                                          mapping_sha256=projection["mapping_sha256"], **original))
             if projection is not None:
                 require(not originals and projection["citation_status"] == dict(statuses),
                         "VersionQA original citation totals differ from the sealed publications")
+                if projection["schema"] == 2:
+                    authority_sha = projection["authority_catalog_sha256"]
+                    require(len(authority_sha) == 64 and set(authority_sha) <= set("0123456789abcdef")
+                            and projection["authority_status"] == dict(authority_statuses),
+                            "VersionQA source lineage totals differ from the sealed publications")
             if upstream := receipt.get("published_versionrag"):
                 directory = path.parent
                 source, gold = directory / "published-versionrag.json", directory / "published-versionrag-gold.json"

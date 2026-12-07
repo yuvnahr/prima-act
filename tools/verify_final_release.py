@@ -11,6 +11,7 @@ from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo, prospe
 from prima_act.benchmarks.planning_family import verify_family_result
 from prima_act.benchmarks.research_archive import import_archive
 from prima_act.benchmarks.research_history import portable
+from prima_act.benchmarks.versionqa_sources import audit_authority
 from prima_act.wire import digest, encode, read_json, require
 
 from beir_evidence import spots as beir_spots, verify_evidence as verify_beir
@@ -29,6 +30,7 @@ SHARED_SIMULATION = "shared-family-simulation-v3.json"
 SHARED_EXECUTION = "shared-family-simulation-v3-execution.json"
 ASSET_BILL = "asset-bill-v1.json"
 PRIMARY_SMOKE = "full-decision-guarded-v3-smoke.json"
+VERSIONQA_AUTHORITY = "versionqa-source-authority-v1.json"
 
 
 def release_members(schema):
@@ -36,7 +38,7 @@ def release_members(schema):
     return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
         {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | (
         {ASSET_BILL} if schema >= 5 else set()) | (OPERATING_EXHIBITS if schema >= 6 else set()) | (
-        {PRIMARY_SMOKE} if schema >= 7 else set())
+        {PRIMARY_SMOKE} if schema >= 7 else set()) | ({VERSIONQA_AUTHORITY} if schema >= 8 else set())
 
 
 def read(path):
@@ -125,10 +127,30 @@ def manuscript(root, project):
     return csv_bytes(rows), "\n".join(report).encode()
 
 
-def verify(root, project, expected=None):
+def verify_versionqa(record, historical, preflight, data):
+    require(record["schema"] == 1 and record["domains"].keys() == {"software", "legal"}, "invalid VersionQA authority exhibit")
+    for domain, row in record["domains"].items():
+        source = historical[domain]
+        require(row["release"] == source["release"] and row["archived_coordinate_map_sha256"] == source["sha256"]
+                and row["coordinates"] == source["coverage"]
+                and sum(row["sources"].values()) == source["source_documents"]
+                and 0 < row["lineages"] <= row["sources"]["bound"]
+                and all(len(row[key]) == 64 and set(row[key]) <= set("0123456789abcdef")
+                        for key in ("catalog_sha256", "mapping_sha256"))
+                and preflight[f"VersionQA {domain.title()}"] == dict(exact_original_coordinates=row["coordinates"]["exact"],
+                      chunks=sum(row["coordinates"].values()), status="PASS")
+                and sum(row["chunks"].values()) == sum(row["coordinates"].values()) and row["effective_dates_verified"] == 0,
+                "VersionQA original coordinates or lineage coverage contradict the pinned acquisition")
+        if data is not None:
+            folder = f"versionqa-{domain}"
+            require(row == audit_authority(folder, data / folder)[1] | {"archived_coordinate_map_sha256": source["sha256"]},
+                    "VersionQA authority exhibit differs from the verified originals")
+
+
+def verify(root, project, expected=None, versionqa_data=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5, 6, 7) and
+    require(type(manifest["schema"]) is int and 1 <= manifest["schema"] <= 8 and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -205,6 +227,12 @@ def verify(root, project, expected=None):
                 and execution["synthetic_campaigns_per_scenario"] == protocol["design"]["trials"]
                 and all(row["prescheduled_pairs"] == execution["planned_pairs_per_scenario"] for row in result["outcomes"]),
                 "guarded-v3 implementation check receipt differs from the verified simulation")
+    if manifest["schema"] >= 8:
+        acquisition = read(project / "benchmark-readiness/20261204-acquisition/inventory.json")
+        verify_versionqa(read(root / VERSIONQA_AUTHORITY), acquisition["original_documents"],
+                         inventory["external_preflight"], versionqa_data)
+    else:
+        require(versionqa_data is None, "the historical release has no VersionQA authority exhibit")
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -233,6 +261,7 @@ def main():
     parser.add_argument("--restricted-archive", type=Path)
     parser.add_argument("--restricted-archive-sha256")
     parser.add_argument("--development", type=Path)
+    parser.add_argument("--versionqa-data", type=Path, help="rebuild the VersionQA authority exhibit from both pinned local releases")
     args = parser.parse_args()
     if args.restricted_archive:
         if args.seal or not args.expected_sha256 or not args.development:
@@ -246,13 +275,14 @@ def main():
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
         version = 1
-        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA, PRIMARY_SMOKE), 2):
+        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA,
+                                           PRIMARY_SMOKE, VERSIONQA_AUTHORITY), 2):
             if (root / filename).is_file():
                 version = schema
         members = release_members(version)
         files = {name: {"sha256": file_hash(root / name), "bytes": (root / name).stat().st_size} for name in members}
         (root / "manifest.json").write_bytes(encode(dict(schema=version, files=files)))
-    result = verify(root, project, args.expected_sha256)
+    result = verify(root, project, args.expected_sha256, args.versionqa_data)
     if args.restricted_archive:
         result.update(verify_private_replay(root, args.restricted_archive, args.development, args.restricted_archive_sha256))
     print(json.dumps(result, indent=2))

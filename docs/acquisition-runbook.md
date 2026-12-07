@@ -52,9 +52,8 @@ $python = '.\.venv\Scripts\python.exe'
 VersionQA original coordinates bind the exact bytes from the pinned release trees. The availability report identifies ambiguous text that appears more than once. Keep `originals` and the derived coordinate map in the local dataset root and retain the upstream license inventory.
 
 Scoped VersionQA runs with a verified map retain published citations in `original-citations.json`.
-The report records original coordinates separately from native answer estimates and chunk-relative support.
-Ambiguous or missing originals produce `UNKNOWN`. Reproduce the original-coordinate projection from the retained
-traces and pinned documents with `--project-run <private-stage-directory> --verify-only`.
+The report keeps native answer estimates, chunk-relative support, original coordinates and corpus lineage distinct.
+Software lineage uses the pinned source catalog and original path. Legal lineage also checks the official Act chapter and dated source URL. The Legal date identifies the source snapshot. The adapter records actual provision commencement and Software release dates as unknown until independently evidenced. A repeated chunk can have known lineage and still return `UNKNOWN` for original offsets. Existing coordinate maps retain their original file hashes. Newly prepared maps and authority reports use canonical JSON. Reproduce a stage with `--project-run <private-stage-directory> --verify-only`. [UK legislation editorial guidance](https://www.legislation.gov.uk/understanding-legislation)
 
 Reserved HotpotQA, VersionQA and LongMemEval offers retain their approved family IDs. A family can span multiple
 offers without increasing the independent-group count. VersionQA and LongMemEval seal the entire public trace grid
@@ -68,6 +67,8 @@ a public grid retain the planned bounds while scoring remains incomplete.
 & $python -m prima_act.benchmarks.versionqa_sources --domain legal --git-cache runs/research-upstream/VersionQA-Legal
 & $python -m prima_act.benchmarks.versionqa_sources --domain software --verify-only
 & $python -m prima_act.benchmarks.versionqa_sources --domain legal --verify-only
+& $python -m prima_act.benchmarks.versionqa_sources --domain software --authority-out runs/versionqa-software-authority.json
+& $python -m prima_act.benchmarks.versionqa_sources --domain legal --authority-out runs/versionqa-legal-authority.json
 & $python -m prima_act.benchmarks.research_reservations --out runs/research-reservations
 ```
 
