@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo
+from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo, prospective_protocol
 from prima_act.benchmarks.planning_family import verify_family_result
 from prima_act.benchmarks.research_archive import import_archive
 from prima_act.benchmarks.research_history import portable
@@ -28,13 +28,15 @@ BEIR_EVIDENCE = "beir-development-observations.json"
 SHARED_SIMULATION = "shared-family-simulation-v3.json"
 SHARED_EXECUTION = "shared-family-simulation-v3-execution.json"
 ASSET_BILL = "asset-bill-v1.json"
+PRIMARY_SMOKE = "full-decision-guarded-v3-smoke.json"
 
 
 def release_members(schema):
     members = MEMBERS | ({SIMULATION} if schema >= 2 else set())
     return members | ({BEIR_EVIDENCE} if schema >= 3 else set()) | (
         {SHARED_SIMULATION, SHARED_EXECUTION} if schema >= 4 else set()) | (
-        {ASSET_BILL} if schema >= 5 else set()) | (OPERATING_EXHIBITS if schema >= 6 else set())
+        {ASSET_BILL} if schema >= 5 else set()) | (OPERATING_EXHIBITS if schema >= 6 else set()) | (
+        {PRIMARY_SMOKE} if schema >= 7 else set())
 
 
 def read(path):
@@ -104,6 +106,13 @@ def manuscript(root, project):
             rows.append(dict(study="Shared-restart planning simulation", endpoint=row["scenario"]["id"],
                 value=f"{rate['events']}/{rate['draws']} decisions; {coverage['events']}/{coverage['draws']} joint coverage",
                 source=SHARED_SIMULATION, interpretation="Synthetic campaigns with shared restart outcomes"))
+    if (root / PRIMARY_SMOKE).is_file():
+        for row in read(root / PRIMARY_SMOKE)["outcomes"]:
+            decisions = row["rates"]["any_claim"]
+            rows.append(dict(study="Guarded-v3 implementation check", endpoint=row["scenario"]["id"],
+                value=f"{row['unresolved_strict_pairs']}/{row['prescheduled_pairs']} unresolved pairs; "
+                      f"{decisions['events']}/{decisions['draws']} decisions",
+                source=PRIMARY_SMOKE, interpretation="Synthetic smoke protocol"))
     rows += [dict(study=study, endpoint="Strict causal contrast", value="NR", source="task-ledger.json", interpretation="Later authorized measurements")
              for study in ("Independent estimation", "Original confirmation")]
     report = ["# Manuscript evidence", "", "NR indicates unavailable evidence. Keep each endpoint and cohort separate.",
@@ -119,7 +128,7 @@ def manuscript(root, project):
 def verify(root, project, expected=None):
     path = root / "manifest.json"
     manifest = read(path)
-    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5, 6) and
+    require(type(manifest["schema"]) is int and manifest["schema"] in (1, 2, 3, 4, 5, 6, 7) and
             (not expected or expected == file_hash(path)), "final release outer manifest differs")
     files = manifest["files"]
     members = release_members(manifest["schema"])
@@ -182,6 +191,20 @@ def verify(root, project, expected=None):
         verify_asset_bill(read(root / ASSET_BILL), root)
     if manifest["schema"] >= 6:
         verify_operating_exhibits(root, project)
+    if manifest["schema"] >= 7:
+        protocol = read(project / "configs" / PRIMARY_SMOKE)
+        result = prospective_protocol(protocol)
+        require((root / PRIMARY_SMOKE).read_bytes() == encode(result),
+                "guarded-v3 implementation check differs from the frozen simulation")
+        execution = ledger["followup_verification"]["guarded_primary_smoke"]
+        revision = execution["source_revision"]
+        require(type(revision) is str and len(revision) == 40 and set(revision) <= set("0123456789abcdef")
+                and type(execution["elapsed_ns"]) is int and 0 < execution["elapsed_ns"] < 3600 * 10**9
+                and type(execution["model_calls"]) is int and execution["model_calls"] == 0
+                and execution["evidence"] == PRIMARY_SMOKE and execution["sha256"] == files[PRIMARY_SMOKE]["sha256"]
+                and execution["synthetic_campaigns_per_scenario"] == protocol["design"]["trials"]
+                and all(row["prescheduled_pairs"] == execution["planned_pairs_per_scenario"] for row in result["outcomes"]),
+                "guarded-v3 implementation check receipt differs from the verified simulation")
     require(manuscript(root, project) == ((root / "manuscript.csv").read_bytes(), (root / "manuscript.md").read_bytes()),
             "manuscript exhibits do not regenerate")
     return dict(status="PASS", byte_integrity="PASS", requirements="verified compact only", files=len(files),
@@ -223,7 +246,7 @@ def main():
         (root / "manuscript.csv").write_bytes(csv)
         (root / "manuscript.md").write_bytes(report)
         version = 1
-        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA), 2):
+        for schema, filename in enumerate((SIMULATION, BEIR_EVIDENCE, SHARED_SIMULATION, ASSET_BILL, OPERATING_DATA, PRIMARY_SMOKE), 2):
             if (root / filename).is_file():
                 version = schema
         members = release_members(version)

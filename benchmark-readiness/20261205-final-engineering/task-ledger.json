@@ -32,7 +32,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Current same-host replay reproduced 100 Run 2 seals, 21 pilot seals and 300 sealed members."
+                                                     "Same-host replay verified 100 Run 2 seals and 300 sealed members. An exact-plan B02 audit independently regenerated all 21 pilot blocks and 63 offers, with different archived and current source fingerprints."
                                                  ],
                             "next_action":  "Repeat the authorized import and replay on an independent host."
                         },
@@ -83,7 +83,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Pinned family frame checks and scoped trusted receipts implemented for reserved quick panels."
+                                                     "Pinned family frames, scoped trusted receipts and pre-inference development-use records protect the reserved quick panels. Campaign freeze and secondary scoring check independent semantic coverage."
                                                  ],
                             "next_action":  "Bind independent sister-project exposure evidence and enforce it in every direct campaign command."
                         },
@@ -185,7 +185,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Natural reporting now handles undefined paired uncertainty and retains the existing capture and review import."
+                                                     "Purpose-specific B12 imports bind the masked assignment, two independent submissions and authorized adjudication. Protected replay and reporting verify the exact frozen review manifest. Synthetic imports exercised disagreement and tamper rejection."
                                                  ],
                             "next_action":  "Obtain two verified human judgments for every governed snapshot and replay complete natural windows."
                         },
@@ -236,9 +236,9 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "New matching produced 15 of 15 controlled fixed32 offers across five strict retry controls."
+                                                     "Real development matched 15 of 15 controlled fixed32 offers across five strict retry controls. The crossed fixture sealed and audited all nine arms, including Full100, adaptive C and ranked context."
                                                  ],
-                            "next_action":  "Add Full100 robustness and unforced paired histories."
+                            "next_action":  "Run the crossed design on independently authorized histories with unforced arrivals."
                         },
                         {
                             "number":  15,
@@ -339,7 +339,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Historical matched load grid retained and no new B09 measure inferred."
+                                                     "Recorded open-loop evidence contains 0 of 12 strict deliveries at the original deadline. The operating exhibit identifies six unmeasured load and deadline cells. Recovery reports retain planned offers and bounded missingness."
                                                  ],
                             "next_action":  "Run the prespecified half and double deadline strata before aggregate conclusions."
                         },
@@ -356,7 +356,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Original blinded factorial and sham evidence retained."
+                                                     "The vintage factorial audit reproduced byte for byte. Connected analysis retained all eleven cells and found one independent history, with the interval unavailable."
                                                  ],
                             "next_action":  "Expand to independent histories where verification actions differ."
                         },
@@ -390,7 +390,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Guarded paired analysis rejects two-block claims and separates fresh semantic harm; deterministic simulations retained."
+                                                     "Guarded analysis rejects unsupported small-cluster claims and distinguishes unknown strict outcomes from semantic harm. The guarded-v3 CPU check retained all 2,304 planned pairs in each scenario, and the v2 simulation reproduced byte for byte."
                                                  ],
                             "next_action":  "Validate coverage and power with independent groups and a full locked decision family."
                         },
@@ -407,7 +407,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "Outcome-blind development claim register and exact execution manifests were committed and verified on GitHub."
+                                                     "The claim register, exact development manifests and crossed estimation template are on GitHub. Frozen B12 imports and the declared primary decision rule are checked against independent approvals before launch."
                                                  ],
                             "next_action":  "Obtain authenticated study scope, approved complete exposures, and a separate prospective executable registration."
                         },
@@ -424,7 +424,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "BLOCKED",
                             "closure_evidence":  [
-                                                     "No protected calibration or held-out inference was invoked."
+                                                     "Protected inference remains unrun. Synthetic checks exercised complete B07 rescoring, changed-truth and changed-score rejection, and public paired bounds for incomplete B07 runs."
                                                  ],
                             "next_action":  "Use a separately authorized study and sufficient independent histories."
                         },
@@ -441,7 +441,7 @@
                             "negative_control":  null,
                             "real_execution_status":  "PARTIAL",
                             "closure_evidence":  [
-                                                     "New compact offers, estimates, CSV, report and deterministic vector figure verified."
+                                                     "Compact offers, paired estimates, reproducible CSV and vector exhibits verify with their raw commitments. The guarded-v3 CPU smoke results also regenerate directly from the frozen protocol."
                                                  ],
                             "next_action":  "Finish the full manuscript evidence table and independent host archive replay."
                         }
@@ -527,6 +527,18 @@
             "unmeasured_template_conditions": 6, "edit_stress_offers": 12, "edit_stress_publications": 0,
             "csv_sha256": "9da4021b37f69547c8e1912f42d7dabff96717b7d4c83bd632a9b96165f0100b",
             "svg_sha256": "e5c2bb35f2f2b71d3ad7345cf5f2a68ead838014a927f3e90dab32031f1ba1f4"},
+        "historical_pilot_replay": {"source_revision": "9ed767ff089bcd3a12a59989799c02cf8e2d21cf",
+            "pilot_plan_sha256": "18801b55df683daaf431196ee25eed48adde78a844ac6f9e36b114efdbc3687d",
+            "audited_blocks": 21, "retained_offers": 63, "primary_deadline_ns": 59041512225, "source_bytes_match": false},
+        "sealed_workflow_replay": {"source_revision": "bd5ee248b5fcf03b4914b4cc377a56c30cb73a4a",
+            "complete_offline_report_sha256": "34db6f87046999126a86642e377673981b61ab777c81c965e77b58dca6161129",
+            "partial_audited_cells": 14, "partial_unsealed_cells": 1, "partial_offered": 15, "truth_join": "UNJOINED"},
+        "connected_factorial": {"source_revision": "ec9f03353c2eab2c9e1e4269becdab7861c064b7",
+            "vintage_audit_sha256": "4a941e2929813e0fe369737a48abe814679d7187dff9410288f326241701f99e",
+            "audited_cells": 11, "independent_groups": 1, "interaction_bounds": [0, 0], "interaction_interval": null},
+        "guarded_primary_smoke": {"source_revision": "efa6d0bc369a327e593ffbcacfebebe339595ef4",
+            "evidence": "full-decision-guarded-v3-smoke.json", "sha256": "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc",
+            "elapsed_ns": 1372390500, "model_calls": 0, "planned_pairs_per_scenario": 2304, "synthetic_campaigns_per_scenario": 12},
         "additional_model_wall_ns": 3690805407900
     },
     "current_blockers": [
@@ -534,16 +546,16 @@
          "remaining_engineering": "Reconcile historical development activity with the custodian journal and audit remaining legacy paths. Protected WikiFactDiff, BEIR and MuSiQue use authenticated registries and whole public identity families. Review exports and training launchers record observed use before inference.",
          "remaining_external": "Five historical exposure histories still need independent custodian records."},
         {"id": "transfer-blinding", "status": "PARTIAL", "owner_role": "transfer study engineering",
-         "remaining_engineering": "Audit remaining legacy paths. BEIR defers relevance grades until its public rankings are sealed. MuSiQue projects public inputs and materializes official gold only after the inference seal. The B09–B11 runner now seals every cell before reading held-out truth, including when later scoring rejects a mismatched truth digest.",
+         "remaining_engineering": "Audit unscoped legacy adapters and exercise actual governed support matches. The protected B09–B11, scoped transfer and development comparison grids capture their inference before scoring. B12 enforces its independently assigned review admission.",
          "remaining_external": "Authorized matched panels and independent label adjudication."},
         {"id": "paired-and-natural", "status": "PARTIAL", "owner_role": "benchmark operator and engineering",
-         "remaining_engineering": "Exercise the protected launcher with an approved real workload and verify cross-machine recovery. The legacy Windows launcher records actual successful and expired worker trees and reserves report time.",
+         "remaining_engineering": "Verify protected running, interruption and recovery on a second authorized host. The paired harness has fixed32 and Full100 retry contrasts with adaptive C and ranked-context controls. Primary reporting can regenerate frozen scores and bound interrupted runs.",
          "remaining_external": "An eligible frozen natural workload, independent approvals and a second authorized host."},
         {"id": "upstream-versionrag", "status": "BLOCKED", "owner_role": "external service operator",
          "remaining_engineering": "Exercise matched indexing, response attribution and score import on the pinned service. The isolated application import and Docker Compose checks passed offline. Docker Engine was unavailable and none of the three expected credential slots were populated.",
          "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."},
         {"id": "prospective-decision", "status": "PARTIAL", "owner_role": "statistical reviewer and engineering",
-         "remaining_engineering": "Use independently authorized development estimates to select plausible dependence and justify the realized block count. The synthetic shared-restart design measures joint coverage and boundary errors under six prespecified scenarios.",
+         "remaining_engineering": "Use independently authorized development estimates to select plausible dependence and justify the realized block count. The v2 simulations quantify joint coverage under the frozen scenarios. The guarded-v3 smoke checks unknown and missing outcomes at fixture scale.",
          "remaining_external": "A signed analysis protocol, independent group counts and authorized calibration and confirmation data."}
     ],
     "new_acceptance_checks":  [

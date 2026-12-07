@@ -30,6 +30,9 @@ NR indicates unavailable evidence. Keep each endpoint and cohort separate.
 | Shared-restart planning simulation | cost-and-yield-boundaries | 6/80 decisions; 76/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |
 | Shared-restart planning simulation | queue-loss-and-safety | 0/80 decisions; 76/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |
 | Shared-restart planning simulation | only-1024-offers-per-arm | 0/80 decisions; 69/80 joint coverage | Synthetic campaigns with shared restart outcomes [Source](shared-family-simulation-v3.json) |
+| Guarded-v3 implementation check | joint-null | 0/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
+| Guarded-v3 implementation check | unknown-truth | 1316/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
+| Guarded-v3 implementation check | entirely-missing | 2304/2304 unresolved pairs; 0/12 decisions | Synthetic smoke protocol [Source](full-decision-guarded-v3-smoke.json) |
 | Independent estimation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 | Original confirmation | Strict causal contrast | NR | Later authorized measurements [Source](task-ledger.json) |
 
