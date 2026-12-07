@@ -21,9 +21,13 @@ def probe(command, *, cwd, timeout=20):
 def preflight(upstream, python):
     pin_ok, pin = probe(["git", "rev-parse", "HEAD"], cwd=upstream)
     clean_ok, changes = probe(["git", "status", "--porcelain=v1", "--untracked-files=no"], cwd=upstream)
-    source = pin_ok and pin == VERSIONRAG_REVISION and clean_ok and not changes
-    imported, _ = probe([str(python.resolve()), "-B", "-c", "import versionrag; from versionrag.main import app"],
-                        cwd=upstream, timeout=45) if source else (False, "")
+    listed, extras = probe(["git", "ls-files", "--others", "--exclude-standard", "--", "src"], cwd=upstream)
+    source = pin_ok and pin == VERSIONRAG_REVISION and clean_ok and not changes and listed and not extras
+    check = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+             "from versionrag import main; print(Path(main.__file__).resolve())")
+    imported, module = probe([str(python.resolve()), "-IB", "-c", check, str(upstream / "src")],
+                             cwd=upstream, timeout=45) if source else (False, "")
+    imported = imported and Path(module).resolve() == upstream / "src/versionrag/main.py"
     docker = shutil.which("docker")
     engine, version = probe([docker, "version", "--format", "{{.Server.Version}}"], cwd=upstream) if docker else (False, "")
     compose, _ = probe([docker, "compose", "version"], cwd=upstream) if docker else (False, "")

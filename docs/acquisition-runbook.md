@@ -222,6 +222,21 @@ The importer writes separate public proposals, offline judgments, a pending cens
 
 For an authorized upstream VersionRAG run, retain the pinned service revision, dataset hashes, configured generation and embedding model IDs, and measured indexing nanoseconds. Execute each approved query alone on the service. Retain the raw query response, measured wall time in nanoseconds and the upstream usage log entries for that request. The private receipt has `revision`, `data`, `models`, `index_ns` and `queries`. Each query entry has its reserved `id`, `response`, `wall_ns` and the array of `usage` entries with integer prompt and completion token counts. The offline bridge validates the exact reservation against its bound prospective exclusion record and emits the real scorer's import format.
 
+For a new run, use the same reservation and authorization arguments with `--prepare --out <private-plan.json>`.
+This writes only the approved questions and the exact original-document inventory. It prints the canonical plan
+digest for the capture receipt and starts no service. Run the indexing request against a dedicated empty instance
+with `reset: false` and the local pinned `originals/corpus` path. Save the request and complete upstream response.
+
+The schema 2 capture receipt adds `schema: 2`, `plan_sha256`, `usage_log_sha256`, `index_usage_end` and
+`indexing` with the raw `request` and `response`. Each query adds its exact `request` and the byte offset
+`usage_end` in place of an edited usage list. Set a fresh `VERSIONRAG_USAGE_LOG` on the dedicated instance,
+record its length after indexing and after each sequential request, and retain the unedited CSV. No request IDs
+appear in the upstream usage CSV, so the instance and log need exclusive use for attribution. Have the independent
+operator provide the captured JSON digest through a separate trusted channel. Add
+`--receipt-sha256 <trusted-digest> --usage-log <raw-provider.csv>` to the import command below. The importer checks
+every original file reported by the upstream index, exact question order and complete nonoverlapping usage ranges.
+The earlier manually aggregated format remains available for historical evidence.
+
 ```powershell
 & $python -m prima_act.benchmarks.versionrag_export software --data datasets `
     --reservations datasets/quick-development-reservations.json --development-approval private/approved-reservations.json `

@@ -99,6 +99,36 @@ def test_versionrag_export_binds_measured_usage_to_reserved_queries():
         versionrag_export.convert(receipt, pins, queries)
 
 
+def test_versionrag_v2_binds_upstream_originals_requests_and_usage(tmp_path, monkeypatch):
+    pins = {"evaluation.csv": "evaluation pin", "chunks.parquet": "chunk pin"}
+    questions = {"q": "Which version changed?"}
+    placement = tmp_path / "original-coordinates.json"
+    write_json(placement, {"tree": {"README.md": "b" * 40, "corpus/project/file.md": "a" * 40}})
+    monkeypatch.setattr(versionrag_export, "verify_saved", lambda *_: {"release": "fixture", "sha256": file_hash(placement)})
+    plan = versionrag_export.request_plan("versionqa-software", tmp_path, pins, questions)
+    assert plan["original_documents"] == {"project/file.md": "a" * 40}
+    initial = ",".join(versionrag_export.USAGE_FIELDS).encode() + b"\r\n"
+    log = initial + b"2026-01-01,reader,generate,12,3,15,0.05,0\r\n"
+    response = dict(question=questions["q"], answer="2.0", duration_seconds=.1)
+    query = dict(id="q", request=plan["queries"][0]["body"], response=response, wall_ns=120_000_000, usage_end=len(log))
+    indexed = {"documents_ingested": 1, "ingested": [dict(file="D:\\approved\\corpus\\project\\file.md", version="2.0", chunks=2)]}
+    body = plan["index_request"] | {"data_dir": "D:\\approved\\corpus"}
+    receipt = dict(schema=2, revision=versionrag_export.VERSIONRAG_REVISION, data=pins, index_ns=100,
+                   models={"generation": "reader", "embeddings": "embedder"}, queries=[query],
+                   indexing={"request": body, "response": indexed}, index_usage_end=len(initial),
+                   plan_sha256=digest(encode(plan)), usage_log_sha256=digest(log))
+    output = versionrag_export.verified_transport(receipt, plan, log)
+    assert output["rows"] == [dict(id="q", answer="2.0", wall_ns=120_000_000, input_tokens=12, output_tokens=3)]
+    assert output["transport"]["indexed_originals"] == 1
+    with pytest.raises(ValueError, match="raw usage log differs"):
+        versionrag_export.verified_transport(receipt, plan, log + b"extra")
+    with pytest.raises(ValueError, match="query request or measured wall"):
+        versionrag_export.verified_transport(receipt | {"queries": [query | {"request": {"top_k": 9}}]}, plan, log)
+    indexed["ingested"][0]["file"] = "D:/approved/corpus/substitute.md"
+    with pytest.raises(ValueError, match="different original document set"):
+        versionrag_export.verified_transport(receipt, plan, log)
+
+
 def test_correction_import_needs_agreement_on_exact_proposals():
     packet = {"cases": [dict(proposal_sha256="p", group="family", question="What changed?", proposal=[{}, {}])]}
     sources = {"p": []}
