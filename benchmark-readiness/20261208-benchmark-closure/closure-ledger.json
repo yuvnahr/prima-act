@@ -133,8 +133,11 @@
           "counterbalanced-v2"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "201414615cde07b4bbb7af173cb6502030234103",
+        "result": "Qualification-v3 ran the pinned SciFact train spot on the GTX 1650 and independently replayed both projections and the single timing with the official qrels. The full timing sweep and other index and order variants remain open."
+      }
     },
     {
       "appendix_id": 7,

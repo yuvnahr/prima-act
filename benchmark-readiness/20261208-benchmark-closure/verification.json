@@ -154,6 +154,18 @@
     "remaining_variant_gaps": 45,
     "report_sha256": "c87c9daafc0db270c09f444fafc4514e737f54d6cb8824cc6fcfb6f310871dc9"
   },
+  "local_scifact_spot_qualification": {
+    "revision": "201414615cde07b4bbb7af173cb6502030234103",
+    "scope": "prespecified train-only SciFact spot, restored index, counterbalanced arm order",
+    "projected_queries": 2,
+    "timed_queries": 1,
+    "development_stage_elapsed_seconds": 190.707,
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0,
+    "remaining_job_processes": 0,
+    "receipt_sha256": "a3eeb8d20ba8fe7f1bbe379930f5e9cf107c296223fed4b3660c99ad4b1a798c",
+    "conservative_cumulative_model_job_wall_seconds": 2011.758
+  },
   "protected_admission": {
     "revision": "23017199a0c8897ad9d7ec1e1e3fbe3d1eb714fd",
     "scope": "production gate denials without approval, worker or data",
