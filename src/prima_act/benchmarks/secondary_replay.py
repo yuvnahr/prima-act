@@ -4,6 +4,8 @@ from pathlib import Path
 from shutil import copyfile
 
 from ..wire import encode, require
+from .certificate import PANEL
+from .certificate_panel import regenerate
 from .cells import CELL_MEMBERS, score_cell, seal
 from .data import file_hash
 from .pilot import wiki_labels
@@ -12,7 +14,28 @@ from .report import read
 from .secondary import cell_corpus, cell_labels, factorial_contrasts, load_metrics
 
 DEVELOPMENT_PIN = "63164a31f400354f805d5d17b18351cbd93ba5033eb2ec9277c8bd6e4d010973"
+CERTIFICATES = {
+    f"{PANEL}-{unit}": pins for unit, pins in {
+        "core": ("8f70b801df02c3ad05111ab084e0420bd486b708314872cc53ebe1f1d4c34f82",
+                 "0f3f494d815d9f9f3f9efeff2a145ffa75053f93815682da5259a577a9cb1a11"),
+        "gate": ("56b002e8d686e8868d94b936272008b6ed640e692f2ad4d11a9fdeeb034851af",
+                 "b8ee8b7f68d364a1abb7c1e98d4a0b64779b223ea90387c4f40be5a401906a04"),
+        "depth": ("289bd734b48c2e489278d1c8887fb48a01f76b92d0248d42666b67e5a6df29b5",
+                  "1b661a290d6ffba10408343a6746ec0ef64b614adb563915b15cd2dbe14a522f"),
+        "admission": ("cf2f8fd6d808e4502820e4373bae8859b6212246f2163af272ce98e13f97222e",
+                      "c76548299582e1afa889c7bdbe82b3fb4d8d860dd48a0e0739749147066bcc9d"),
+        "refresh": ("2cc228ad3abe369910d2266e6a03f3523cf2678c3ee547af0f2ce9cf19fd2829",
+                    "0111e8c6d78436575d16726d2c487af807783500efffe1c2016044e660721782"),
+        "drift": ("19cb1c1d92483be81866696f654c6896edaf49b4c05f88b9894156a00d9e7bb3",
+                  "37bad4595b354b7f9570145d03b09ef4db377ad62be5c7e9a43fb73d6c4340b6"),
+        "policies": ("89d4764dbe81e600268ad5a7d8226efee436800fad420ed1943a928b6d90669b",
+                     "38d34523983ecbbdccf0acaa3fe2bb97edd9ec649be47964f31e9c122d3074aa"),
+        "corpus": ("efb8f2386d8e7d51cea07930e720f941bedfdca1b613b1014b328ffa0ff4cac2",
+                   "12f69974400a7887873236009b02ce26f840d426d986911e1280c1720d5fbb35"),
+    }.items()
+}
 PINS = {
+    **CERTIFICATES,
     "B07": ("0dea91bf5bd842fad191a34939c5c6c39325d457dd1fa0dc6c51284e61bad9ac",
             "13a1dfb853382ee304cce1a370742d012404e6101cdf7ee37c3af3a5d958dbd9"),
     "B09": ("eea96ac9092336ca174c0fa4c30ee50a514581fd9c18156096566acd6aa51b55",
@@ -23,6 +46,8 @@ PINS = {
             "90630c44c841de3a97392ea3b57788bc168a6e1abb46add10d004fa721eadcea"),
 }
 VARIANTS = {
+    **{card: dict(certificate_unit=card.removeprefix(f"{PANEL}-"), profile="development-v2", scope="historical replay")
+       for card in CERTIFICATES},
     "B07": dict(histories=4, arms=["B", "C"], scope="exposed-development"),
     "B09": dict(histories=2, arms=["B", "C"], loads=[0.3, 0.7, 1.2], deadline_multiples=[1]),
     "B10": dict(histories=1, factorial_controls=8, matched_controls=3),
@@ -40,6 +65,15 @@ def audit(root, card):
     labels = wiki_labels(partition / "development.truth.json")
     grid, receipt = (read(directory / name) for name in ("grid.json", "quick-receipt.json"))
     require(receipt["purpose"] == PURPOSE and receipt["model"]["device"] == "cuda", "expected an exposed CUDA run")
+    if card in CERTIFICATES:
+        result = regenerate(directory, corpus, labels)
+        require(receipt["comparison"] == VARIANTS[card]["certificate_unit"]
+                and all(row["status"] == "complete/audited" for row in result["cells"])
+                and receipt["integrity"] == result["integrity"]
+                and receipt["offered"] == sum(row["planned"] for row in result["cells"]),
+                "historical certificate matrix or integrity differs from offline replay")
+        return dict(card=card, purpose=PURPOSE, cells=len(grid), offers=receipt["offered"], integrity=result["integrity"],
+                    tested_variant=VARIANTS[card], grid_sha256=PINS[card][1], historical_receipt_sha256=PINS[card][0])
     cells = []
     for spec in grid:
         path = directory / spec["key"]

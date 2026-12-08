@@ -168,11 +168,13 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     assert command[command.index("--count") + 1] == "4"
     assert file_hash(manifest) in command and file_hash(inputs["model_check"]) in command
     depth = "certificate-dev-v1-depth"
-    spot = qualification_plan(root, tmp_path, paths, 600, [depth])
+    spot = qualification_plan(root, tmp_path, paths, 1200, [depth])
     row, = (row for row in spot["rows"] if row["route"] == depth)
-    assert row["status"] == "NOT_RUN" and row["allocated_seconds"] == 406
+    assert row["status"] == "NOT_RUN" and row["allocated_seconds"] == 924
     assert row["command"][row["command"].index("--certificate-unit") + 1] == "depth"
     assert row["command"][row["command"].index("--embedding-cache") + 1] == str(tmp_path / ".certificate-embeddings")
+    small = qualification_plan(root, tmp_path, paths, 900, [depth])
+    assert depth in small["overflow_routes"] and small["overflow_followups"][0]["routes"] == [depth]
     stress = "certificate-dev-v1-stress"
     row, = (row for row in rows.values() if row["route"] == stress)
     assert row["status"] == "OMITTED_BUDGET" and row["tested_variant"]["stress_index"] == 2

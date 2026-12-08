@@ -190,7 +190,11 @@ def development_sample(root, out, route, inputs, seconds):
 
 
 def certificate_allocation(root, route):
-    if CERTIFICATE_ROUTES[route] == "stress":
+    unit = CERTIFICATE_ROUTES[route]
+    if unit == "depth":
+        # Four arms at the largest observed cell wall, plus cold setup and headroom.
+        return ceil((4 * 162.140 + 100) * 1.2 + 25)
+    if unit == "stress":
         historical = read_json((root / CERTIFICATE_REFERENCE).read_bytes())["stress"]
         require(historical["index"] == 2, "qualification stress roster differs from the pinned representative")
         return historical["cap_seconds"]
@@ -266,7 +270,8 @@ def qualification_plan(root, out, paths, budget, routes=()):
             unit = CERTIFICATE_ROUTES[route]
             row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
                        allocated_seconds=seconds, evidence_class="previously exposed matched CUDA certificate development",
-                       timing_source="historical Windows GTX 1650 timing with margin; current runtime unmeasured",
+                       timing_source=("local GTX 1650 partial runs; four-cell conservative allowance, completion unmeasured"
+                                      if unit == "depth" else "historical Windows GTX 1650 timing with margin; current runtime unmeasured"),
                        tested_variant=({"stress_index": 2, "edits": 4, "deadline_multiple": 1, "load": 0.7}
                                        if unit == "stress" else {"certificate_unit": unit, "profile": V2}))
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
@@ -501,6 +506,10 @@ def route_receipt(out, route):
         audited = qualification_spot(folder)
         require(audited["corpus"] == BEIR_SPOT_ROUTES[route] and audited == read_json(path.read_bytes()),
                 "BEIR qualification spot does not reproduce the saved audit")
+    elif route in MATCHED_REPLAYS and (out / route / "qualification-replay.json").is_file():
+        path = out / route / "qualification-replay.json"
+        require(matched_replay(out / route, route) == read_json(path.read_bytes()),
+                "matched qualification replay differs from its retained receipt")
     elif route in CERTIFICATE_ROUTES:
         folder = out / route
         path = folder / "quick-receipt.json"
@@ -546,10 +555,6 @@ def route_receipt(out, route):
         path = directory / "qualification-replay.json"
         require(musique_replay(directory / "panel", directory / "scorer") == read_json(path.read_bytes()),
                 "MuSiQue qualification replay differs from its retained receipt")
-    elif route in MATCHED_REPLAYS:
-        path = out / route / "qualification-replay.json"
-        require(matched_replay(out / route, route) == read_json(path.read_bytes()),
-                "matched qualification replay differs from its retained receipt")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())
