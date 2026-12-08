@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "mode": "example",
+  "project": "prima-example-project",
+  "region": "us-central1",
+  "zone": "us-central1-a",
+  "instance": "prima-act-qualification-example",
+  "network": "private-network",
+  "subnet": "private-subnet",
+  "machine": "g2-standard-8",
+  "image": "windows-server-2022-dc-v20990101",
+  "start_utc": "2099-01-01T00:00:00Z",
+  "authorized_vm_seconds": 21600,
+  "seconds": {"setup": 1200, "qualification": 18000, "measurement": 0, "audit": 300, "idle": 2100},
+  "storage": {
+    "boot_gib": 80,
+    "data_gib": 256,
+    "unique_asset_bytes": 20000000000,
+    "expanded_asset_bytes": 5000000000,
+    "build_environment_bytes": 4000000000,
+    "index_bytes": 3000000000,
+    "temporary_peak_bytes": 6000000000,
+    "trace_bytes_per_cell": 1200000,
+    "planned_cells": 500,
+    "attempts_per_cell": 2,
+    "archive_and_export_bytes": 5000000000,
+    "backup_bytes": 10000000000,
+    "headroom_bytes": 10000000000
+  },
+  "rates": {
+    "currency": "USD",
+    "source": "Synthetic example inputs for calculator testing. Replace with a dated project and zone quote.",
+    "vm_gpu_per_hour": "2.00",
+    "windows_per_hour": "0.50",
+    "disk_per_gib_month": "0.10",
+    "transfer_per_gib": "0.12",
+    "transfer_gib": "10",
+    "services": "0",
+    "disk_retention_hours": "72",
+    "uncertainty_fraction": "0.25",
+    "budget": "30.00"
+  }
+}

@@ -176,7 +176,12 @@ def render(path, payload):
         try:
             metadata = {"Date": None, "Title": "PRIMA-ACT development operating observations",
                         "Description": digest(encode(payload))} if path.suffix == ".svg" else None
-            fig.savefig(path, metadata=metadata)
+            if path.suffix == ".svg":
+                from prima_act.benchmarks.plots import save_svg
+
+                save_svg(fig, path, metadata)
+            else:
+                fig.savefig(path)
         finally:
             plt.close(fig)
 

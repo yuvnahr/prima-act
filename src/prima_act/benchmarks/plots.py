@@ -1,6 +1,13 @@
 """Render paper exhibits from the exact release tables."""
 from collections import defaultdict
+from io import BytesIO
 import os
+
+
+def save_svg(figure, path, metadata):
+    stream = BytesIO()
+    figure.savefig(stream, format="svg", metadata=metadata)
+    path.write_bytes(b"\n".join(line.rstrip(b" \t") for line in stream.getvalue().split(b"\n")))
 
 
 def render_tables(tables, path):
@@ -16,7 +23,7 @@ def render_tables(tables, path):
 
     def save(fig, name):
         filename = f"{name}.svg"
-        fig.savefig(path / filename, metadata={"Date": None})
+        save_svg(fig, path / filename, {"Date": None})
         plt.close(fig)
         names.append(filename)
 
