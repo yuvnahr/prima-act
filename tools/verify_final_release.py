@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.final_power import SCENARIO_RATES, monte_carlo, prospective_protocol
+from prima_act.benchmarks.paired_inventory import durable_json
 from prima_act.benchmarks.planning_family import verify_family_result
 from prima_act.benchmarks.research_archive import import_archive
 from prima_act.benchmarks.research_history import portable
@@ -298,12 +299,15 @@ def main():
     parser.add_argument("--restricted-archive-sha256")
     parser.add_argument("--development", type=Path)
     parser.add_argument("--versionqa-data", type=Path, help="rebuild the VersionQA authority exhibit from both pinned local releases")
+    parser.add_argument("--receipt", type=Path, help="retain the verified result at a new path")
     args = parser.parse_args()
     if args.restricted_archive:
         if args.seal or not args.expected_sha256 or not args.development:
             parser.error("private replay requires the trusted release digest, archive and authorized development kit")
     elif args.restricted_archive_sha256 or args.development:
         parser.error("private replay inputs require --restricted-archive")
+    if args.receipt and args.receipt.exists():
+        parser.error("release verification receipt already exists")
     root = args.release
     project = Path(__file__).resolve().parents[1]
     if args.seal:
@@ -321,6 +325,13 @@ def main():
     result = verify(root, project, args.expected_sha256, args.versionqa_data)
     if args.restricted_archive:
         result.update(verify_private_replay(root, args.restricted_archive, args.development, args.restricted_archive_sha256))
+    if args.versionqa_data:
+        result["versionqa_originals"] = {
+            domain: row["coordinates"] for domain, row in read(root / VERSIONQA_AUTHORITY)["domains"].items()
+        }
+    if args.receipt:
+        args.receipt.parent.mkdir(parents=True, exist_ok=True)
+        durable_json(args.receipt, result | {"release_sha256": file_hash(root / "manifest.json")})
     print(json.dumps(result, indent=2))
 
 

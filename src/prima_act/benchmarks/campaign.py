@@ -27,6 +27,11 @@ FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_REHEARSAL = "Crossed paired-study"
+VERSIONQA = "VersionQA mapping"
+PRIVATE_REPLAY = "Private evidence replay"
+RELEASE = "benchmark-readiness/20261205-final-engineering"
+RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
+REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
                 "exposure_registry", "development_use_journal", "execution_anchor"}
@@ -49,7 +54,7 @@ def coverage(root):
     ids = [row["route"] for row in rows]
     legacy = [row["route"] for row in rows if row["legacy_v2"]]
     require(len(ids) == len(set(ids)) and set(legacy) == {stage.id for stage in V2_STAGES}
-            and FIXTURES.union(GATES) <= set(ids), "qualification ledger and executable route rosters disagree")
+            and FIXTURES.union(GATES, REAL_SAMPLES) <= set(ids), "qualification ledger and executable route rosters disagree")
     require([row["appendix_id"] for row in rows] == list(range(1, 46)) and all(row["variant_dimensions"] for row in rows),
             "qualification ledger is missing a required route or its variants")
     return rows, digest(raw)
@@ -60,7 +65,8 @@ def config(path):
         return {}
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
-            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes"},
+            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
+                              "versionqa_data", "private_replay"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -68,9 +74,10 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key == "paired_rehearsal":
-            require(type(value) is dict and value.keys() == REHEARSAL_PATHS
-                    and all(type(item) is str and item.strip() for item in value.values()), "invalid local paired rehearsal inputs")
+        elif key in {"paired_rehearsal", "private_replay"}:
+            fields = REHEARSAL_PATHS if key == "paired_rehearsal" else {"archive", "development"}
+            require(type(value) is dict and value.keys() == fields
+                    and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
         elif key == "minimum_output_free_bytes":
             require(type(value) is int and value > 0, "qualification disk headroom must be positive integer bytes")
@@ -99,6 +106,21 @@ def fixture_command(root, out, route, paths):
                 else "anchored_windows_watchdog or execution_inventory or recover_abandoned")
     return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", root / "tests/test_paired_study.py",
             root / "tests/test_certificate.py", "-k", selected, "--junitxml", out / f"fixture-{route.split()[0]}.xml"], None
+
+
+def release_replay(root, out, route, paths):
+    command = [sys.executable, str(root / "tools/verify_final_release.py"), "--release", str(root / RELEASE),
+               "--expected-sha256", RELEASE_PIN, "--receipt", str(out / route / "receipt.json")]
+    if route == VERSIONQA:
+        data = paths.get("versionqa_data")
+        if not data or not all((data / f"versionqa-{domain}").is_dir() for domain in ("software", "legal")):
+            return None, "both pinned VersionQA original source directories are required", {}
+        return command + ["--versionqa-data", str(data)], None, {"domain": ["software", "legal"], "review": ["exact"]}
+    inputs = paths.get("private_replay", {})
+    if not inputs or not inputs["archive"].is_file() or not inputs["development"].is_dir():
+        return None, "the pinned restricted archive and exposed development directory are required", {}
+    return command + ["--restricted-archive", str(inputs["archive"]), "--development", str(inputs["development"])], None, {
+        "host": ["same-host"], "projection": ["strict-retry", "MuSiQue-packing"], "check": ["verified"]}
 
 
 def qualification_plan(root, out, paths, budget):
@@ -137,6 +159,10 @@ def qualification_plan(root, out, paths, budget):
             row.update(command=command, allocated_seconds=60, evidence_class="production CLI denial without data",
                        tested_variant={"gate": ["rehearsal-denial"], "cases": list(GATES[route])},
                        inference_status="OUTSIDE_APPROVED_SCOPE")
+        elif route in {PRIVATE_REPLAY, VERSIONQA}:
+            command, reason, variants = release_replay(root, out, route, paths)
+            row.update(command=command, allocated_seconds=240, evidence_class="offline replay of authentic historical evidence",
+                       tested_variant=variants, status="BLOCKED" if reason else "NOT_RUN", reason=reason)
         else:
             row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
                              else "qualification adapter and host prerequisites remain to be verified")
@@ -241,6 +267,18 @@ def route_receipt(out, route):
                 "local rehearsal lacks the independently replayed nine-policy block")
     elif route in GATES:
         path = verify_gate(route, out / route)
+    elif route in {PRIVATE_REPLAY, VERSIONQA}:
+        path = out / route / "receipt.json"
+        receipt = read_json(path.read_bytes())
+        require(receipt["status"] == receipt["outer_digest"] == "PASS" and receipt["release_sha256"] == RELEASE_PIN,
+                "historical release verification did not match its pin")
+        if route == VERSIONQA:
+            require(receipt["versionqa_originals"].keys() == {"software", "legal"},
+                    "historical release verification did not rebuild both VersionQA mappings")
+        else:
+            require(receipt["private_raw_replay"] == "PASS" and receipt["verified_private_members"] > 0
+                    and receipt["private_replay_scope"] == ["strict retry development", "MuSiQue packing development"],
+                    "historical release verification did not reproduce both private observations")
     else:
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
@@ -310,7 +348,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                             code = EXIT_FAILED
                     else:
                         evidence = ("NEGATIVE_GATE_ONLY" if route in GATES else
-                                    "REAL_AUDITED_SAMPLE" if route == PAIRED_REHEARSAL else "FIXTURE_ONLY")
+                                    "REAL_AUDITED_SAMPLE" if route in REAL_SAMPLES else "FIXTURE_ONLY")
                         row.update(**route_receipt(out, route), status=evidence)
                 except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
@@ -372,9 +410,9 @@ def main(argv=None):
                         receipt = (args.run_path / name).resolve()
                         require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
                                 "qualification receipt changed")
-                        if row["status"] == "NEGATIVE_GATE_ONLY":
+                        if row["route"] in GATES or row["route"] in REAL_SAMPLES:
                             require(route_receipt(args.run_path.resolve(), row["route"]) == {"receipt": name, "receipt_sha256": pin},
-                                    "qualification gate verification disagrees with its receipt")
+                                    "qualification route verification disagrees with its receipt")
         else:
             root, paths = project_root(), config(args.config)
             out = (args.run_path or root / "runs/qualification-preview").resolve()

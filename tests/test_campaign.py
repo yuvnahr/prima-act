@@ -5,7 +5,8 @@ from time import perf_counter_ns
 
 import pytest
 
-from prima_act.benchmarks.campaign import EXIT_INCOMPLETE, EXIT_TIMEOUT, coverage, final_plan, qualification_plan, qualify
+from prima_act.benchmarks.campaign import (EXIT_INCOMPLETE, EXIT_TIMEOUT, PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
+                                            coverage, final_plan, qualification_plan, qualify, route_receipt)
 from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import write_json
 from prima_act.benchmarks.paired_inventory import durable_json
@@ -53,6 +54,29 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
     paired, = (row for row in short["rows"] if row["route"] == "Crossed paired-study")
     assert paired["status"] == "NOT_RUN" and paired["allocated_seconds"] == 765
     assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
+
+
+def test_historical_replay_uses_the_pinned_release_and_reports_only_local_variants(tmp_path):
+    data, archive = tmp_path / "data", tmp_path / "archive.zip"
+    for domain in ("software", "legal"):
+        (data / f"versionqa-{domain}").mkdir(parents=True)
+    archive.touch()
+    inputs = {"versionqa_data": data, "private_replay": {"archive": archive, "development": data}}
+    plan = qualification_plan(ROOT, tmp_path, inputs, 18000)
+    replay = {row["route"]: row for row in plan["rows"] if row["route"] in {VERSIONQA, PRIVATE_REPLAY}}
+    for row in replay.values():
+        assert row["command"][1].endswith("verify_final_release.py") and RELEASE_PIN in row["command"]
+    assert replay[PRIVATE_REPLAY]["tested_variant"]["host"] == ["same-host"]
+    path = tmp_path / VERSIONQA / "receipt.json"
+    path.parent.mkdir()
+    receipt = dict(status="PASS", outer_digest="PASS", release_sha256=RELEASE_PIN,
+                   versionqa_originals={"software": {"exact": 1}})
+    write_json(path, receipt)
+    with pytest.raises(ValueError, match="both VersionQA mappings"):
+        route_receipt(tmp_path, VERSIONQA)
+    receipt["versionqa_originals"]["legal"] = {"exact": 1}
+    durable_json(path, receipt)
+    assert route_receipt(tmp_path, VERSIONQA)["receipt"] == f"{VERSIONQA}/receipt.json"
 
 
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):

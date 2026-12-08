@@ -35,6 +35,8 @@ On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal
 
 The protected admission checks call the real CLI for calibration, historical confirmation and the nine transfer panels with no approval or input assets. `NEGATIVE_GATE_ONLY` records the authorization denial. The same row records whether inference is outside the approved scope.
 
+Set `versionqa_data` to the directory containing both pinned VersionQA source trees. Set the optional `private_replay` object to the trusted original ZIP at `archive` and the exposed development directory at `development`. Qualification runs the pinned release verifier. Receipts cover source reconstruction for both domains and same-host verification of the two restricted projections. Independent host replay and the remaining semantic reviews require their own evidence.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.
