@@ -74,6 +74,8 @@ For `-Route 'BEIR wire parity'`, configure `beir_wire` with `data`, `models`, `w
 
 For `-Route B05-MuSiQue`, configure `musique_replay` with the frozen historical training panel `source` and the pinned upstream `scorer` directory. The bounded route verifies the original six traces across two-, three- and four-hop answerable/insufficient pairs, then reruns the official scorer on a retained copy. The protected development split and fresh model execution require separate routes.
 
+Set `matched_replay` to the historical development run containing `development`, `B07`, `B09`, `B10` and `B11`. Use a 300-second follow-up with `-Route B07,B09,B10,B11` to recheck each retained grid, score, workload total, factorial contrast and robustness loss witness. These are exposed development results. The B07 replay supplies no confirmation approval. The B09 replay covers all three loads at one deadline multiple.
+
 For `B04-scifact`, `B04-nfcorpus` or `B04-fiqa`, configure `beir_spots` with those same five paths and the separately pinned `pilot` receipt. The launcher runs the named, prespecified train-only spot check from the [BEIR runbook](research-beir-plan.md). The verifier reopens the official qrels and recomputes the metrics from the rankings and paid captures. A spot represents two projected queries and one timed query. The 54-projection and 27-timing sweep has a separate scope.
 
 ## Phase D paired measurement and private return
@@ -106,7 +108,7 @@ Use a fresh Windows clone at the qualified commit, with the verified wheelhouse,
     -SessionPath $buildRun,$replayRun -SessionDigest $trustedBuildStatus,$trustedReplayStatus -Destination $buildReport
 ```
 
-The expected qualification exit is 3 with successful receipts for these selected routes. Retain both `status.json` SHA-256 digests independently. The Phase A report binds the clean commit and tree, controller, target native library, dependency lock, compact release, receipts and watchdog records. A second host's independent replay requires separate evidence.
+The expected qualification exit is 3 with successful receipts for these selected routes. Retain both `status.json` SHA-256 digests independently. The Phase A report binds the clean commit and tree, controller, target native library, exported dependency lock, compact release, receipts and watchdog records. When verifying from a separate checkout, set `build_source` to the original clean checkout under verification. A second host's independent replay requires separate evidence.
 
 ## Named protected operations
 

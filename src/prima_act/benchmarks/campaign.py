@@ -1,6 +1,7 @@
 """Plan the qualification and final campaign and run authorized fixture routes."""
 import argparse
 from collections import Counter
+from io import BytesIO
 import json
 from math import ceil
 import os
@@ -10,6 +11,7 @@ from shutil import disk_usage
 import subprocess
 import sys
 from time import perf_counter_ns
+from zipfile import ZipFile
 from xml.etree.ElementTree import ParseError
 
 from ..project import project_root
@@ -31,6 +33,7 @@ from .quick_inputs import hardware
 from .quick_panels import BEIR_SPOTS
 from .quick_plan import V2, V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
+from .secondary_replay import PINS as MATCHED_REPLAYS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
 from .registration import calibration_report
 
 
@@ -56,7 +59,7 @@ RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
-                *CERTIFICATE_ROUTES, MUSIQUE}
+                *CERTIFICATE_ROUTES, MUSIQUE, *MATCHED_REPLAYS}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
@@ -95,7 +98,7 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "musique_replay", "final_operations"},
+                              "beir_wire", "beir_spots", "musique_replay", "matched_replay", "build_source", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -308,6 +311,15 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        reason=None if ready else "pinned exposed MuSiQue training evidence or official scorer unavailable",
                        evidence_class="offline replay of authentic MuSiQue training evidence and upstream scoring",
                        tested_variant=dict(hops=[2, 3, 4], groups=3, condition=["answerable", "insufficient"], split="train"))
+        elif route in MATCHED_REPLAYS and (historical := paths.get("matched_replay")):
+            receipt = historical / route / "quick-receipt.json"
+            ready = receipt.is_file() and file_hash(receipt) == MATCHED_REPLAYS[route][0]
+            command = [sys.executable, "-B", "-m", "prima_act.benchmarks.secondary_replay", route,
+                       "--source", historical, "--out", out / route]
+            row.update(command=list(map(str, command)) if ready else None, allocated_seconds=45,
+                       status="NOT_RUN" if ready else "BLOCKED", reason=None if ready else "pinned development evidence unavailable",
+                       evidence_class="offline replay of authentic matched CUDA development controls",
+                       tested_variant=MATCHED_VARIANTS[route])
         elif route == BEIR_WIRE and (inputs := paths.get("beir_wire")):
             command, reason = beir_sample(root, out, route, inputs, QUALIFICATION_WIRE_CAPS, ["--qualification-wire"])
             row.update(command=command, allocated_seconds=sum(QUALIFICATION_WIRE_CAPS.values()) + 30,
@@ -336,7 +348,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
         work.append(row)
     eligible = [row for row in work if row.get("command")]
     short = [row for row in eligible if row["allocated_seconds"] < 900 and
-             (row["route"] in FIXTURES | GATES.keys() | {MUSIQUE} or
+             (row["route"] in FIXTURES | GATES.keys() or
               CERTIFICATE_ROUTES.get(row["route"]) not in {None, "stress"})]
     ordered = short + [row for row in eligible if row not in short]
     required = sum(row["allocated_seconds"] for row in eligible)
@@ -534,6 +546,10 @@ def route_receipt(out, route):
         path = directory / "qualification-replay.json"
         require(musique_replay(directory / "panel", directory / "scorer") == read_json(path.read_bytes()),
                 "MuSiQue qualification replay differs from its retained receipt")
+    elif route in MATCHED_REPLAYS:
+        path = out / route / "qualification-replay.json"
+        require(matched_replay(out / route, route) == read_json(path.read_bytes()),
+                "matched qualification replay differs from its retained receipt")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())
@@ -688,7 +704,9 @@ def reproduce_build(root, runs, pins, native):
     outputs = dict(zip(pins, runs, strict=True))
     fixture = read_json((outputs[evidence["B00"]["session_sha256"]] / "B00/receipt.json").read_bytes())
     race_plan = read_json((outputs[evidence["B03"]["session_sha256"]] / "plan.json").read_bytes())
-    lock = digest(subprocess.check_output(["git", "show", "HEAD:requirements-dev.txt"], cwd=root, timeout=10))
+    archive = subprocess.check_output(["git", "archive", "--format=zip", "HEAD", "requirements-dev.txt"], cwd=root, timeout=10)
+    with ZipFile(BytesIO(archive)) as exported:
+        lock = digest(exported.read("requirements-dev.txt"))
     require(fixture["revision"] == identity["revision"] and fixture["lock_sha256"] == lock
             and race_plan.get("native_library_sha256") == asset,
             "Phase A build receipt or target deployment asset differs from the verified source")
@@ -850,7 +868,9 @@ def main(argv=None):
             write_json(args.destination, result)
         elif build:
             require(args.destination and not args.destination.exists(), "Phase A needs a new report destination")
-            result = reproduce_build(project_root(), args.session_path, args.session_digest, config(args.config).get("native_library"))
+            paths = config(args.config)
+            result = reproduce_build(paths.get("build_source") or project_root(), args.session_path, args.session_digest,
+                                     paths.get("native_library"))
             durable_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
@@ -940,7 +960,7 @@ def main(argv=None):
                 budget = watchdog["budget_seconds"] if watchdog else args.budget_seconds
                 return qualify(start, root, out, paths, budget, routes=args.route, clock=clock, watchdog=watchdog)
         print(json.dumps(result, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, KeyError, TypeError) as err:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
         print(str(err), file=sys.stderr)
         return EXIT_INVALID
     return 0

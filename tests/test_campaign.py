@@ -71,17 +71,23 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
 
 
 def test_build_reproduction_requires_both_frozen_handoffs_and_target_asset(tmp_path, monkeypatch):
+    from io import BytesIO
+    from zipfile import ZipFile
+
     from prima_act.benchmarks import campaign
     from prima_act.wire import digest
 
-    revision, lock_bytes = "fixture-revision", b"fixture dependency lock"
+    revision, lock_bytes = "fixture-revision", b"fixture dependency lock\r\n"
+    archive = BytesIO()
+    with ZipFile(archive, "w") as exported:
+        exported.writestr("requirements-dev.txt", lock_bytes)
     identity = dict(revision=revision, tree="fixture-tree", host_sha256="fixture-host", controller_sha256="fixture-controller")
     report = dict(source_and_platform=dict(identity, roster_sha256=coverage(ROOT)[1]),
                   merged_evidence={key: {"session_sha256": "fixture"} for key in ("B00", "B01", "B03", PRIVATE_REPLAY)},
                   sessions=[{"state": "incomplete"}])
     monkeypatch.setattr(campaign, "merge_qualification", lambda *args: report)
     monkeypatch.setattr(campaign, "merge_identity", lambda root: identity)
-    monkeypatch.setattr(campaign.subprocess, "check_output", lambda *args, **kwargs: lock_bytes)
+    monkeypatch.setattr(campaign.subprocess, "check_output", lambda *args, **kwargs: archive.getvalue())
     (tmp_path / "B00").mkdir()
     write_json(tmp_path / "B00/receipt.json", dict(revision=revision, lock_sha256=digest(lock_bytes)))
     native = tmp_path / "native.dll"
