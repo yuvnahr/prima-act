@@ -1,0 +1,57 @@
+# Qualification and campaign operations
+
+Use the pinned Windows controller from the [collaborator setup](windows-collaborator.md). Copy `configs/operator-qualification.example.json` to the ignored `operator.local.json` at the checkout root and set `wheelhouse` and `native_library` from the setup receipt. Paths resolve relative to the operator config and can be absolute.
+
+```powershell
+Copy-Item -LiteralPath .\configs\operator-qualification.example.json -Destination .\operator.local.json
+.\Run-PrimaAct.ps1 -Mode Inventory -Config .\operator.local.json
+.\Run-PrimaAct.ps1 -Mode Plan -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 18000
+.\Run-PrimaAct.ps1 -Mode Plan -Profile final-campaign-v1 -Config .\operator.local.json
+```
+
+The [closure ledger](../benchmark-readiness/20261208-benchmark-closure/closure-ledger.json) lists the Appendix A route families, variants, review findings and inherited tasks. The qualification runner executes offline B00/B01/B03 and the synthetic registration and interrupted paired-study checks. The plan retains remaining production adapters, protected routes and independent measurements and reports fixture overflow. Full-route time remains unavailable until comparable routes have been priced on the target host.
+
+Run the fixture rehearsal from Windows PowerShell 5.1 with UCRT64 on `PATH`.
+
+```powershell
+$fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
+.\Run-PrimaAct.ps1 -Mode Run -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 840 -RunPath $fixtureRun
+.\Run-PrimaAct.ps1 -Mode Status -RunPath $fixtureRun
+.\Run-PrimaAct.ps1 -Mode Verify -RunPath $fixtureRun
+```
+
+`plan.json` lists the roster and exact admitted commands. `status.json` keeps outcomes and receipts. Exit 3 indicates an incomplete qualification, 2 invalid inputs, 1 a failed stage and 124 timeout or cancellation. Request stop using `-Mode Stop -RunPath $fixtureRun` from another terminal during a live qualification. Budget above 900 seconds requires the `-EnableFiveHour` switch and explicit owner authorization. The current qualification profile still reports incomplete real-route coverage.
+
+## Phase D paired measurement and private return
+
+Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode InitializeAnchor -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
+# Set execution_anchor_sha256 in the local config from the independent checkpoint.
+.\Run-PrimaAct.ps1 -Mode Run -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds
+.\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
+# For an interrupted run, obtain the latest checkpoint and a remaining approved allocation.
+.\Run-PrimaAct.ps1 -Mode Resume -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds
+.\Run-PrimaAct.ps1 -Mode CloseAndScore -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
+# Retain the new scoring closure checkpoint before export and restore.
+.\Run-PrimaAct.ps1 -Mode Export -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -Destination $privateZip
+.\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Config .\operator.local.json -Bundle $privateZip -TrustedDigest $trustedArchiveDigest -Destination $restoredPath
+```
+
+The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results. The final campaign plan preserves the other phases and dependencies, with integrated execution pending outside Phase D.
+
+## Google Compute Engine preview
+
+Copy `configs/cloud-preview.example.json` to a private path. Replace illustrative placement, date, pricing, storage and budgets with approved values. Generate a local plan without calling Google Cloud.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path src).Path
+& .\.venv\Scripts\python.exe tools/cloud_preview.py --config .\runs\cloud.local.json --out .\runs\cloud-preview.json
+```
+
+The preview gives argv vectors for quota, image and machine inspection, candidate creation and scoped stop. Check capacity and quota in the chosen project. Windows Server 2022 and 2025 currently support G2 L4. Google documents driver R580 or later for G2. Check the exact image and driver against the pinned worker when qualifying that host. [Windows image compatibility](https://docs.cloud.google.com/compute/docs/images/os-details) · [GPU driver guide](https://docs.cloud.google.com/compute/docs/gpus/install-drivers-gpu)
+
+Apply after explicit project, funding and execution approval. The plan uses a standard VM, private networking, retained disks and an absolute UTC `STOP` deadline that remains fixed across a restart. Inspect existing resources before applying. The forecast prices compute and Windows for the authorized timebox and persistent disk for the configured retention. It carries separate transfer, service and uncertainty assumptions. Actual provider costs require reconciliation. [Create command reference](https://docs.cloud.google.com/sdk/gcloud/reference/compute/instances/create) · [VM run-time limits](https://docs.cloud.google.com/compute/docs/instances/limit-vm-runtime)
+
+Use `setup.ps1 -Device cuda` on the authorized guest or the offline wheelhouse invocation. Verify the Windows CPU fixture gate and record the target-host runtime profile. Keep source, model and archive storage, private data and independently retained checkpoints in their approved locations. After returning the restricted archive and confirming an independent backup and digest, use the scoped stop command and verify the stopped VM and retained disks. VM-specific detachment, recovery, throughput and billing still require authorized host qualification.

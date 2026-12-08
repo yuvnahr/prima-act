@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "wheelhouse": "runs/controller-wheels",
+  "native_library": "build/libprima_act_native.dll"
+}

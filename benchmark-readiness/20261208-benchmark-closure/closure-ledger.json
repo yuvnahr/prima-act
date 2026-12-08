@@ -1,0 +1,1524 @@
+{
+  "schema": 1,
+  "reviewed_revision": "eef231bf8f8b3cc96480764ac986ab448e6f467a",
+  "baseline_evidence": "baseline.json",
+  "status": "partial engineering evidence",
+  "coverage": [
+    {
+      "appendix_id": 1,
+      "route": "B00",
+      "legacy_v2": true,
+      "source_entry": "tools/verify_fixture.py",
+      "historical_status": "complete/audited",
+      "acceptance": "Clean install, actual Windows receipt, archived baseline, full fixtures",
+      "variant_dimensions": {
+        "install": [
+          "fresh-offline",
+          "reused-outer-controller",
+          "clean-export-no-upstream",
+          "unicode-space-path"
+        ],
+        "fixture": [
+          "smoke",
+          "probe68"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "a25a0fb58431d99475c5a1098e684f31d7686959",
+        "result": "Fresh offline installed CPython 3.14, 327 passes and smoke/Probe68 receipts"
+      }
+    },
+    {
+      "appendix_id": 2,
+      "route": "B01",
+      "legacy_v2": true,
+      "source_entry": "tools/verify_fixture.py",
+      "historical_status": "complete/audited",
+      "acceptance": "Shared B00 independent score and recovered comparison",
+      "variant_dimensions": {
+        "fixture": [
+          "smoke",
+          "probe68"
+        ],
+        "evaluation": [
+          "unchanged-gold",
+          "changed-gold",
+          "historical-omission"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "a25a0fb58431d99475c5a1098e684f31d7686959",
+        "result": "Independent smoke 3/8 and Probe68 1/5 from frozen bytes"
+      }
+    },
+    {
+      "appendix_id": 3,
+      "route": "B03",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks race",
+      "historical_status": "complete/audited",
+      "acceptance": "Full race matrix, live stress, ordering and deadline negatives",
+      "variant_dimensions": {
+        "route": [
+          "barrier-matrix",
+          "ordering-controls",
+          "open-loop-2048"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "a25a0fb58431d99475c5a1098e684f31d7686959",
+        "result": "Windows 270 conditions, nine controls, 282 witness offers and 2,048 stress offers"
+      }
+    },
+    {
+      "appendix_id": 4,
+      "route": "B02",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Six policies, cold/warm pilot and matched repeats",
+      "variant_dimensions": {
+        "policy": [
+          "full100",
+          "fixed32",
+          "fixed64",
+          "fixed68",
+          "prefix",
+          "probe68"
+        ],
+        "replay": [
+          "cold",
+          "warm-matched"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 5,
+      "route": "Calibration",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Diagnostic only. New protected calibration needs eligible disjoint groups",
+      "variant_dimensions": {
+        "scope": [
+          "diagnostic",
+          "protected-disjoint-512"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 6,
+      "route": "B04-scifact",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "partial",
+      "acceptance": "Locked corpus, warm/cold parity, balanced order, verified qrels",
+      "variant_dimensions": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 7,
+      "route": "B04-nfcorpus",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "partial",
+      "acceptance": "Locked corpus, warm/cold parity, balanced order, verified qrels",
+      "variant_dimensions": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 8,
+      "route": "B04-fiqa",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "partial",
+      "acceptance": "Locked corpus, warm/cold parity, balanced order, verified qrels",
+      "variant_dimensions": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 9,
+      "route": "B05",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "blocked",
+      "acceptance": "Approved Hotpot families, two tracks and three packers",
+      "variant_dimensions": {
+        "track": [
+          "native",
+          "expanded"
+        ],
+        "packer": [
+          "baseline",
+          "rank-only-v1",
+          "source-balanced-v1"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 10,
+      "route": "B05-MuSiQue",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Complete answerable/insufficient hop units, official offline scoring",
+      "variant_dimensions": {
+        "hop": [
+          "2",
+          "3",
+          "4"
+        ],
+        "answerability": [
+          "answerable",
+          "insufficient"
+        ],
+        "review": [
+          "retained-train",
+          "reserved-protected"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 11,
+      "route": "B06",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Controlled rechecks, shams and authenticated natural corrections",
+      "variant_dimensions": {
+        "review": [
+          "controlled",
+          "authenticated-natural"
+        ],
+        "control": [
+          "ordinary",
+          "confirmation",
+          "cost-sham",
+          "schedule-sham"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 12,
+      "route": "B07",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Historical B versus C only. Keep revised study separate",
+      "variant_dimensions": {
+        "arm": [
+          "B",
+          "C"
+        ],
+        "scope": [
+          "historical",
+          "authorized-confirmation"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 13,
+      "route": "B08a-Software",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "blocked",
+      "acceptance": "Software dates, source spans and approved transfer schedule",
+      "variant_dimensions": {
+        "replay": [
+          "static",
+          "stream"
+        ],
+        "review": [
+          "authority",
+          "effective-date",
+          "support-span"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 14,
+      "route": "B08a-Legal",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "blocked",
+      "acceptance": "Legal authority, dates and approved transfer schedule",
+      "variant_dimensions": {
+        "replay": [
+          "static",
+          "stream"
+        ],
+        "review": [
+          "authority",
+          "effective-date",
+          "support-span"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 15,
+      "route": "B08b",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "blocked",
+      "acceptance": "Original and retimed memory outcomes, dependence warning",
+      "variant_dimensions": {
+        "time": [
+          "original",
+          "retimed"
+        ],
+        "replay": [
+          "static",
+          "stream"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 16,
+      "route": "B09",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Three loads, queue and downstream outcomes",
+      "variant_dimensions": {
+        "load": [
+          "0.3",
+          "0.7",
+          "1.2"
+        ],
+        "deadline": [
+          "0.5",
+          "1",
+          "2"
+        ],
+        "arm": [
+          "B",
+          "C"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 17,
+      "route": "B10",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Whole factorial grid, connected history and incomplete bounds",
+      "variant_dimensions": {
+        "factors": [
+          "retrieval",
+          "packing",
+          "verification",
+          "release",
+          "retry"
+        ],
+        "workflow": [
+          "whole-factorial",
+          "partial-bounds"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 18,
+      "route": "B11",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Alternate model and portability stress with actual assets",
+      "variant_dimensions": {
+        "model": [
+          "reference",
+          "alternate-reader",
+          "alternate-reranker"
+        ],
+        "control": [
+          "unicode_support",
+          "long_support",
+          "duplicate_passages",
+          "version_twins",
+          "decisive_tail"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 19,
+      "route": "B12",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "blocked",
+      "acceptance": "Reviewed original and accelerated windows, independent adjudication",
+      "variant_dimensions": {
+        "time": [
+          "original",
+          "accelerated"
+        ],
+        "review": [
+          "independent-agreement",
+          "adjudication",
+          "unresolved"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 20,
+      "route": "certificate-dev-v1-core",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "All five historical core arms across matched open-loop blocks",
+      "variant_dimensions": {
+        "arm": [
+          "B-legacy",
+          "C-legacy",
+          "B-optimized",
+          "C-optimized",
+          "B-strictReuse"
+        ],
+        "block": [
+          "0",
+          "1",
+          "2"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 21,
+      "route": "certificate-dev-v1-gate",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Forced safe, unsafe, equality, amendment and rerun",
+      "variant_dimensions": {
+        "witness": [
+          "safe",
+          "unsafe",
+          "tie",
+          "amendment",
+          "fresh-rerun"
+        ],
+        "arm": [
+          "C-cert100"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 22,
+      "route": "certificate-dev-v1-depth",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "B and fixed32 protection depth, lexical refusal controls",
+      "variant_dimensions": {
+        "arm": [
+          "B-cert100",
+          "B-certFixed",
+          "fixed32-cert100",
+          "fixed32-certFixed"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 23,
+      "route": "certificate-dev-v1-admission",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Always probe vs admission, rejected work and costs",
+      "variant_dimensions": {
+        "arm": [
+          "C-cert100",
+          "C-admission"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 24,
+      "route": "certificate-dev-v1-refresh",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Strict restart, old reuse, certificate and paid refresh",
+      "variant_dimensions": {
+        "arm": [
+          "B-optimized",
+          "B-strictReuse",
+          "B-cert100",
+          "B-certFixed",
+          "B-refresh"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 25,
+      "route": "certificate-dev-v1-drift",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Legacy/canonical drift and no-edit parity",
+      "variant_dimensions": {
+        "arm": [
+          "B-legacy",
+          "B-canonical",
+          "C-legacy",
+          "C-canonical"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 26,
+      "route": "certificate-dev-v1-stress",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "partial",
+      "acceptance": "All six stress levels and all four arms with edits and deadlines",
+      "variant_dimensions": {
+        "arm": [
+          "B-optimized",
+          "B-strictReuse",
+          "B-cert100",
+          "C-optimized"
+        ],
+        "unit": [
+          "edits-0-deadline-1-load-0.3",
+          "edits-1-deadline-1-load-0.7",
+          "edits-4-deadline-1-load-0.7",
+          "edits-8-deadline-1-load-0.7",
+          "edits-8-deadline-0.5-load-1.2",
+          "edits-8-deadline-2-load-1.2"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 27,
+      "route": "certificate-dev-v1-policies",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Eager, one-only, lazy and targeted calls",
+      "variant_dimensions": {
+        "arm": [
+          "eager",
+          "one",
+          "lazy",
+          "targeted"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 28,
+      "route": "certificate-dev-v1-corpus",
+      "legacy_v2": true,
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "historical_status": "complete/audited",
+      "acceptance": "Both real distractor sizes and identity checks",
+      "variant_dimensions": {
+        "arm": [
+          "B-optimized",
+          "C-optimized"
+        ],
+        "corpus": [
+          "small",
+          "large"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 29,
+      "route": "Dedicated final-development",
+      "legacy_v2": false,
+      "source_entry": "tools/measure_development_v2.py final-development",
+      "historical_status": "Separate scope",
+      "acceptance": "Run the registered 15 exposed cells, current worker, seal and report-only replay",
+      "variant_dimensions": {
+        "arm": [
+          "restart",
+          "coupled",
+          "independent",
+          "reader-only",
+          "retrieval-only"
+        ],
+        "edit": [
+          "unrelated",
+          "separating",
+          "changed-evidence"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 30,
+      "route": "Crossed paired-study",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks paired-study",
+      "historical_status": "Separate scope",
+      "acceptance": "Nine arms, 13 contrasts, interaction and registered mixture. Real supervisor plus separate audit",
+      "variant_dimensions": {
+        "arm": [
+          "fixed32-restart",
+          "fixed32-coupled",
+          "fixed32-independent",
+          "fixed32-reader",
+          "fixed32-retrieval",
+          "full100-restart",
+          "full100-independent",
+          "prefix-c",
+          "fixed32-ranked-context"
+        ],
+        "load": [
+          "0.3",
+          "0.7",
+          "1.2"
+        ],
+        "deadline": [
+          "0.5",
+          "1",
+          "2"
+        ],
+        "workflow": [
+          "supervised",
+          "offline-scoring"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+        "result": "Native bridge with synthetic model, nine policies, all contrasts and interaction"
+      }
+    },
+    {
+      "appendix_id": 31,
+      "route": "Registration negative controls",
+      "legacy_v2": false,
+      "source_entry": "tests/test_paired_study.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Reject the inconsistent roster, deadline and runtime fixtures",
+      "variant_dimensions": {
+        "witness": [
+          "arm-roster",
+          "deadline",
+          "load",
+          "runtime",
+          "native",
+          "truth",
+          "source",
+          "order",
+          "mixture",
+          "execution"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+        "result": "Contradictory arms, deadlines, rates, block ordering and runtime refused"
+      }
+    },
+    {
+      "appendix_id": 32,
+      "route": "Recovery and audit tampering",
+      "legacy_v2": false,
+      "source_entry": "tests/test_certificate.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Interrupt unfinished block, replay receipts, reject removed session or overspent wall",
+      "variant_dimensions": {
+        "witness": [
+          "hard-parent-loss",
+          "arm-eight",
+          "removed-receipt",
+          "removed-completion",
+          "overbudget",
+          "rollback",
+          "post-score-measurement",
+          "fork"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+        "result": "Windows Job Object stopped at arm eight, resumed whole block, rejected deleted receipts"
+      }
+    },
+    {
+      "appendix_id": 33,
+      "route": "Equal-cap packing",
+      "legacy_v2": false,
+      "source_entry": "tools/measure_final_packing.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Three matched policies and complete support-loss attribution",
+      "variant_dimensions": {
+        "packer": [
+          "baseline",
+          "rank-only-v1",
+          "source-balanced-v1"
+        ],
+        "outcome": [
+          "support-loss",
+          "reader-abstention",
+          "release"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 34,
+      "route": "BEIR wire parity",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks.beir_index",
+      "historical_status": "Separate scope",
+      "acceptance": "Canonical batches, original index reopening, release-order negative and fresh-build scope",
+      "variant_dimensions": {
+        "corpus": [
+          "scifact",
+          "nfcorpus",
+          "fiqa"
+        ],
+        "workflow": [
+          "warm-batches",
+          "cold-sample",
+          "historical-reopen",
+          "release-order-negative",
+          "full-rebuild"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 35,
+      "route": "BEIR timing sweep",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks beir",
+      "historical_status": "Separate scope",
+      "acceptance": "Complete 54 projections and 27 timings under original scope or register successor",
+      "variant_dimensions": {
+        "corpus": [
+          "scifact",
+          "nfcorpus",
+          "fiqa"
+        ],
+        "timing": [
+          "original",
+          "counterbalanced-successor"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 36,
+      "route": "Guarded simulations",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks.final_power",
+      "historical_status": "Separate scope",
+      "acceptance": "Small known-answer fixture and full simulation matched to actual design",
+      "variant_dimensions": {
+        "protocol": [
+          "guarded-v3-smoke",
+          "shared-history-guarded-v3",
+          "crossed-estimation-precision"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 37,
+      "route": "Exposure reconciliation",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks.research_reservations",
+      "historical_status": "Separate scope",
+      "acceptance": "Authenticate complete historical registries, identity frame and development journal",
+      "variant_dimensions": {
+        "history": [
+          "release_fresh",
+          "prefix_risk",
+          "exact_diagnostics",
+          "temporal_confirm",
+          "prima_act",
+          "private-use-journal"
+        ],
+        "control": [
+          "complete",
+          "alias-overlap",
+          "missing",
+          "stale"
+        ]
+      },
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+        "result": "Synthetic renamed sibling, partial family, incomplete sister histories and stale journal rejected"
+      }
+    },
+    {
+      "appendix_id": 38,
+      "route": "Private evidence replay",
+      "legacy_v2": false,
+      "source_entry": "tools/final_replay_kit.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Restore restricted kit on independent host and verify both exposed projections",
+      "variant_dimensions": {
+        "projection": [
+          "strict-retry",
+          "MuSiQue-packing"
+        ],
+        "host": [
+          "same-host",
+          "independent-host"
+        ],
+        "check": [
+          "verified",
+          "corrupt"
+        ]
+      },
+      "status": "PARTIAL",
+      "evidence": {
+        "revision": "eef231bf8f8b3cc96480764ac986ab448e6f467a",
+        "result": "135 exact private members and both projections replayed on the original physical host"
+      }
+    },
+    {
+      "appendix_id": 39,
+      "route": "Natural and B06 reviewer pipeline",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks.natural_review",
+      "historical_status": "Separate scope",
+      "acceptance": "Masked assignments, conflicting labels, adjudication, authoritative imports and negative substitution tests",
+      "variant_dimensions": {
+        "panel": [
+          "B06",
+          "B12"
+        ],
+        "review": [
+          "blinded",
+          "independent",
+          "conflict",
+          "adjudication",
+          "substituted-receipt"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 40,
+      "route": "VersionQA mapping",
+      "legacy_v2": false,
+      "source_entry": "tools/verify_final_release.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Regenerate both source maps and review ambiguous spans and effective dates",
+      "variant_dimensions": {
+        "domain": [
+          "software",
+          "legal"
+        ],
+        "review": [
+          "exact",
+          "ambiguous",
+          "effective-date",
+          "authority"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 41,
+      "route": "Live VersionRAG",
+      "legacy_v2": false,
+      "source_entry": "tools/versionrag_capture.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Actual provider, full index, raw request and usage evidence, same eligibility and clocks",
+      "variant_dimensions": {
+        "domain": [
+          "software",
+          "legal"
+        ],
+        "control": [
+          "pinned-index",
+          "provider-capture",
+          "reconcile-usage"
+        ]
+      },
+      "status": "OUTSIDE_APPROVED_SCOPE",
+      "evidence": null
+    },
+    {
+      "appendix_id": 42,
+      "route": "Protected calibration and confirmation",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks calibrate / primary",
+      "historical_status": "Separate scope",
+      "acceptance": "Rehearse denial only in quick mode. Wait for independent approval and disjoint data",
+      "variant_dimensions": {
+        "phase": [
+          "calibration",
+          "confirmation"
+        ],
+        "gate": [
+          "rehearsal-denial",
+          "separately-authorized"
+        ]
+      },
+      "status": "OUTSIDE_APPROVED_SCOPE",
+      "evidence": null
+    },
+    {
+      "appendix_id": 43,
+      "route": "Protected transfer production routes",
+      "legacy_v2": false,
+      "source_entry": "prima_act.benchmarks protected transfer commands",
+      "historical_status": "Separate scope",
+      "acceptance": "Authorized representative rehearsal with actual scope and full seals for each claimed panel",
+      "variant_dimensions": {
+        "panel": [
+          "HotpotQA",
+          "MuSiQue",
+          "SciFact",
+          "NFCorpus",
+          "FiQA",
+          "VersionQA Software",
+          "VersionQA Legal",
+          "LongMemEval",
+          "B12"
+        ],
+        "gate": [
+          "rehearsal-denial",
+          "separately-authorized"
+        ]
+      },
+      "status": "OUTSIDE_APPROVED_SCOPE",
+      "evidence": null
+    },
+    {
+      "appendix_id": 44,
+      "route": "Cloud platform qualification",
+      "legacy_v2": false,
+      "source_entry": "setup.ps1",
+      "historical_status": "Separate scope",
+      "acceptance": "Installed package, Windows path round trip, idle, cancellation, checkpoint and no orphan worker",
+      "variant_dimensions": {
+        "workflow": [
+          "preview",
+          "fresh-Windows-bootstrap",
+          "idle",
+          "detached",
+          "stop",
+          "resume",
+          "restore",
+          "teardown"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "appendix_id": 45,
+      "route": "Publication archive and exhibits",
+      "legacy_v2": false,
+      "source_entry": "tools/final_replay_kit.py + tools/operating_exhibits.py",
+      "historical_status": "Separate scope",
+      "acceptance": "Rebuild complete and partial reports, verify privacy and cost denominators on another host",
+      "variant_dimensions": {
+        "workflow": [
+          "complete-private",
+          "partial-private",
+          "redacted-compact",
+          "independent-restore"
+        ],
+        "exhibit": [
+          "timeline",
+          "cohort",
+          "contrasts",
+          "opportunity",
+          "operating",
+          "cost",
+          "safety",
+          "robustness",
+          "uncertainty",
+          "reproducibility"
+        ]
+      },
+      "status": "NOT_RUN",
+      "evidence": null
+    }
+  ],
+  "independent_findings": [
+    {
+      "id": 1,
+      "priority": "P0",
+      "area": "B00 isolated test lock",
+      "original_status": "Reproduced failure",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/tools/verify_fixture.py#L70",
+      "acceptance": "Pin plotting wheels and install offline. Run full clean-export suite without inherited imports.",
+      "status": "PARTIAL",
+      "owner": "benchmark engineering",
+      "fix_commit": "bb26a2fb1b646b484631698df732ce04bcee6b28"
+    },
+    {
+      "id": 2,
+      "priority": "P0",
+      "area": "Worker discovery",
+      "original_status": "Reproduced failure",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/models.py",
+      "acceptance": "Bind explicit verified worker path in installed package. Run natural replay and installed CLI away from checkout.",
+      "status": "PARTIAL",
+      "owner": "benchmark engineering",
+      "fix_commit": "bb26a2fb1b646b484631698df732ce04bcee6b28"
+    },
+    {
+      "id": 3,
+      "priority": "P0",
+      "area": "Model registration",
+      "original_status": "Reproduced mismatch",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py#L386",
+      "acceptance": "Capture complete runtime on VM before approval. Reject profile drift before scheduling.",
+      "status": "FIXTURE_ONLY",
+      "owner": "benchmark engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 4,
+      "priority": "P0",
+      "area": "Protocol consistency",
+      "original_status": "Reproduced acceptance",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py#L36",
+      "acceptance": "Reject mismatched arms, deadlines, loads, mixtures, group counts and declared factors at plan and audit.",
+      "status": "FIXTURE_ONLY",
+      "owner": "benchmark engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 5,
+      "priority": "P0",
+      "area": "Execution provenance",
+      "original_status": "Reproduced gap",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py#L318",
+      "acceptance": "Reject missing, altered or orphan session evidence for final acceptance. Preserve bounded partial audit and all wall costs.",
+      "status": "FIXTURE_ONLY",
+      "owner": "benchmark engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 6,
+      "priority": "P0",
+      "area": "Five-hour coverage",
+      "original_status": "Absent orchestration",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/Run-QuickBenchmarks.ps1",
+      "acceptance": "Require per-route status and audited receipts. Test forced stop, missing prerequisites and a real nine-arm run.",
+      "status": "NOT_RUN",
+      "owner": "benchmark engineering",
+      "fix_commit": null
+    },
+    {
+      "id": 7,
+      "priority": "P0",
+      "area": "Exposure and truth",
+      "original_status": "External dependency",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/__main__.py#L55",
+      "acceptance": "Bind complete approved family frame and reviewed labels to paired scope. Exclude uncertainty. Test false overlap.",
+      "status": "FIXTURE_ONLY",
+      "owner": "data custodian and engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 8,
+      "priority": "P0",
+      "area": "Independent raw replay",
+      "original_status": "External dependency",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/tools/final_replay_kit.py",
+      "acceptance": "Obtain kit and separately trusted digest. Verify at a different host, corrupt one member, preserve both receipts.",
+      "status": "PARTIAL",
+      "owner": "independent replay operator",
+      "fix_commit": null
+    },
+    {
+      "id": 9,
+      "priority": "P0",
+      "area": "Statistical design",
+      "original_status": "Unsigned",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/configs/final-estimation-template-v2.json",
+      "acceptance": "Freeze scope, group count, precision, schedule, contrasts, missing rules and runtime on disjoint data.",
+      "status": "FIXTURE_ONLY",
+      "owner": "benchmark engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 10,
+      "priority": "P1",
+      "area": "Path length",
+      "original_status": "280 relative characters observed",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py",
+      "acceptance": "Prove full Windows path creation, replace, resume, ZIP and extraction. Shorten reversible IDs if necessary.",
+      "status": "FIXTURE_ONLY",
+      "owner": "benchmark engineering",
+      "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
+    },
+    {
+      "id": 11,
+      "priority": "P1",
+      "area": "End-to-end exhibits",
+      "original_status": "Incomplete aggregation",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py#L445",
+      "acceptance": "Independent sealed-trace join for queue, stale, refusal, hits, losses, paid costs, incomplete work and denominators.",
+      "status": "NOT_RUN",
+      "owner": "benchmark engineering",
+      "fix_commit": null
+    },
+    {
+      "id": 12,
+      "priority": "P1",
+      "area": "Portable result publication",
+      "original_status": "Needs rehearsal",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/docs/final-benchmark-runbook.md",
+      "acceptance": "Restore complete and partial paired returns, verify redaction and recompute all tables away from measurement host.",
+      "status": "NOT_RUN",
+      "owner": "benchmark engineering",
+      "fix_commit": null
+    },
+    {
+      "id": 13,
+      "priority": "Scope",
+      "area": "Strong transfer claims",
+      "original_status": "Blocked",
+      "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/docs/comparators-and-prior-work.md",
+      "acceptance": "Independent natural labels, timing and matched external service for direct superiority.",
+      "status": "BLOCKED",
+      "owner": "data custodian and engineering",
+      "fix_commit": null
+    }
+  ],
+  "inherited_tasks": [
+    {
+      "number": "1",
+      "name": "Recover Run 1",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "archive custodian",
+      "historical_evidence": "Tracked aggregate report survives. Five original and replay output directories were removed on request.",
+      "closure_evidence": "[\"Run 1 aggregate report survives in Git. The original remains unavailable in the checked local scope.\"]",
+      "next_action": "Archive custodian can provide a surviving authorized original if one exists."
+    },
+    {
+      "number": "2",
+      "name": "Replicate bundle and raw audit",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "independent operator",
+      "historical_evidence": "The separate private Run 2 import matched 9,516 archive files, 100 seals, 21 pilot seals and 300 seal members on the same host.",
+      "closure_evidence": "[\"Same-host replay verified 100 Run 2 seals and 300 sealed members. An exact-plan B02 audit independently regenerated all 21 pilot blocks and 63 offers, with different archived and current source fingerprints.\"]",
+      "next_action": "Repeat the authorized import and replay on an independent host."
+    },
+    {
+      "number": "3",
+      "name": "Negative controls and concurrency",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Current clean pinned fixture export and 2,048-offer stress audit passed.",
+      "closure_evidence": "[\"Windows and Ubuntu native repair verified, B03 reproduced 270 conditions and nine controls.\"]",
+      "next_action": "Extend the independent interleaving oracle across every new retry phase."
+    },
+    {
+      "number": "4",
+      "name": "Reconcile stress omissions",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Six original stress comparisons remain incomplete. Supplemental data are separate-session.",
+      "closure_evidence": "[\"The 57 historical pairs including six incomplete pairs remain in the immutable bundle.\"]",
+      "next_action": "Run a separate complete edit-active matched schedule before a population claim."
+    },
+    {
+      "number": "5",
+      "name": "Truth and exposure ledger",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "data custodian",
+      "historical_evidence": "The verified fresh WikiFactDiff split reproduced 10 payload hashes. Five exposure registry entries and the protected intersections require independent confirmation.",
+      "closure_evidence": "[\"Pinned family frames, scoped trusted receipts and pre-inference development-use records protect the reserved quick panels. Campaign freeze and secondary scoring check independent semantic coverage.\"]",
+      "next_action": "Bind independent sister-project exposure evidence and enforce it in every direct campaign command."
+    },
+    {
+      "number": "6",
+      "name": "HotpotQA reservation and B05",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "data custodian",
+      "historical_evidence": "Four HotpotQA candidate IDs across three whole groups have blind materials. The 2,439-ID component remains outside the draft.",
+      "closure_evidence": "[\"Partial Hotpot family and missing trusted approval rejected on synthetic input.\"]",
+      "next_action": "Obtain authenticated reviewer decisions and run the exact reserved native and expanded tracks."
+    },
+    {
+      "number": "7",
+      "name": "VersionQA Software",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "independent reviewer",
+      "historical_evidence": "Verified 882 originals and 21,023 exact chunk mappings. Prepared 32 unapproved question packets.",
+      "closure_evidence": "[\"All 882 original files and 21,052 chunk rows match 17 software project lineages. The coordinate audit keeps 29 ambiguous chunks unresolved. Corpus lineage evidence does not resolve question-level bindings.\"]",
+      "next_action": "Review project lineage gaps, verify actual cited subspans and obtain approvals."
+    },
+    {
+      "number": "8",
+      "name": "VersionQA Legal",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "independent reviewer",
+      "historical_evidence": "Verified 355 originals and 18,773 exact chunk mappings. Prepared 105 unapproved question packets.",
+      "closure_evidence": "[\"All 355 originals and 18,935 chunk rows match five official Act chapter lineages. The coordinate audit keeps 162 ambiguous chunks unresolved. No provision commencement dates were verified.\"]",
+      "next_action": "Review Act bindings and effective times and verify actual cited subspans."
+    },
+    {
+      "number": "9",
+      "name": "External methods",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "external comparator operator",
+      "historical_evidence": "Pinned upstream installed and imported in isolated CPython 3.12.16. Offline bridge available. Zero matched domain exports and unavailable container engine.",
+      "closure_evidence": "[\"Pinned capture and import bind the reserved questions, exact upstream index and ordered requests to the original usage log. A synthetic run exercised the capture and import, and a partial index stopped before the first query.\"]",
+      "next_action": "Secure the upstream services and run both matched domains with authorization."
+    },
+    {
+      "number": "10",
+      "name": "LongMemEval",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "data custodian",
+      "historical_evidence": "All 500 cleaned S questions connect through visible session IDs under the conservative rule.",
+      "closure_evidence": "[\"Native session IDs and normalized content are linked in the identity adapter.\"]",
+      "next_action": "Independently attest authentic session provenance for exposed replication or supply a separate corpus."
+    },
+    {
+      "number": "11",
+      "name": "B12 natural exposure",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "independent reviewer",
+      "historical_evidence": "Prospective capture preserved 220 baseline pages and 5,728 edits across disjoint blocks. Prepared 18 drafts with 1,016 revision rows. Zero independent reviews.",
+      "closure_evidence": "[\"Purpose-specific B12 imports bind the masked assignment, two independent submissions and authorized adjudication. Protected replay and reporting verify the exact frozen review manifest. Synthetic imports exercised disagreement and tamper rejection.\"]",
+      "next_action": "Obtain two verified human judgments for every governed snapshot and replay complete natural windows."
+    },
+    {
+      "number": "12",
+      "name": "BEIR",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "All full indexes verified. Independently rescored 25/25 CUDA train offers across 23 groups and all six live rerankers. Probe68 reproduced Full100 quality on this sample with 32% fewer pairs.",
+      "closure_evidence": "[\"Existing 25 train offers and pinned indexes remain, and the quick path refuses test-only releases.\"]",
+      "next_action": "Exercise broader restored versus cold index parity and cost repeated random68 tails."
+    },
+    {
+      "number": "13",
+      "name": "Calibration",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "BLOCKED",
+      "owner_role": "registration owner",
+      "historical_evidence": "Four historical groups have an exact 52.71% upper risk bound.",
+      "closure_evidence": "[\"Numerical diagnostic reproduced both historical exact zero-event bounds and 299 independent observations for a 1 percent upper bound.\"]",
+      "next_action": "Supply an authorized disjoint 512-group calibration and run separately."
+    },
+    {
+      "number": "14",
+      "name": "Matched attribution",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Twelve new arm-offers and nine complete pairs replay.",
+      "closure_evidence": "[\"Real development matched 15 of 15 controlled fixed32 offers across five strict retry controls. The crossed fixture sealed and audited all nine arms, including Full100, adaptive C and ranked context.\"]",
+      "next_action": "Run the crossed design on independently authorized histories with unforced arrivals."
+    },
+    {
+      "number": "15",
+      "name": "Strict reuse opportunity",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Two controlled overlaps, one reuse, no strict delivery gain in three pairs.",
+      "closure_evidence": "[\"Independent reuse delivered 3/3 and avoided two calls versus restart; exact reader-only matched four calls and paid 32 more pairs.\"]",
+      "next_action": "Measure natural prevalence and attributable spillover on independently reviewed paired streams."
+    },
+    {
+      "number": "16",
+      "name": "Proof safety and authority",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Historical semantic-harm counterexample retained.",
+      "closure_evidence": "[\"The historical harmful authority amendment and current replay regressions remain.\"]",
+      "next_action": "Repeat with independently reviewed real amendments and matched guard controls."
+    },
+    {
+      "number": "17",
+      "name": "Generation and B06",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "independent reviewer",
+      "historical_evidence": "Twelve verified correction packets are ready for independent review. Controlled repair and historical comparison evidence is separate.",
+      "closure_evidence": "[\"Versioned correction packet and CSV importer bind sealed occurrences, authenticated human identities and adjudication.\"]",
+      "next_action": "Prepare restricted packets for the existing captured cases and receive genuine independent forms."
+    },
+    {
+      "number": "18",
+      "name": "MuSiQue",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Independently replayed and officially rescored six disjoint train groups and 12 offers across two sessions and two-to-four hops. The six new offers yielded three false abstentions and no false confident answers.",
+      "closure_evidence": "[\"Both exposed cohorts independently replayed; 6/6 dense, 3/6 top ten, 1/6 packed complete support identities.\", \"All six new real offers were rejected; source balancing lost a required paragraph at packing, and the offline sufficient-context reader also abstained.\"]",
+      "next_action": "Keep stock packing and expand sampled histories before judging downstream benefit."
+    },
+    {
+      "number": "19",
+      "name": "Stress and admission",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Preserved the original stress omissions and separate-session supplement. The new edit-active block sealed all four arms and 12 offers with 11 attempts overlapping an accepted edit and zero changes to the in-flight offer's own lineage.",
+      "closure_evidence": "[\"Historical edit-active omissions retained; current B03 native races and retry controls replay.\"]",
+      "next_action": "Add the open-loop spillover experiment with matched delays and interruption receipts."
+    },
+    {
+      "number": "20",
+      "name": "B09 queues",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Independently audited six cells and 12 offers at the three reference-deadline loads. Zero strict deliveries. Six paired deadline/load points remain prospective.",
+      "closure_evidence": "[\"Recorded open-loop evidence contains 0 of 12 strict deliveries at the original deadline. The operating exhibit identifies six unmeasured load and deadline cells. Recovery reports retain planned offers and bounded missingness.\"]",
+      "next_action": "Run the prespecified half and double deadline strata before aggregate conclusions."
+    },
+    {
+      "number": "21",
+      "name": "B10 factorial",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Independently audited eight factorial arms and three controls. All 11 offers missed their deadlines after one observed edit overlap each.",
+      "closure_evidence": "[\"The vintage factorial audit reproduced byte for byte. Connected analysis retained all eleven cells and found one independent history, with the interval unavailable.\"]",
+      "next_action": "Expand to independent histories where verification actions differ."
+    },
+    {
+      "number": "22",
+      "name": "B11 portability",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Independently audited 11 offers on one host with the alternate reader. Reduced context delivered once. Second-host and scale contrasts remain open.",
+      "closure_evidence": "[\"Fresh hosted Debug and Release fixtures passed on Linux and Windows.\"]",
+      "next_action": "Complete authorized private workload transfer and separate-host scale or alternate-reader runs."
+    },
+    {
+      "number": "23",
+      "name": "Power and opportunity",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Precommitted 500-draw paired-block sensitivity scenarios. At 1,744 pairs, power ranged from 77.6% with independence to 30.6% with dependence and multiplicity. Current estimates are descriptive.",
+      "closure_evidence": "[\"Guarded analysis rejects unsupported small-cluster claims and distinguishes unknown strict outcomes from semantic harm. The guarded-v3 CPU check retained all 2,304 planned pairs in each scenario, and the v2 simulation reproduced byte for byte.\"]",
+      "next_action": "Validate coverage and power with independent groups and a full locked decision family."
+    },
+    {
+      "number": "24",
+      "name": "Registration",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "registration owner",
+      "historical_evidence": "The new design is a committed development plan.",
+      "closure_evidence": "[\"The claim register, exact development manifests and crossed estimation template are on GitHub. Frozen B12 imports and the declared primary decision rule are checked against independent approvals before launch.\"]",
+      "next_action": "Obtain authenticated study scope, approved complete exposures, and a separate prospective executable registration."
+    },
+    {
+      "number": "25",
+      "name": "B07 held-out evaluation",
+      "historical_status": "BLOCKED",
+      "real_execution_status": "BLOCKED",
+      "owner_role": "registration owner",
+      "historical_evidence": "No eligible frozen holdout is available for this goal.",
+      "closure_evidence": "[\"Protected inference remains unrun. Synthetic checks exercised complete B07 rescoring, changed-truth and changed-score rejection, and public paired bounds for incomplete B07 runs.\"]",
+      "next_action": "Use a separately authorized study and sufficient independent histories."
+    },
+    {
+      "number": "26",
+      "name": "Release exhibits",
+      "historical_status": "PARTIAL",
+      "real_execution_status": "PARTIAL",
+      "owner_role": "engineering",
+      "historical_evidence": "Portable exhibits include BEIR per-query aggregates, 28 secondary cells, 12 matched mechanism offers, and independently replayed edit-active stress and MuSiQue results.",
+      "closure_evidence": "[\"Compact offers, paired estimates, reproducible CSV and vector exhibits verify with their raw commitments. The guarded-v3 CPU smoke results also regenerate directly from the frozen protocol.\"]",
+      "next_action": "Finish the full manuscript evidence table and independent host archive replay."
+    }
+  ],
+  "inherited_new_checks": [
+    {
+      "id": "native-collision",
+      "owner_role": "native engineering",
+      "prerequisites": "pinned compiler and CPython 3.14",
+      "failing_witness": "Windows 0xc0000374 and Ubuntu invalid free",
+      "intended_fix": "internal linkage for PrefixRisk vendor types",
+      "positive_control": "mixed calls in both orders and native ABI exports",
+      "negative_control": "invalid input and callback error recovery",
+      "real_execution_status": "PASS",
+      "closure_evidence": "../../docs/final-engineering-review.md"
+    },
+    {
+      "id": "compact-consistency",
+      "owner_role": "independent auditor",
+      "prerequisites": "published historical release",
+      "failing_witness": "unsupported confirmatory pass and strict count without publication",
+      "intended_fix": "check matched chronology, endpoints, totals and outer digest",
+      "positive_control": "unchanged five-member acquisition package",
+      "negative_control": "recomputed local hashes on contradictory fixtures",
+      "real_execution_status": "PASS",
+      "closure_evidence": "../../tests/test_research_evidence.py"
+    },
+    {
+      "id": "partial-reservation",
+      "owner_role": "data custodian",
+      "prerequisites": "pinned public identity frame and authorized scope",
+      "failing_witness": "partial linked family with manifest boolean set",
+      "intended_fix": "independently rebuild and attest entire eligible family",
+      "positive_control": "synthetic authorized whole group",
+      "negative_control": "partial family, missing trusted digest",
+      "real_execution_status": "PARTIAL",
+      "closure_evidence": "../../tests/test_research_evidence.py"
+    },
+    {
+      "id": "independent-reuse",
+      "owner_role": "serving engineering",
+      "prerequisites": "authorized exposed groups and pinned CUDA runtime",
+      "failing_witness": "changed retrieval dependencies prevented legacy reader-only reuse",
+      "intended_fix": "separate admissibility checks and fresh approval",
+      "positive_control": "the real separating and unrelated controlled edits",
+      "negative_control": "answer-changing edit and version/output-limit witness",
+      "real_execution_status": "PASS",
+      "closure_evidence": "development/observations.json"
+    },
+    {
+      "id": "inference-guard",
+      "owner_role": "statistical reviewer",
+      "prerequisites": "paired independent units and prospective thresholds",
+      "failing_witness": "two-block point-mass intervals yielded historical claims",
+      "intended_fix": "guarded decision, fixed mixture and independent harm",
+      "positive_control": "versioned historical regeneration",
+      "negative_control": "two wins, two ties and a fresh semantic error",
+      "real_execution_status": "PARTIAL",
+      "closure_evidence": "power-simulation.json"
+    }
+  ],
+  "inherited_blockers": [
+    {
+      "id": "canonical-exposure",
+      "status": "PARTIAL",
+      "owner_role": "data custodian and engineering",
+      "remaining_engineering": "Run the implemented reconciliation against independently supplied histories. Protected WikiFactDiff, BEIR and MuSiQue use authenticated registries and whole public identity families. Review exports and training launchers record observed use before inference.",
+      "remaining_external": "Five historical exposure histories still need independent custodian records."
+    },
+    {
+      "id": "transfer-blinding",
+      "status": "PARTIAL",
+      "owner_role": "transfer study engineering",
+      "remaining_engineering": "Exercise actual governed support matches. Both protected and reserved transfer launchers supply a public scope. The unscoped adapter branches remain an internal historical and fixture interface. The protected B09–B11, scoped transfer and development comparison grids capture their inference before scoring. B12 enforces independently assigned review admission.",
+      "remaining_external": "Authorized matched panels and independent label adjudication."
+    },
+    {
+      "id": "paired-and-natural",
+      "status": "PARTIAL",
+      "owner_role": "benchmark operator and engineering",
+      "remaining_engineering": "Verify protected running, interruption and recovery on a second authorized host. The paired harness has fixed32 and Full100 retry contrasts with adaptive C and ranked-context controls. Primary reporting can regenerate frozen scores and bound interrupted runs.",
+      "remaining_external": "An eligible frozen natural workload, independent approvals and a second authorized host."
+    },
+    {
+      "id": "upstream-versionrag",
+      "status": "BLOCKED",
+      "owner_role": "external service operator",
+      "remaining_engineering": "Verify the capture and score import against a genuine authorized upstream run in both domains. The isolated application, route schema and synthetic transport passed offline checks. Docker Engine was unavailable and none of the three expected credential slots were populated.",
+      "remaining_external": "Running Docker engine, service credentials, approved exact inputs and provider spending authorization."
+    },
+    {
+      "id": "prospective-decision",
+      "status": "PARTIAL",
+      "owner_role": "statistical reviewer and engineering",
+      "remaining_engineering": "Apply the verified guarded-v3 and shared-history simulation to independently authorized parameter estimates. The synthetic protocol checks simultaneous coverage and preserves incomplete and dependent histories. Its power and margin behavior are scenario-specific.",
+      "remaining_external": "A signed analysis protocol, independent group counts and authorized calibration and confirmation data."
+    }
+  ]
+}

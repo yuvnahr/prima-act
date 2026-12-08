@@ -1,4 +1,5 @@
 /.env
+/operator.local.json
 /Progress.md
 .venv/
 /.model-venv/

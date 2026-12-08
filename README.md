@@ -5,6 +5,10 @@ Start with the [research verification and benchmark handoff](docs/final-benchmar
 For a fresh Windows development setup or a collaborator's overnight run,
 use the [Windows collaborator guide](docs/windows-collaborator.md).
 
+Use the [campaign operations guide](docs/campaign-operations.md) to inventory
+the qualification routes, run the bounded Windows fixture rehearsal, plan
+the final campaign and preview the Google Compute Engine deployment locally.
+
 | Workflow | Entry point |
 | --- | --- |
 | Historical reproduction | Use `research_bundle verify` for the acquisition package and `research_history` for authorized Run 2 raw evidence. `tools/verify_final_release.py` verifies the [final engineering package](benchmark-readiness/20261205-final-engineering/) and can replay both exposed diagnostics from the restricted archive. |

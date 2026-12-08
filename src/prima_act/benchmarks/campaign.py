@@ -1,0 +1,332 @@
+"""Plan the qualification and final campaign and run authorized fixture routes."""
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from time import perf_counter_ns
+
+from ..project import project_root
+from ..wire import digest, encode, read_json, require
+from .data import file_hash
+from .paired_inventory import durable_json
+from .paired_study import study_lock
+from .quick_plan import V2_STAGES, allocation, forecast
+from .quick_process import NS, monotonic_clock, run_owned
+
+
+QUALIFICATION = "qualification-v3"
+FINAL = "final-campaign-v1"
+LEDGER = "benchmark-readiness/20261208-benchmark-closure/closure-ledger.json"
+FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering"}
+FIVE_HOURS = 18_000
+EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
+PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
+                "exposure_registry", "development_use_journal", "execution_anchor"}
+PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
+PHASES = {
+    "A": ("Reproduce the qualified build", ()),
+    "B": ("Development and feasibility", ("A",)),
+    "C": ("Eligibility and design", ("B",)),
+    "D": ("Primary paired estimation", ("C",)),
+    "E": ("Mechanisms and secondary experiments", ("C",)),
+    "F": ("Natural and external transfer", ("C",)),
+    "G": ("Separately justified historical confirmation", ("C",)),
+    "H": ("Independent audit and release", ("D", "E", "F")),
+}
+
+
+def coverage(root):
+    raw = (root / LEDGER).read_bytes()
+    rows = read_json(raw)["coverage"]
+    ids = [row["route"] for row in rows]
+    legacy = [row["route"] for row in rows if row["legacy_v2"]]
+    require(len(ids) == len(set(ids)) and set(legacy) == {stage.id for stage in V2_STAGES}
+            and FIXTURES <= set(ids), "qualification ledger and executable route rosters disagree")
+    require([row["appendix_id"] for row in rows] == list(range(1, 46)) and all(row["variant_dimensions"] for row in rows),
+            "qualification ledger is missing a required route or its variants")
+    return rows, digest(raw)
+
+
+def config(path):
+    if path is None:
+        return {}
+    raw = read_json(path.read_bytes())
+    require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
+            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired"}, "invalid campaign operator config")
+    paths = {}
+    for key, value in raw.items():
+        if key == "paired":
+            require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
+            require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
+            paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
+        elif key != "schema":
+            require(type(value) is str and value.strip(), f"invalid configured {key} path")
+            paths[key] = (path.resolve().parent / value).resolve()
+    return paths
+
+
+def fixture_command(root, out, route, paths):
+    python = sys.executable
+    if route == "B00":
+        wheels = paths.get("wheelhouse")
+        if not wheels or not wheels.is_dir():
+            return None, "offline B00 requires a compatible verified controller wheelhouse"
+        return [python, root / "tools/verify_fixture.py", "--out", out / "B00", "--wheelhouse", wheels], None
+    if route == "B03":
+        return [python, "-m", "prima_act.benchmarks", "race", "--out", out / "B03", "--stress-offers", 2048], None
+    library = paths.get("native_library")
+    if not library or not library.is_file():
+        return None, "synthetic paired tests require an explicit compatible native library"
+    selected = ("crossed_builder or paired_exposure" if route == "Registration negative controls"
+                else "anchored_windows_watchdog or execution_inventory or recover_abandoned")
+    return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", root / "tests/test_paired_study.py",
+            root / "tests/test_certificate.py", "-k", selected, "--junitxml", out / f"fixture-{route.split()[0]}.xml"], None
+
+
+def qualification_plan(root, out, paths, budget):
+    rows, roster_hash = coverage(root)
+    reserve = min(600, max(2, budget // 10))
+    prior = {stage.id: stage for stage in V2_STAGES}
+    work = []
+    for source in rows:
+        route = source["route"]
+        row = dict(route=route, coverage=source["variant_dimensions"], source_entry=source["source_entry"],
+                   acceptance=source["acceptance"], status="NOT_RUN")
+        if route in FIXTURES - {"B01"}:
+            cmd, reason = fixture_command(root, out, route, paths)
+            row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
+                       allocated_seconds=allocation(forecast(prior[route], {})) if route in prior else 45)
+            if reason:
+                row["status"] = "BLOCKED"
+        elif route == "B01":
+            row.update(depends_on="B00", reason="independent scoring shares the B00 install and fixture receipt",
+                       evidence_class="shipped fixtures", allocated_seconds=0)
+        else:
+            row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
+                             else "qualification adapter and host prerequisites remain to be verified")
+            row["status"] = "OUTSIDE_APPROVED_SCOPE" if source["status"] == "OUTSIDE_APPROVED_SCOPE" else "NOT_RUN"
+            if route in prior:
+                estimate = forecast(prior[route], {})
+                row.update(provisional_full_seconds=estimate["full_seconds"],
+                           provisional_minimum_seconds=allocation(estimate), minimum_unit=estimate["unit"])
+        work.append(row)
+    eligible = [row for row in work if row.get("command")]
+    required = sum(row["allocated_seconds"] for row in eligible)
+    fit = budget - reserve >= required
+    remaining = budget - reserve
+    overflow = []
+    for row in eligible:
+        charge = row["allocated_seconds"]
+        if charge > remaining:
+            row.update(status="OMITTED_BUDGET", reason="complete fixture workload exceeds this session's available wall")
+            overflow.append(row["route"])
+        else:
+            remaining -= charge
+    return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
+                finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=not fit,
+                fixture_overflow=overflow, minimum_additional_fixture_seconds=max(0, required + reserve - budget),
+                all_route_minimum_seconds=None, rows=work, launch_readiness="PARTIAL")
+
+
+def final_plan(root, paths=None):
+    rows, roster_hash = coverage(root)
+    return dict(schema=1, profile=FINAL, roster_sha256=roster_hash, launch_readiness="BLOCKED",
+                phases=[dict(id=key, description=title, depends_on=list(dependencies), status="NOT_RUN",
+                             permission="independent exact-phase scope and execution consent" if key in "CDEFG" else "engineering scope")
+                        for key, (title, dependencies) in PHASES.items()],
+                paired_operation=dict(status="requires exact independent approval and execution checkpoint",
+                                      missing_fields=sorted((PAIRED_PATHS | PAIRED_DIGESTS | {"device"})
+                                                            - (paths or {}).get("paired", {}).keys())),
+                unqualified_routes=[row["route"] for row in rows])
+
+
+def paired_command(paths, args):
+    binding = paths.get("paired", {})
+    required = PAIRED_PATHS | PAIRED_DIGESTS | {"device"}
+    if args.mode == "initializeanchor":
+        required -= {"execution_anchor_sha256"}
+    missing = required - binding.keys()
+    require(not missing, "paired phase is missing operator fields: " + ", ".join(sorted(missing)))
+    require(args.run_path is not None, "paired phase needs an explicit run directory")
+    command = [sys.executable, "-m", "prima_act.benchmarks", "paired-study", "--out", str(args.run_path)]
+    for key in sorted(binding):
+        command.extend(("--" + key.replace("_", "-"), str(binding[key])))
+    if args.mode == "initializeanchor":
+        command.append("--init-execution-anchor")
+    elif args.mode in {"run", "resume"}:
+        command.extend(("--wall-seconds", str(args.budget_seconds)))
+    elif args.mode in {"status", "verify"}:
+        command.append("--verify-execution")
+    elif args.mode == "closeandscore":
+        command.append("--audit-only")
+    elif args.mode == "export":
+        require(args.destination is not None, "paired export needs an explicit new archive destination")
+        command.extend(("--export-archive", str(args.destination), "--archive-storage-bytes", str(args.storage_bytes)))
+    return command
+
+
+def fixture_receipt(out, route):
+    from xml.etree import ElementTree
+
+    if route == "B00":
+        path = out / "B00/receipt.json"
+        row = read_json(path.read_bytes())
+        require([(row["fixtures"][name]["numerator"], row["fixtures"][name]["denominator"])
+                 for name in ("smoke", "probe68")] == [(3, 8), (1, 5)], "fixture scores differ")
+    elif route == "B03":
+        path = out / "B03/receipt.json"
+        row = read_json(path.read_bytes())
+        require(row["matrix_conditions"] == 270 and row["controls"] == 9 and row["stress"]["offered"] == 2048,
+                "incomplete B03 receipt")
+    else:
+        path = out / f"fixture-{route.split()[0]}.xml"
+        cases = ElementTree.parse(path).findall(".//testcase")
+        require(len(cases) >= 2 and all(case.find("*") is None for case in cases), "scenario tests failed or were skipped")
+    return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
+
+
+def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=run_owned):
+    deadline = entered + budget * NS
+    out.mkdir(parents=True)
+    with study_lock(out):
+        plan = qualification_plan(root, out, paths, budget)
+        durable_json(out / "plan.json", plan)
+        stop = deadline - plan["finalization_reserve_seconds"] * NS
+        status = out / "status.json"
+        rows = plan["rows"]
+        stages = {row["route"]: row for row in rows}
+        code = EXIT_INCOMPLETE
+
+        def checkpoint(state):
+            durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
+                                     elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
+                                     decisions=dict(software_coverage="PARTIAL", real_route_coverage="PARTIAL",
+                                                    full_workload_coverage="PARTIAL", scientific_eligibility="UNVERIFIED",
+                                                    launch_readiness="PARTIAL")))
+
+        checkpoint("running")
+        for index, row in enumerate(rows):
+            if (out / "stop.request").exists() or clock() >= stop:
+                code = EXIT_TIMEOUT
+                break
+            route, command = row["route"], row.get("command")
+            if route == "B01":
+                fixture = stages["B00"]
+                if fixture["status"] == "FIXTURE_ONLY":
+                    row.update(status="FIXTURE_ONLY", receipt=fixture["receipt"], receipt_sha256=fixture["receipt_sha256"])
+                else:
+                    row.update(status="BLOCKED", reason="B00 never produced an audited fixture receipt")
+            elif command and row["status"] == "NOT_RUN":
+                start = clock()
+                work_ns = int(row["allocated_seconds"] * NS)
+                if start + work_ns > stop:
+                    row.update(status="OMITTED_BUDGET", reason="elapsed overhead leaves too little time for the complete unit")
+                    continue
+                row.update(status="RUNNING", reason=None)
+                checkpoint("running")
+                usage = {}
+                env = os.environ.copy()
+                if paths.get("native_library"):
+                    env["PRIMA_NATIVE_LIBRARY"] = str(paths["native_library"])
+                try:
+                    result = launch(command, start + work_ns, out / f"stage-{index:02}.log", clock=clock, cwd=root,
+                                    env=env, usage=usage, cancelled=lambda: (out / "stop.request").exists())
+                    row.update(exit_code=result, resources=usage)
+                    require(usage.get("remaining_job_processes") == 0, "could not verify stage process cleanup")
+                    if result is None:
+                        row.update(status="PARTIAL", reason="stage deadline or operator stop")
+                        code = EXIT_TIMEOUT
+                    elif result != 0:
+                        row.update(status="FAILED", reason="nonzero stage exit")
+                        if code != EXIT_TIMEOUT:
+                            code = EXIT_FAILED
+                    else:
+                        row.update(status="FIXTURE_ONLY", **fixture_receipt(out, route))
+                except (OSError, ValueError, KeyError) as err:
+                    row.update(status="FAILED", reason=str(err))
+                    if code != EXIT_TIMEOUT:
+                        code = EXIT_FAILED
+                row["elapsed_ns"] = clock() - start
+            checkpoint("running")
+        checkpoint("interrupted" if code == EXIT_TIMEOUT else "incomplete")
+    return EXIT_TIMEOUT if clock() >= deadline else code
+
+
+def main(argv=None):
+    entered = perf_counter_ns()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("inventory", "plan", "run", "status", "stop", "verify", "resume",
+                                          "initializeanchor", "closeandscore", "export", "reproduce"))
+    parser.add_argument("--profile", choices=(QUALIFICATION, FINAL), default=QUALIFICATION)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--run-path", type=Path)
+    parser.add_argument("--phase", choices=tuple(PHASES))
+    parser.add_argument("--destination", type=Path)
+    parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--trusted-digest")
+    parser.add_argument("--storage-bytes", type=int, default=2 * 1024**3)
+    parser.add_argument("--budget-seconds", type=int, default=FIVE_HOURS)
+    parser.add_argument("--enable-five-hour", action="store_true")
+    parser.add_argument("--entered-ns", type=int)
+    parser.add_argument("--boot-tick", type=int)
+    args = parser.parse_args(argv)
+    try:
+        require(args.budget_seconds > 0 and (args.profile == FINAL or args.budget_seconds <= FIVE_HOURS),
+                "qualification wall budget must be from 1 to 18,000 seconds")
+        if args.profile == FINAL and args.mode == "reproduce":
+            from .paired_archive import reproduce
+
+            pins = config(args.config).get("paired", {})
+            require(args.bundle and args.destination and args.trusted_digest and PAIRED_DIGESTS <= pins.keys(),
+                    "reproduction needs an archive, destination and trusted archive, approval and checkpoint digests")
+            result = reproduce(args.bundle, args.trusted_digest, args.destination, pins["study_attestation_sha256"],
+                               pins["execution_anchor_sha256"], args.storage_bytes)
+        elif args.profile == FINAL and args.mode not in {"inventory", "plan", "stop"}:
+            require(args.phase == "D", "this campaign entry point integrates execution for phase D")
+            return subprocess.run(paired_command(config(args.config), args), cwd=project_root()).returncode
+        elif args.profile == FINAL and args.mode == "stop":
+            require(args.run_path and (args.run_path / "grid.json").is_file(), "an initialized paired run is required")
+            (args.run_path / "stop.request").touch(exist_ok=True)
+            result = dict(state="stop-requested")
+        elif args.mode in {"status", "stop", "verify"}:
+            require(args.run_path and (args.run_path / "status.json").is_file(), "an existing qualification run is required")
+            result = read_json((args.run_path / "status.json").read_bytes())
+            if args.mode == "stop":
+                require(result["state"] == "running", "qualification run is no longer running")
+                (args.run_path / "stop.request").touch(exist_ok=True)
+                result = dict(state="stop-requested")
+            if args.mode == "verify":
+                for row in result["rows"]:
+                    if row["status"] == "FIXTURE_ONLY":
+                        name, pin = row["receipt"], row["receipt_sha256"]
+                        receipt = (args.run_path / name).resolve()
+                        require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
+                                "qualification receipt changed")
+        else:
+            root, paths = project_root(), config(args.config)
+            out = (args.run_path or root / "runs/qualification-preview").resolve()
+            if args.mode == "inventory":
+                rows, sha = coverage(root)
+                result = dict(roster_sha256=sha, coverage=rows, configured={key: path.exists() for key, path in paths.items()})
+            elif args.mode == "plan":
+                result = final_plan(root, paths) if args.profile == FINAL else qualification_plan(root, out, paths, args.budget_seconds)
+            else:
+                require(args.mode == "run", "this operation requires a final paired campaign or a new qualification run")
+                require(os.name == "nt" and args.run_path, "qualification execution needs Windows and an explicit new run directory")
+                require(args.budget_seconds <= 900 or args.enable_five_hour,
+                        "qualification above 900 seconds requires explicit five-hour authorization")
+                start = args.entered_ns if args.entered_ns is not None else entered
+                clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
+                return qualify(start, root, out, paths, args.budget_seconds, clock=clock)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        print(str(err), file=sys.stderr)
+        return EXIT_INVALID
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
