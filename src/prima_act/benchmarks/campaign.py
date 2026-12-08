@@ -51,6 +51,7 @@ CERTIFICATE_TIMINGS = "benchmark-results/20261204-031138-d31a4b79/run.json"
 CERTIFICATE_TIMINGS_PIN = "7ca20d4265d5cd1e905afb301468d6e0e5a506f5d88750e59158d91dd72c2b0c"
 CERTIFICATE_ROUTES = {f"{PANEL}-{unit}": unit for unit in CERTIFICATE_UNITS}
 MUSIQUE = "B05-MuSiQue"
+PACKING = "Equal-cap packing"
 VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
@@ -59,7 +60,7 @@ RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
-                *CERTIFICATE_ROUTES, MUSIQUE, *MATCHED_REPLAYS}
+                *CERTIFICATE_ROUTES, MUSIQUE, PACKING, *MATCHED_REPLAYS}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
@@ -98,7 +99,8 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "build_source", "final_operations"},
+                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "packing_replay",
+                              "build_source", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -159,6 +161,18 @@ def release_replay(root, out, route, paths):
         return None, "the pinned restricted archive and exposed development directory are required", {}
     return command + ["--restricted-archive", str(inputs["archive"]), "--development", str(inputs["development"])], None, {
         "host": ["same-host"], "projection": ["strict-retry", "MuSiQue-packing"], "check": ["verified"]}
+
+
+def packing_command(root, source):
+    release = root / RELEASE
+    manifest = release / "manifest.json"
+    require(file_hash(manifest) == RELEASE_PIN, "historical packing release differs from its pinned manifest")
+    files = read_json(manifest.read_bytes())["files"]
+    plan, observations = (release / name for name in ("packing-execution-plan.json", "packing-observations.json"))
+    require(all(file_hash(path) == files[path.name]["sha256"] for path in (plan, observations)),
+            "historical packing plan or observations changed")
+    return list(map(str, [sys.executable, "-B", root / "tools/final_packing_evidence.py", "--run", source,
+                          "--execution-plan", plan, "--published-observations", observations]))
 
 
 def development_sample(root, out, route, inputs, seconds):
@@ -330,6 +344,14 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        reason=None if ready else "pinned exposed MuSiQue training evidence or official scorer unavailable",
                        evidence_class="offline replay of authentic MuSiQue training evidence and upstream scoring",
                        tested_variant=dict(hops=[2, 3, 4], groups=3, condition=["answerable", "insufficient"], split="train"))
+        elif route == PACKING and (historical := paths.get("packing_replay")):
+            ready = all((historical / name).is_file() for name in ("execution.json", "planned.json", "report.json"))
+            command = packing_command(root, historical) + ["--out", str(out / route)] if ready else None
+            row.update(command=command, allocated_seconds=90, status="NOT_RUN" if ready else "BLOCKED",
+                       reason=None if ready else "original frozen equal-cap packing capture unavailable",
+                       evidence_class="offline replay of authentic equal-cap packing development evidence",
+                       tested_variant=dict(packers=["rank-only-v1", "legacy", "source-balanced-v1"], groups=1, offers=6,
+                                           diagnostic="paragraph-support attribution and offline sufficient-context reader"))
         elif route in MATCHED_REPLAYS and (historical := paths.get("matched_replay")):
             receipt = historical / route / "quick-receipt.json"
             ready = receipt.is_file() and file_hash(receipt) == MATCHED_REPLAYS[route][0]
@@ -587,6 +609,11 @@ def route_receipt(out, route):
         path = directory / "qualification-replay.json"
         require(musique_replay(directory / "panel", directory / "scorer") == read_json(path.read_bytes()),
                 "MuSiQue qualification replay differs from its retained receipt")
+    elif route == PACKING:
+        directory = out / route
+        path = directory / "qualification-replay.json"
+        result = subprocess.run(packing_command(project_root(), directory), capture_output=True, timeout=60)
+        require(result.returncode == 0, "equal-cap packing replay differs from the frozen published projection")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())
@@ -853,7 +880,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                             code = EXIT_FAILED
                     else:
                         row.update(**route_receipt(out, route), status=receipt_status(route))
-                except (OSError, ValueError, KeyError, ParseError) as err:
+                except (OSError, ValueError, KeyError, ParseError, subprocess.SubprocessError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
                         code = EXIT_FAILED

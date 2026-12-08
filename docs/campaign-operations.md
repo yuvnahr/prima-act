@@ -74,6 +74,8 @@ For `-Route 'BEIR wire parity'`, configure `beir_wire` with `data`, `models`, `w
 
 For `-Route B05-MuSiQue`, configure `musique_replay` with the frozen historical training panel `source` and the pinned upstream `scorer` directory. The bounded route verifies the original six traces across two-, three- and four-hop answerable/insufficient pairs, then reruns the official scorer on a retained copy. The protected development split and fresh model execution require separate routes.
 
+Set `packing_replay` to the retained `final-packing-v1` output. Use `-Route 'Equal-cap packing'` with a 120-second qualification budget. It verifies the original execution cap, all six traces and the shared caps across legacy, rank-only and source-balanced packing. `Verify` reproduces the pinned compact exhibit from the copied restricted capture. Its scope is one exposed MuSiQue pair and paragraph-level support loss.
+
 Set `matched_replay` to the historical development run containing `development`, `B07`, `B09`, `B10` and `B11`. Use a 300-second follow-up with `-Route B07,B09,B10,B11` to recheck each retained grid, score, workload total, factorial contrast and robustness loss witness. These are exposed development results. The B07 replay supplies no confirmation approval. The B09 replay covers all three loads at one deadline multiple.
 
 With `matched_replay` and without `development_samples`, `-Route B02` independently checks the historical six-policy pilot across three histories, 21 blocks and 63 offers using the original implementation and capture digests. The resulting schedule remains historical development evidence. A fresh B02 run still requires the original comparison controls and enough wall for all of them.

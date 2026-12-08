@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from shutil import copyfile
 
 from prima_act.benchmarks.data import file_hash, normalize
 from prima_act.benchmarks.musique import musique_report
@@ -15,10 +16,21 @@ def read(path):
 def export(root, plan):
     live = read(root / "execution.json")
     recorded = read(root / "report.json")
+    frozen = read(plan)
+    arms_by_order = ["rank-only-v1", "legacy", "source-balanced-v1"]
+    require(frozen["planned_offers"] == len(arms_by_order) * 2
+            and read(root / "planned.json") == dict(offers=frozen["planned_offers"], arms=arms_by_order,
+                                                     execution_sha256=live["execution_sha256"])
+            and [row["arm"] for row in recorded["arms"]] == arms_by_order,
+            "packing diagnostic lacks its exact matched offer and arm roster")
     require(live["exit_code"] == 0 and live["remaining_job_processes"] == 0 and live["execution_sha256"] == file_hash(plan),
             "packing execution did not cleanly complete the frozen plan")
+    require(0 < live["elapsed_ns"] <= live["cap_seconds"] * 10**9 and live["cap_seconds"] == frozen["cap_seconds"]
+            and all(live[key] == value for key, value in frozen.items() if key not in {"source_revision", "source_tree"})
+            and recorded["plan_sha256"] == frozen["plan_sha256"], "packing inputs or wall ceiling differ from the frozen plan")
     arms = []
     chosen = None
+    shared_caps = None
     for row in recorded["arms"]:
         key = row["arm"]
         require(key in {"rank-only-v1", "legacy", "source-balanced-v1"}, "unexpected packing diagnostic arm")
@@ -35,6 +47,11 @@ def export(root, plan):
         offers = []
         for loss, link in zip(losses, read(receipt)["ledger"], strict=True):
             saved = read(raw / "traces" / link["trace"])
+            inputs = saved["inputs"]
+            require(shared_caps in (None, inputs["caps"])
+                    and inputs["arm"].get("candidate_order") == (None if key == "legacy" else key),
+                    "packing capture used a different cap or candidate order")
+            shared_caps = inputs["caps"]
             terminal, = saved["trace"]["rows"]
             costs = [reply for attempt in terminal["attempts"] for reply in attempt["reader"]]
             offers.append(dict(answerable=loss["answerable"], terminal=loss["terminal"],
@@ -65,11 +82,43 @@ def export(root, plan):
                 execution_sha256=live["execution_sha256"], arms=arms, offline_gold_diagnostic=value)
 
 
+def qualification(run, plan, expected, out=None):
+    capture = run if out else run / "capture"
+    value = export(capture, plan)
+    require(encode(value) == expected.read_bytes(), "packing replay differs from the published projection")
+    if out is None:
+        require(encode(value) == (run / "qualification-replay.json").read_bytes(), "packing qualification receipt changed")
+        return
+    out.mkdir()
+    members = ["execution.json", "planned.json", "report.json"]
+    for row in value["arms"]:
+        arm = row["arm"]
+        receipt = read(capture / arm / "receipt.json")
+        files = ["receipt.json", "gold-subset.jsonl", "predictions.jsonl", "official-metrics.json"]
+        if "inference_sha256" in receipt:
+            files.extend(("inference.json", "public-inputs.jsonl"))
+        members.extend(f"{arm}/{name}" for name in files)
+        members.extend(f"{arm}/traces/{row['trace']}" for row in receipt["ledger"])
+    for name in members:
+        target = out / "capture" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(run / name, target)
+    with (out / "qualification-replay.json").open("xb") as stream:
+        stream.write(encode(value))
+    qualification(out, plan, expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("run", "execution-plan", "out"):
+    for name in ("run", "execution-plan"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--published-observations", type=Path)
     args = parser.parse_args()
+    if args.published_observations:
+        qualification(args.run, args.execution_plan, args.published_observations, args.out)
+        return
+    require(args.out is not None, "packing projection needs an output path")
     payload = encode(export(args.run, args.execution_plan))
     with args.out.open("xb") as stream:
         stream.write(payload)
