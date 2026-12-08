@@ -455,10 +455,10 @@ def test_candidate_order_is_replayed_from_current_sources():
 
 
 def test_shared_embedding_setup_is_bounded_and_order_independent(tmp_path):
-    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
-                                                             min_reader_ns=0, strict_reuse=False))
+    preflight = dict(FIXED, scoring_profile=PROFILE)
+    arm = dict(preflight, serving_v2=dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=False))
     left = Serving(Model(), Native(), embedding_cache=tmp_path)
-    cold = left.prepare_canonical(RECORDS, arm)
+    cold = left.prepare_canonical(RECORDS, preflight)
     assert not left.embedding_setup["hit"] and left.embedding_setup["document_encodes"] == len(RECORDS)
     right = Serving(Model(), Native(), embedding_cache=tmp_path)
     warm = right.prepare_canonical(list(reversed(RECORDS)), arm)

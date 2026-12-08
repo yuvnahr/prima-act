@@ -87,7 +87,7 @@ class Serving:
         self.visible = None
         self.canonical = CanonicalRetrieval(self.worker)
         self.embedding_setup = None
-        if self.embedding_cache and "serving_v2" in arm:
+        if self.embedding_cache:
             self.embedding_setup = prime(self.canonical, records, self.embedding_cache)
         else:
             for start in range(0, len(records), 32):
