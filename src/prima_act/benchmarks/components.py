@@ -670,30 +670,15 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
     return receipt
 
 
-def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None):
-    out.mkdir(parents=True)
+def controlled_correction_cases(prepared, count):
     public_path, truth_path = (prepared / f"development.{kind}.json" for kind in ("public", "truth"))
     cases = read_json(public_path.read_bytes())["units"]
     label = wiki_labels(truth_path)
     deduplicated = {case["group"]: case for case in sorted(cases, key=lambda item: digest(encode(item["id"])), reverse=True)}
     controlled = list(deduplicated.values())[:count]
     require(count > 0 and controlled, "controlled correction needs development lineages")
-    natural, judgments, review_scope = reviewed_natural if reviewed_natural else ([], None, None)
-    timed_directory = out / "timed-traces"
-    natural_directory = out / "natural-captures"
-    if reviewed_natural:
-        require(natural and len({case["deadline_ns"] for case in natural}) == 1, "B06 review needs a nonempty roster with one deadline")
-        timed_directory.mkdir()
-        natural_directory.mkdir()
-        seal(out, "natural-public.json", dict(schema=1, cases=natural))
-        require(file_hash(out / "natural-public.json") == review_scope["public_sha256"],
-                "B06 public roster differs from the approved bytes")
-        seal(out, "natural-plan.json", dict(schema=1, review=review_scope, offered=[case["id"] for case in natural]))
-    planned = len(controlled) + len(natural)
-    rows = []
-    confirm_caps = {key: LIMITS[key] for key in ("work", "applications", "verifications", "primitives", "bytes")}
-    for i, unit in enumerate(controlled, 1):
-        print(f"Progress {i}/{planned} {unit['id']}", flush=True)
+    results = []
+    for unit in controlled:
         initial, edit = unit["initial"], unit["edit"]
         gold_demand = {"lineage": unit["id"]}
         before, after = (label(gold_demand, {unit["id"]: record}, {}) for record in (initial, edit))
@@ -710,13 +695,37 @@ def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None
                         missing_support=correct | {"citations": supporting[1:]},
                         contradicted=correct | {"claims": [edit["text"]]},
                         correct_alternative=correct | {"citations": [citation(alternative)]})
-        for name, modified in variants.items():
-            proposal_labels = [name == "correct_alternative", True]
-            case = dict(candidates=[modified, correct], diagnostic_tape=[False])
-            runs = verifier_case(case, serving, confirm_caps, None, question=unit["question"], records=records,
-                                 labels=proposal_labels)
-            rows.append(dict(id=unit["id"], group=unit["group"], track="controlled", perturbation=name,
-                             **case, proposal_labels=proposal_labels, runs=runs))
+        offers = [dict(id=unit["id"], group=unit["group"], track="controlled", perturbation=name,
+                       candidates=[modified, correct], diagnostic_tape=[False], proposal_labels=[name == "correct_alternative", True])
+                  for name, modified in variants.items()]
+        results.append((unit["question"], records, offers))
+    return results
+
+
+def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None):
+    out.mkdir(parents=True)
+    public_path, truth_path = (prepared / f"development.{kind}.json" for kind in ("public", "truth"))
+    controlled = controlled_correction_cases(prepared, count)
+    natural, judgments, review_scope = reviewed_natural if reviewed_natural else ([], None, None)
+    timed_directory = out / "timed-traces"
+    natural_directory = out / "natural-captures"
+    if reviewed_natural:
+        require(natural and len({case["deadline_ns"] for case in natural}) == 1, "B06 review needs a nonempty roster with one deadline")
+        timed_directory.mkdir()
+        natural_directory.mkdir()
+        seal(out, "natural-public.json", dict(schema=1, cases=natural))
+        require(file_hash(out / "natural-public.json") == review_scope["public_sha256"],
+                "B06 public roster differs from the approved bytes")
+        seal(out, "natural-plan.json", dict(schema=1, review=review_scope, offered=[case["id"] for case in natural]))
+    planned = len(controlled) + len(natural)
+    rows = []
+    confirm_caps = {key: LIMITS[key] for key in ("work", "applications", "verifications", "primitives", "bytes")}
+    for i, (question, records, offers) in enumerate(controlled, 1):
+        print(f"Progress {i}/{planned} {offers[0]['id']}", flush=True)
+        for case in offers:
+            runs = verifier_case(case, serving, confirm_caps, None, question=question, records=records,
+                                 labels=case["proposal_labels"])
+            rows.append(dict(case, runs=runs))
     natural_captures = {}
     for i, case in enumerate(natural, len(controlled) + 1):
         print(f"Progress {i}/{planned} {case['id']}", flush=True)
@@ -775,6 +784,28 @@ def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None
                    natural_input_sha256=review_scope["import_sha256"] if scope else None,
                    totals=confirmation_totals(rows, reviewed=bool(scope)), by_track=by_track, rows=rows, **scope)
     write_json(out / "receipt.json", receipt)
+    return receipt
+
+
+def audit_controlled_correction(prepared, directory, count):
+    receipt = read_json((directory / "receipt.json").read_bytes())
+    require(receipt["natural_cases"] == receipt["natural_groups"] == 0 and receipt["natural_input_sha256"] is None
+            and receipt["controlled_public_sha256"] == file_hash(prepared / "development.public.json")
+            and receipt["controlled_truth_sha256"] == file_hash(prepared / "development.truth.json"),
+            "B06 controlled replay differs from the exposed inputs or review scope")
+    expected = [case for _, _, cases in controlled_correction_cases(prepared, count) for case in cases]
+    rows = receipt["rows"]
+    require(receipt["cases"] == len(rows) == len(expected) == 5 * count, "B06 controlled offer denominator differs")
+    for offer, saved in zip(expected, rows, strict=True):
+        capture = {arm: {key: row[key] for key in ("artifact", "confirmation", "elapsed_ns")}
+                   for arm, row in saved["runs"].items()}
+        require(capture["incumbent"]["artifact"] in (None, offer["candidates"][0])
+                and capture["sham"]["artifact"] == capture["ordinary"]["artifact"]
+                and saved == dict(offer, runs=score_verifier(offer["candidates"], capture, offer["proposal_labels"])),
+                "B06 proposal, response or outcome differs from independent replay")
+    totals = confirmation_totals(rows)
+    require(receipt["totals"] == totals and receipt["by_track"] == {"controlled": totals},
+            "B06 aggregate differs from the recomputed outcomes")
     return receipt
 
 

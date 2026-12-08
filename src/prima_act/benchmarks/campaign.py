@@ -17,6 +17,7 @@ from . import approved_campaign
 from .beir_audit import qualification_spot
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
+from .components import audit_controlled_correction
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
@@ -43,7 +44,7 @@ PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
-DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4}
+DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
@@ -217,9 +218,12 @@ def qualification_plan(root, out, paths, budget, routes=()):
         elif route in DEVELOPMENT_SAMPLES and (inputs := paths.get("development_samples")):
             seconds = allocation(forecast(prior[route], {}))
             command, reason = development_sample(root, out, route, inputs, seconds)
-            variants = ({"policy": ["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"],
-                         "regime": ["cold", "warm-matched", "saturated", "without-journal"]}
-                        if route == "B02" else {"scope": "development-diagnostic", "policy": ["prefix", "full100"]})
+            variants = {
+                "B02": {"policy": ["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"],
+                        "regime": ["cold", "warm-matched", "saturated", "without-journal"]},
+                "Calibration": {"scope": "development-diagnostic", "policy": ["prefix", "full100"]},
+                "B06": {"review": "controlled", "control": ["ordinary", "incumbent", "recheck", "sham"], "perturbations": 5},
+            }[route]
             row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
                        allocated_seconds=seconds, evidence_class="previously exposed WikiFactDiff CUDA development",
                        tested_variant=variants | {"histories": DEVELOPMENT_SAMPLES[route]})
@@ -419,7 +423,7 @@ def route_receipt(out, route):
                     and audit["planned_offers"] == audit["retained_offers"] == 21 * count
                     and all(receipt[key] == value for key, value in draft.items()),
                     "development B02 sample lacks the complete pilot block matrix")
-        else:
+        elif route == "Calibration":
             audit = calibration_report(folder, diagnostic=True)
             measured = read_json((folder / "receipt.json").read_bytes())
             require(audit["status"] == "complete/audited" and audit["observed"] == receipt["groups"] == count
@@ -427,6 +431,11 @@ def route_receipt(out, route):
                     and all(receipt[key] == measured[key] for key in ("calibration_sha256", "corpus_sha256"))
                     and receipt["observations"] == measured["rows"] and receipt["harms"] == measured["harms"],
                     "development calibration lacks the replayed diagnostic cohort")
+        else:
+            audit = audit_controlled_correction(folder / "inputs", folder, count)
+            require(receipt["cases"] == audit["cases"] and receipt["natural_cases"] == 0
+                    and receipt["correction_receipt_sha256"] == file_hash(folder / "receipt.json"),
+                    "development B06 receipt differs from the replayed controlled matrix")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())

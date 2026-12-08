@@ -13,7 +13,7 @@ import pytest
 
 from prima_act.benchmarks.data import COHORTS, citation, file_hash, prepare_wiki, source, valid_citation, write_json
 from prima_act.benchmarks.cells import audit_inference, materialize_cell, score_cell, verify_cell
-from prima_act.benchmarks.components import (correction_panel, evidence_outcome, exact_packing, hotpot_inputs, hotpot_metrics,
+from prima_act.benchmarks.components import (audit_controlled_correction, correction_panel, evidence_outcome, exact_packing, hotpot_inputs, hotpot_metrics,
                                              hotpot_panel, judged_metrics, retrieval_panel)
 from prima_act.benchmarks.natural import natural_grid, natural_panel
 from prima_act.benchmarks.musique import musique_counts, musique_paragraphs, musique_prediction, paired_musique
@@ -1874,6 +1874,14 @@ def test_correction_panel_preserves_support_sets_and_separates_natural_metrics(t
     assert all(item["refusals"] == 0 for item in table["confirmation"])
     assert {item["arm"] for item in table["confirmation_timed"]} == {"ordinary", "recheck"}
     assert all(item["offered"] == item["outcome_fixture_decline"] == 1 for item in table["confirmation_timed"])
+
+    diagnostic = tmp_path / "controlled-only"
+    controlled = correction_panel(tmp_path, diagnostic, Engine(), count=1)
+    assert audit_controlled_correction(tmp_path, diagnostic, 1) == controlled
+    controlled["rows"][0]["proposal_labels"][0] = True
+    (diagnostic / "receipt.json").write_text(json.dumps(controlled), encoding="utf-8")
+    with pytest.raises(ValueError, match="differs from independent replay"):
+        audit_controlled_correction(tmp_path, diagnostic, 1)
 
 
 def test_secondary_switches_workers_without_overlap_and_changes_one_role(tmp_path, monkeypatch):

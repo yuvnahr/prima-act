@@ -10,7 +10,7 @@ from ..native import Native
 from ..wire import digest, encode, require
 from .__main__ import add_worker_arguments, serving_worker
 from .cells import materialize_cell, primary_blocks, score_cell, seal, verify_cell
-from .components import BEIR_PROFILES, correction_panel
+from .components import BEIR_PROFILES, audit_controlled_correction, correction_panel
 from .correction_io import open_correction_import
 from .data import file_hash, write_json
 from .models import record_stage_resources
@@ -322,7 +322,8 @@ def main():
             parser.error("scoped development work requires the trusted approval digest separately from preflight")
     reviewed_correction = None
     if args.card == "B06":
-        plan = read(args.preflight)
+        require(args.preflight or args.development_sha256, "B06 needs its preflight or pinned controlled development inputs")
+        plan = read(args.preflight) if args.preflight else {}
         natural = plan.get("correction_import")
         if natural or args.correction_import_sha256:
             require(plan.get("correction_import_sha256") == args.correction_import_sha256,
@@ -358,10 +359,14 @@ def main():
                 result = pilot(base, args.out, serving, count=args.count)
                 write_json(args.out / "quick-audit.json", audit_pilot(base, args.out))
             elif args.card == "B06":
-                receipt = correction_panel(verify_partition(args.development, "diagnostic"), args.out, serving,
-                                           count=args.count, reviewed_natural=reviewed_correction)
+                diagnostic = verify_partition(args.development, "diagnostic")
+                receipt = correction_panel(diagnostic, args.out, serving, count=args.count, reviewed_natural=reviewed_correction)
                 result = dict(cases=receipt["cases"], natural_cases=receipt["natural_cases"],
                               blinded_reference="supplied" if reviewed_correction else "unavailable")
+                if args.development_sha256 and not reviewed_correction:
+                    archive_pilot_inputs(diagnostic, args.out)
+                    audit_controlled_correction(args.out / "inputs", args.out, args.count)
+                    result["correction_receipt_sha256"] = file_hash(args.out / "receipt.json")
             else:
                 seconds = sum(check["attempts"][0]["stages_ns"].values()) / NS
                 draft = read(args.pilot) if args.pilot and args.pilot.is_file() else {}
