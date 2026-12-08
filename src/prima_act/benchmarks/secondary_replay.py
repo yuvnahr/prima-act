@@ -9,6 +9,7 @@ from .certificate_panel import regenerate
 from .cells import CELL_MEMBERS, score_cell, seal
 from .data import file_hash
 from .pilot import wiki_labels
+from .pilot_audit import INPUTS as PILOT_INPUTS, audit_pilot
 from .quick_work import PURPOSE, verify_partition
 from .report import read
 from .secondary import cell_corpus, cell_labels, factorial_contrasts, load_metrics
@@ -36,6 +37,8 @@ CERTIFICATES = {
 }
 PINS = {
     **CERTIFICATES,
+    "B02": ("b383566d8e832f65f6a9ee61052c3bc2731d864fcbc33797e102167a8fcadb19",
+            "18801b55df683daaf431196ee25eed48adde78a844ac6f9e36b114efdbc3687d"),
     "B07": ("0dea91bf5bd842fad191a34939c5c6c39325d457dd1fa0dc6c51284e61bad9ac",
             "13a1dfb853382ee304cce1a370742d012404e6101cdf7ee37c3af3a5d958dbd9"),
     "B09": ("eea96ac9092336ca174c0fa4c30ee50a514581fd9c18156096566acd6aa51b55",
@@ -48,15 +51,33 @@ PINS = {
 VARIANTS = {
     **{card: dict(certificate_unit=card.removeprefix(f"{PANEL}-"), profile="development-v2", scope="historical replay")
        for card in CERTIFICATES},
+    "B02": dict(histories=3, audited_blocks=21, recorded_offers=63,
+                policies=["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"], scope="historical replay"),
     "B07": dict(histories=4, arms=["B", "C"], scope="exposed-development"),
     "B09": dict(histories=2, arms=["B", "C"], loads=[0.3, 0.7, 1.2], deadline_multiples=[1]),
     "B10": dict(histories=1, factorial_controls=8, matched_controls=3),
     "B11": dict(histories=1, controls=11, model_roles=["registered", "alternate"]),
 }
 
+PILOT_AUDIT_PIN = "4f2e8c20c17b8f99b03e158b5725e0c3924f2bcee05567bbbc428c2d4c9f586f"
+
+
+def audit_historical_pilot(directory):
+    require(file_hash(directory / "quick-audit.json") == PILOT_AUDIT_PIN
+            and file_hash(directory / "quick-receipt.json") == PINS["B02"][0], "historical B02 receipts changed")
+    plan = read(directory / "pilot-plan.json")
+    result = audit_pilot(directory / "inputs", directory, historical_plan_sha256=PINS["B02"][1])
+    saved = read(directory / "quick-audit.json")
+    require(result["status"] == "complete/audited" and result["retained_offers"] == 63 and result["audited_blocks"] == 21
+            and all(result[key] == value for key, value in saved.items())
+            and file_hash(directory / "native.dll") == plan["library_sha256"], "historical B02 pilot differs from offline replay")
+    return result | {"purpose": PURPOSE, "tested_variant": VARIANTS["B02"]}
+
 
 def audit(root, card):
     directory = root / card
+    if card == "B02":
+        return audit_historical_pilot(directory)
     require(file_hash(root / "development/manifest.json") == DEVELOPMENT_PIN
             and tuple(file_hash(directory / name) for name in ("quick-receipt.json", "grid.json")) == PINS[card],
             "matched qualification requires the exact historical development and grid")
@@ -107,14 +128,23 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     card, root = args.card, args.out
-    require(file_hash(args.source / card / "grid.json") == PINS[card][1], "grid differs from its source pin")
-    grid = read(args.source / card / "grid.json")
+    source = args.source / card
+    plan = "pilot-plan.json" if card == "B02" else "grid.json"
+    require(file_hash(source / plan) == PINS[card][1], "grid differs from its source pin")
+    files = [f"{card}/{name}" for name in (plan, "quick-receipt.json")]
+    if card == "B02":
+        require(file_hash(source / "quick-audit.json") == PILOT_AUDIT_PIN, "historical B02 audit changed")
+        files.extend(f"{card}/{name}" for name in ("quick-audit.json", "pilot.json", "native.dll", *(f"inputs/{n}" for n in PILOT_INPUTS)))
+        for cell in read(source / "quick-audit.json")["cells"]:
+            key = cell["key"]
+            files.append(f"{card}/{key}.json")
+            files.extend(f"{card}/cells/{key}/{name}" for name in (*CELL_MEMBERS, "sealed.json", "score.json"))
+    else:
+        files.append("development/manifest.json")
+        files.extend(f"development/comparison/{name}" for name in ("census.json", *PILOT_INPUTS))
+        for spec in read(source / plan):
+            files.extend(f"{card}/{spec['key']}/{name}" for name in (*CELL_MEMBERS, "sealed.json", "score.json"))
     root.mkdir()
-    files = ["development/manifest.json", *(f"development/comparison/{name}" for name in
-             ("census.json", "corpus.public.json", "development.public.json", "development.truth.json"))]
-    files.extend(f"{card}/{name}" for name in ("grid.json", "quick-receipt.json"))
-    for spec in grid:
-        files.extend(f"{card}/{spec['key']}/{name}" for name in (*CELL_MEMBERS, "sealed.json", "score.json"))
     for name in files:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
