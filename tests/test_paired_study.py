@@ -1,3 +1,5 @@
+from copy import deepcopy
+from fractions import Fraction
 import os
 import sys
 
@@ -5,7 +7,11 @@ import pytest
 
 from prima_act.benchmarks import paired_study
 from prima_act.benchmarks.cells import seal
-from prima_act.benchmarks.data import source
+from prima_act.benchmarks.data import COHORTS, normalize, source
+from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS
+from prima_act.benchmarks.paired_exposure import verify_paired_exposure
+from prima_act.benchmarks.paired_inventory import ExecutionInventory, durable_json, output_inventory
+from prima_act.benchmarks.paired_registration import build, require_pins
 from prima_act.benchmarks.paired_study import POLICIES, paired_estimates, study_grid
 from prima_act.benchmarks.serve import LIMITS
 from prima_act.wire import digest, encode, read_json
@@ -83,6 +89,66 @@ def test_unsigned_paired_template_preflights_without_worker_or_private_paths(tmp
     assert result["status"] == "awaiting frozen inputs" and result["offers_by_arm"] == {"fixed32-restart": None}
     assert result["registration_sha256"] == digest(encode(template)) and result["grid_sha256"] is None
     assert result["missing_assets"] == ["models", "private_truth", "public_schedule", "study_attestation", "worker_python"]
+
+
+def test_crossed_builder_reconciles_registered_deadlines_loads_and_analysis(tmp_path):
+    reference = 59_041_512_225
+    digest_of = lambda text: digest(text.encode())
+    assets = dict(models="a" * 64, worker_script="b" * 64)
+    host = dict(source_revision="a" * 40, device="cuda", assets=assets)
+    model = dict(manifest_sha256=assets["models"], worker_sha256=assets["worker_script"], device="cuda",
+                 runtime={"torch": "synthetic", "cuda": "12.6"})
+    profile = dict(schema=1, host=host, model=model)
+    public_draft = dict(schema=2, purpose="paired-strict-estimation", schedule="open-loop", blocks=[],
+                        initial=[source(str(i), "1", f"Visible record {i}.", "2020-01-01") for i in range(100)])
+    factors = {}
+    for multiple in (0.5, 1, 2):
+        for load in (0.3, 0.7, 1.2):
+            name = f"{multiple}/{load}"
+            block, family = (digest_of(f"{part}/{name}") for part in ("block", "family"))
+            deadline = round(reference * Fraction(str(multiple)))
+            interval = round(1_000_000_000 / Fraction(str(load)))
+            offers = [dict(id=digest_of(f"{name}/{arrival}"), group=family, question=f"Which value for {name}/{arrival}?",
+                           stratum="stable", arrival=arrival, deadline=arrival + deadline) for arrival in (0, interval)]
+            factors[block] = dict(deadline_multiple=multiple, load_multiple=load, repeat=0)
+            public_draft["blocks"].append(dict(id=block, demands=offers, events=[], source_families=[family],
+                                               window_ns=interval + deadline))
+    draft = dict(id="synthetic-grid", caps=LIMITS | {"certificate_pairs": 0}, independent_groups=9,
+                 reader_output_cap=48, min_alternate_reader_ns=0, seed=17, analysis_seed=29, analysis_draws=1000,
+                 mixture={"stable": 1}, reference_offers_per_second=1, block_factors=factors, repeat_count=1,
+                 deadline_ns=reference, deadline_multiples=[0.5, 1, 2], load_multiples=[0.3, 0.7, 1.2],
+                 execution=dict(wall_seconds=10_000, minimum_output_free_bytes=1))
+    public, registration, request = build(draft, public_draft, profile, "c" * 64)
+    grid = study_grid(public, registration)
+    assert request["status"] == "pending independent approval" and registration["approval"] is None
+    assert request["counts"] == {"cells": 81, "scheduled_arm_offers": 162, "independent_groups": 9}
+    assert len({(tuple(cell["storage"])) for cell in grid}) == 81
+    assert max(len(str(paired_study.block_and_cell(tmp_path, cell)[0].relative_to(tmp_path))) for cell in grid) == 8
+    assert len(registration["contrasts"]) == 13 and len({tuple(pair) for pair in registration["contrasts"]}) == 13
+    assert registration["contrasts"][0] == ["fixed32-independent", "fixed32-restart"]
+    assert ["fixed32-independent", "fixed32-reader"] in registration["contrasts"]
+    assert registration["interaction"] == [list(term) for term in INTERACTION]
+    for position in range(len(NINE_ARMS)):
+        assert {row["order"][position] for row in public["blocks"]} == NINE_ARMS.keys()
+
+    with pytest.raises(ValueError, match="policy roster"):
+        study_grid(public, registration | {"arms": ["fixed32-restart"]})
+    with pytest.raises(ValueError, match="relative deadline"):
+        study_grid(public, registration | {"deadline_ns": 1, "deadline_multiples": [1]})
+    with pytest.raises(ValueError, match="registered load"):
+        study_grid(public, registration | {"reference_offers_per_second": 2})
+    with pytest.raises(ValueError, match="missing or unbalanced"):
+        smaller = deepcopy(public)
+        skipped = smaller["blocks"].pop()["id"]
+        study_grid(smaller, registration | {"independent_groups": 8, "data": registration["data"] |
+                                           {"public_sha256": digest(encode(smaller))},
+                                           "block_factors": {k: v for k, v in factors.items() if k != skipped}})
+    reordered = deepcopy(public)
+    reordered["blocks"][0]["order"].reverse()
+    with pytest.raises(ValueError, match="block order"):
+        study_grid(reordered, registration | {"data": registration["data"] | {"public_sha256": digest(encode(reordered))}})
+    with pytest.raises(ValueError, match=r"runtime\.cuda"):
+        require_pins(model, model | {"runtime": model["runtime"] | {"cuda": "different"}}, "worker differs")
 
 
 def test_paired_yield_and_reader_cuda_use_the_frozen_mixture_and_offer_roster():
@@ -253,3 +319,99 @@ def test_paired_watchdog_checks_completion_and_blocks_concurrent_scoring(tmp_pat
     monkeypatch.setattr(paired_study, "run_owned", lambda *_, **__: 0)
     with pytest.raises(ValueError, match="before sealing every paired cell"):
         paired_study.supervise_study({}, registration, tmp_path, 2, "a" * 64, [])
+
+
+def test_external_execution_inventory_detects_rollback_budget_and_deleted_receipts(tmp_path):
+    out, anchor = tmp_path / "run", tmp_path / "independent-anchor"
+    (out / "executions").mkdir(parents=True)
+    anchor.mkdir()
+    durable_json(out / "grid.json", [])
+    identity = paired_study.execution_identity([], {"execution": {"wall_seconds": 5}}, "a" * 64)
+    initial = ExecutionInventory.initialize(anchor, identity, output_inventory(out))
+    inventory = ExecutionInventory(anchor, identity, initial)
+    inventory.verify(out)
+    record = dict(schema=1, session="b" * 32, seconds=4, grid_sha256=identity["grid_sha256"],
+                  approval_sha256=identity["approval_sha256"])
+    started = inventory.append("start", receipt=record, prior_spent_ns=0)
+    with pytest.raises(ValueError, match="reserved wall cannot be reused"):
+        ExecutionInventory(anchor, identity, started).verify(out)
+    receipt = out / "executions" / (record["session"] + ".json")
+    terminal = record | dict(elapsed_ns=3_000_000_000, exit_code=None, reason="deadline")
+    durable_json(receipt, terminal)
+    head = inventory.append("terminal", receipt=terminal, files=output_inventory(out))
+    ExecutionInventory(anchor, identity, head).verify(out)
+    with pytest.raises(ValueError, match="approved cumulative wall"):
+        inventory.append("start", receipt=record | dict(session="c" * 32, seconds=3), prior_spent_ns=inventory.spent_ns)
+    for change in (None, terminal | {"elapsed_ns": 0}):
+        if change is None:
+            receipt.unlink()
+        else:
+            durable_json(receipt, change)
+        with pytest.raises(ValueError, match="execution inventory changed"):
+            ExecutionInventory(anchor, identity, head).verify(out)
+    durable_json(receipt, terminal)
+    last = anchor / ExecutionInventory.filename(2)
+    last.unlink()
+    with pytest.raises(ValueError, match="trusted checkpoint"):
+        ExecutionInventory(anchor, identity, head)
+
+
+def test_recover_abandoned_parent_charges_full_wall_and_quarantines_uncommitted_blocks(tmp_path):
+    out, anchor = tmp_path / "run", tmp_path / "anchor"
+    (out / "executions").mkdir(parents=True)
+    anchor.mkdir()
+    grid = [{"storage": ["000000", "0"]}]
+    durable_json(out / "grid.json", grid)
+    identity = paired_study.execution_identity(grid, {"execution": {"wall_seconds": 5}}, "b" * 64)
+    initial = ExecutionInventory.initialize(anchor, identity, output_inventory(out))
+    inventory = ExecutionInventory(anchor, identity, initial)
+    session = "a" * 32
+    receipt = dict(schema=1, session=session, seconds=4, grid_sha256=identity["grid_sha256"], approval_sha256="b" * 64)
+    inventory.append("start", receipt=receipt, prior_spent_ns=0)
+    block = out / "b/000000"
+    (block / session).mkdir(parents=True)
+    durable_json(block / "complete.json", {"session": session})
+    durable_json(out / "measurement.json", {"session": session})
+    head = paired_study.recover_execution(out, grid, inventory)
+    restored = ExecutionInventory(anchor, identity, head)
+    restored.verify(out)
+    assert restored.spent_ns == 4_000_000_000
+    assert restored.sessions[session]["usage_unknown"] is True
+    assert (block / session / "abandoned-completion.json").is_file() and not (block / "complete.json").exists()
+    assert not (out / "measurement.json").exists()
+
+
+def test_paired_exposure_rejects_renamed_sibling_partial_family_and_stale_journal(tmp_path):
+    opaque = lambda value: digest(value.encode())
+    block, offer, family, actual, sibling, lineage = (opaque(value) for value in
+                                                       ("block", "renamed-offer", "family", "actual", "sibling", "source"))
+    question = "\u212a is governing?"
+    terms = ["family:" + family, "question:" + opaque(normalize(question)), "source:" + lineage]
+    public = dict(initial=[{"source_id": "source"}], blocks=[dict(id=block, source_families=[family], events=[],
+                     demands=[dict(id=offer, group=family, question=question)])])
+    frame = dict(schema=1, kind="paired-exposure-frame", study="test", public_sha256=digest(encode(public)),
+                 history={}, journal_sha256=digest(encode({})), journal_bindings={}, source_lineages={"source": lineage},
+                 members={actual: dict(partition="paired-final", terms=terms)}, offers={offer: actual})
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    for sister in COHORTS:
+        evidence = dict(schema=1, source=sister, custodian_verified_complete=True, terms=[], member_ids=[],
+                        coverage_reference="synthetic historical coverage test")
+        path = tmp_path / f"{sister}.json"
+        durable_json(path, evidence)
+        frame["history"][sister] = dict(path=path.name, sha256=digest(encode(evidence)))
+    frame_file = tmp_path / "frame.json"
+
+    def verify(value):
+        durable_json(frame_file, value)
+        return verify_paired_exposure(frame_file, digest(encode(value)), journal, public, [{"block": block, "group": block}], "test")
+
+    assert verify(frame)["member_ids"] == [actual]
+    with pytest.raises(ValueError, match="exposed, shared or partial"):
+        verify(frame | {"members": frame["members"] | {sibling: dict(partition="paired-final", terms=terms)}})
+    with pytest.raises(ValueError, match="exposed, shared or partial"):
+        verify(frame | {"members": frame["members"] | {sibling: dict(partition="development", terms=terms)}})
+    with pytest.raises(ValueError, match="journal changed"):
+        verify(frame | {"journal_sha256": "a" * 64})
+    with pytest.raises(ValueError, match="omits a sister-project"):
+        verify(frame | {"history": {}})

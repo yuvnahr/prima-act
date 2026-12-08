@@ -194,11 +194,11 @@ For the legacy WikiFactDiff calibration, freeze, primary and secondary commands,
 
 For the independent paired study, the custodian supplies a frozen public schedule and a separate truth file. The public plan contains only opaque offer and family IDs, questions, source bytes, arrivals, deadlines, edits, retrieval depth, and randomized arm order. The registration pins both files and sets `execution.wall_seconds` and `execution.minimum_output_free_bytes`. The private truth file has schema 1 and an exact offer `cases` map. Each case binds `demand_sha256` to the canonical `[family, question]`, lists sorted governing `sources`, and maps signed-off snapshots to answer aliases, citation support sets and independent provenance. The snapshot key hashes canonical `[source, revision, source_sha256]` triples with `null` for missing revision and hash. Preserve absent or unresolved labels in the analysis bounds.
 
-The registration uses `mode` equal to `estimation` and `status` equal to `frozen`. `data.public_sha256` hashes the canonical public JSON and `data.truth_sha256` hashes the exact private file bytes. Set `independent_groups` from the checked connected history roster, `caps` from the serving limits plus `certificate_pairs`, and the approved `reader_output_cap`, `min_alternate_reader_ns` and optional mixture and analysis settings. `model` pins `manifest_sha256`, `worker_sha256` and `device`. The separate study attestation covers the exact registration and input files and the authorized execution parameters. [Serving limits](../src/prima_act/benchmarks/serve.py) · [Paired study validation](../src/prima_act/benchmarks/paired_study.py)
+Build a current `design_schema` 1 registration with the target Windows host's actual worker profile. The registration pins the complete worker provenance, including the nested runtime, model manifest, worker script, native library, interpreter environments, tokenizer and source tree. The independently approved attestation binds the exact files, parameters and exposure frame. The separate [crossed registration and execution guide](paired-registration.md) defines the build inputs, timing formulas, custody evidence and trusted execution checkpoints.
 
 Use public schedule schema 2 for the crossed study. Each block's frozen `order` contains the registered arm IDs and supplies the same offers and edits to every arm. Depth comes from each arm ID. The five fixed32 controls isolate retry stages. Full100 repeats restart and independent reuse, and `prefix-c` applies C's adaptive retrieval under the shared strict serving policy. Set `ranked_context_control` in the registration and include `fixed32-ranked-context` in every block to compare with a conventional retrieve–generate–cite policy. The scorer estimates the reuse-by-depth interaction on each common offer and retains bounded outcomes for incomplete blocks. The narrow schema 1 design takes a single `retrieval` per block and five policy IDs. [Crossed estimation template](../configs/final-estimation-template-v2.json)
 
-Run the unsigned template preflight from a fresh clone to list the planned arms and missing inputs. When the custodian has frozen a public roster, the preflight below also prints the exact grid commitment, independent group count, per-arm offers, scheduled windows and registered wall and output requirements. Asset presence and the preparation reference help plan the host. The preflight does not read private truth or start a model. Eligibility is verified by the separate authorized execution gate.
+Run the unsigned template preflight from a fresh clone to list the planned arms and missing inputs. For a frozen roster, preflight adds the grid commitment, connected-group count, per-arm offers, scheduled windows and registered wall and output requirements. It verifies the raw digest of a supplied truth file. Truth decoding occurs during explicit offline scoring. Model startup and independently approved eligibility checks have separate commands.
 
 ```powershell
 & $controller -m prima_act.benchmarks paired-study --plan-only --registration configs/final-estimation-template-v2.json
@@ -211,7 +211,7 @@ $paired = @('-m', 'prima_act.benchmarks', 'paired-study', '--public', $publicSch
 & $controller @paired --plan-only
 ```
 
-Wait for independent authorization before the next commands. A Windows Job Object supervises all model descendants. Choose an allocated duration within the approved cumulative wall. Exit 124 indicates expiration. The planned grid retains all offers; incomplete arm blocks retain their partial journals. To resume, reuse the same inputs, approval and output directory with a new allocation within the remaining wall. Recovery repeats all arms in the interrupted block and carries forward completed blocks with their separate session identities. After the controller exits, `--audit-only` regenerates the audited report and counts incomplete blocks in the offer denominator.
+Wait for independent authorization before the next commands. Use the independently verified exposure inputs and trusted execution anchor described in the crossed registration guide. The Windows Job Object supervises the model process tree. Choose an allocation within the approved cumulative wall. Exit 124 indicates deadline or operator stop. Recovery repeats all arms in an interrupted block and carries forward only previously committed complete blocks. Use `--verify-execution` for read-only checks. `--audit-only` commits irreversible scoring closure before decoding truth and counts all scheduled offers, including incomplete blocks.
 
 Finish any measurement recovery before `--audit-only`. The audit seals the available completed blocks and the expected truth digest in `scoring-input.json` before reading private truth. The seal closes the run to further inference, including if scoring is interrupted. Rerun `--audit-only` to finish scoring from the same closure.
 
@@ -223,8 +223,13 @@ New B10 results use `factorial-connected-v2`. The analysis keeps repeats togethe
 
 ```powershell
 $authorization = @('--study-attestation', $approvedScope, '--study-attestation-sha256', $trustedScopeSha256)
-& $controller @paired @authorization --wall-seconds $allocatedSeconds
-& $controller @paired @authorization --audit-only
+$custody = @('--exposure-registry', $reviewedFrame, '--development-use-journal', $useJournal,
+    '--execution-anchor', $independentAnchor)
+& $controller @paired @authorization @custody --init-execution-anchor
+# Obtain $trustedHead from the custodian after initialization and after each state-changing call.
+& $controller @paired @authorization @custody --execution-anchor-sha256 $trustedHead --wall-seconds $allocatedSeconds
+& $controller @paired @authorization @custody --execution-anchor-sha256 $trustedHead --verify-execution
+& $controller @paired @authorization @custody --execution-anchor-sha256 $trustedHead --audit-only
 ```
 
 Later authorized historical confirmation continues to use the original endpoint and registration. Run this command only after the independent historical confirmation gates have cleared. Set a separate private target for the repeat.

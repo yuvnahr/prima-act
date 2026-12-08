@@ -21,7 +21,7 @@ from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
 from prima_act.benchmarks.trace_audit import audit_trace
 from prima_act.native import Native
 from prima_act.prefix_replay import stage_features, stage_probability
-from prima_act.wire import digest, encode
+from prima_act.wire import digest, encode, read_json
 
 
 RECORDS = [source(f"s{i:03}", "1", "Service profile is P1." if not i else f"Distractor {i}.", "2022-01-01")
@@ -113,7 +113,7 @@ def truth(_demand, latest, _eligible):
     return dict(aliases=["P2" if "new-0" in latest else "P1"], support_sets=[[citation(latest["s000"])]])
 
 
-def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
+def crossed_fixture():
     class Reader(Model):
         def reader_ids(self, prompt):
             return list(range(self.count(prompt)))
@@ -129,15 +129,20 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
                                window_ns=demand["deadline"], order=[*paired_study.CROSSED_ARMS, "fixed32-ranked-context"])])
     record = RECORDS[0]
     snapshot = digest(encode([[record["source_id"], record["revision"], record["sha256"]]]))
-    truth_path = tmp_path / "truth.json"
     gold = truth(demand, {record["source_id"]: record}, None) | {"provenance": "synthetic independent scoring fixture"}
     private = dict(schema=1, cases={offer: dict(demand_sha256=digest(encode([family, demand["question"]])),
                                                sources=[record["source_id"]], by_snapshot={snapshot: gold})})
-    truth_path.write_bytes(encode(private))
     registration = dict(mode="estimation", status="frozen", model=Model.provenance, reader_output_cap=48,
                         min_alternate_reader_ns=0, independent_groups=1, caps=dict(CAPS, certificate_pairs=0),
                         ranked_context_control=True,
                         data={"public_sha256": digest(encode(public)), "truth_sha256": digest(encode(private))})
+    return public, registration, private, Reader
+
+
+def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
+    public, registration, private, Reader = crossed_fixture()
+    truth_path = tmp_path / "truth.json"
+    truth_path.write_bytes(encode(private))
     grid = paired_study.study_grid(public, registration)
     cells.seal(tmp_path, "grid.json", grid)
     sessions = tmp_path / "executions"
@@ -151,6 +156,94 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
     assert report["depth_by_reuse"]["bounds"] == [0, 0]
     assert all(row["ties"] == 1 and row["outcomes"]["candidate"]["strict"] == 1 for row in report["estimates"])
     assert {row["candidate"] for row in report["estimates"] if row["reference"] == "ranked-context"} == {"restart", "independent"}
+    assert report["execution"]["status"] == "historical-content-only"
+    assert not (tmp_path / "report.json").exists()
+
+
+def test_crossed_anchored_windows_watchdog_restarts_interrupted_arm_eight(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import sys
+
+    from prima_act.benchmarks.data import file_hash
+    from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
+    from prima_act.benchmarks.quick_process import run_owned
+
+    if os.name != "nt":
+        pytest.skip("paired measured watchdog requires Windows Job Objects")
+    public, registration, private, _ = crossed_fixture()
+    block = public["blocks"][0]
+    block["order"] = next(orders([block], 17))[1]
+    registration["data"]["public_sha256"] = digest(encode(public))
+    registration.update(design_schema=1, public_schedule_schema=2, arms=list(NINE_ARMS), estimand="STRICT-REUSE-DELIVERY-v1",
+                        superiority_margin=None, contrasts=contrast_registration(), interaction=[list(term) for term in INTERACTION],
+                        analysis_seed=29, analysis_draws=10, mixture={"stable": 1}, seed=17, reference_offers_per_second=1,
+                        deadline_ns=750_000_000, deadline_multiples=[1], load_multiples=[1], repeat_count=1,
+                        block_factors={block["id"]: dict(load_multiple=1, deadline_multiple=1, repeat=0)},
+                        execution=dict(wall_seconds=70, minimum_output_free_bytes=1))
+    out, anchor = tmp_path / "run é", tmp_path / "independent witness"
+    public_path, registration_path, truth_path = (tmp_path / name for name in ("public.json", "registration.json", "truth.json"))
+    for path, data in ((public_path, public), (registration_path, registration), (truth_path, private)):
+        path.write_bytes(encode(data))
+    approval = "a" * 64
+    initial = paired_study.initialize_execution(public, registration, out, approval, anchor)["head_sha256"]
+    test_folder = str(Path(__file__).resolve().parent)
+    script = f"""import sys
+from pathlib import Path
+from time import sleep
+sys.path.insert(0, {test_folder!r})
+from test_certificate import crossed_fixture, Serving, Native, paired_study
+from prima_act.wire import read_json
+public, registration, out, anchor = map(Path, sys.argv[1:5])
+public, registration = read_json(public.read_bytes()), read_json(registration.read_bytes())
+session, head, approval, stop = sys.argv[5:]
+paired_study.verify_execution(public, registration, out, approval, anchor, head, active_session=session)
+original = paired_study.materialize_cell
+def cell(path, spec, *args, **kwargs):
+    if spec['storage'][1] == '7' and stop == 'yes':
+        (out / 'stop.request').touch()
+        sleep(60)
+    return original(path, spec, *args, **kwargs)
+paired_study.materialize_cell = cell
+paired_study.run_study(public, registration, out, Serving(crossed_fixture()[3](), Native()), session)
+"""
+    modes = iter(("yes", "no"))
+
+    def launch(_argv, deadline, log, **kwargs):
+        active, = (row for row in (read_json(p.read_bytes()) for p in (out / "executions").glob("*.json"))
+                   if "exit_code" not in row)
+        head = file_hash(sorted(anchor.glob("*.json"))[-1])
+        return run_owned([sys.executable, "-c", script, public_path, registration_path, out, anchor,
+                          active["session"], head, approval, next(modes)], deadline, log, **kwargs)
+
+    monkeypatch.setattr(paired_study, "run_owned", launch)
+    with pytest.raises(SystemExit) as stopped:
+        paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=initial)
+    assert stopped.value.code == 124
+    assert (out / "stop.request").is_file()
+    (out / "stop.request").unlink()
+    first_head = file_hash(sorted(anchor.glob("*.json"))[-1])
+    partial = paired_study.verify_execution(public, registration, out, approval, anchor, first_head)
+    assert partial["status"] == "interrupted" and partial["audited_cells"] == 0 and partial["sessions"] == 1
+    first_session, = (out / "b/000000").iterdir()
+    assert len(list(first_session.glob("*/sealed.json"))) == 7
+    result = paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=first_head)
+    options = dict(approval=approval, anchor=anchor, trusted_head=result["head_sha256"])
+    marker = out / "measurement.json"
+    raw = marker.read_bytes()
+    marker.unlink()
+    with pytest.raises(ValueError, match="execution inventory changed"):
+        paired_study.audit_study(public, registration, truth_path, out, **options)
+    marker.write_bytes(raw)
+    report = paired_study.audit_study(public, registration, truth_path, out, **options)
+    assert report["execution"]["status"] == "complete" and report["execution"]["sessions"] == 2
+    assert report["audited_cells"] == 9 and len(report["estimates"]) == 13 and report["depth_by_reuse"]["bounds"] == [0, 0]
+    options["trusted_head"] = report["execution"]["head_sha256"]
+    assert paired_study.audit_study(public, registration, truth_path, out, **options) == report
+    receipt = out / "executions" / (first_session.name + ".json")
+    receipt.unlink()
+    with pytest.raises(ValueError, match="execution inventory changed"):
+        paired_study.audit_study(public, registration, truth_path, out, **options)
 
 
 def test_ranked_context_skips_large_passages_and_cites_the_exact_fitting_version():

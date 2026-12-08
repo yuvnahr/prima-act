@@ -19,7 +19,10 @@ from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
 from .musique import musique_panel, musique_report, retained_train
 from .packing import ORDERS
-from .paired_study import audit_study, run_study, study_preflight, supervise_study
+from .paired_exposure import verify_paired_exposure
+from .paired_registration import host_identity, require_pins
+from .paired_study import (audit_study, initialize_execution, run_study, study_grid, study_lock, study_preflight,
+                           supervise_study, verify_execution)
 from .natural import natural_panel
 from .natural_review import REVIEW_MANIFEST, replay_settings_sha256, verify_study_natural
 from .pilot import model_check, pilot, wiki_labels
@@ -70,6 +73,16 @@ def authorize_protected(args):
     identity = attested_stage(approved, root, "protected replay and exclusions", portable_sha256=None)
     if name == "paired-study":
         require(approved["mode"] == "estimation", "paired-strict study needs its own estimation authorization")
+        registration = read_json(args.registration.read_bytes())
+        public = read_json(args.public.read_bytes())
+        grid = study_grid(public, registration)
+        if registration.get("design_schema") == 1:
+            verify_paired_exposure(args.exposure_registry, identity["identity_frame_sha256"], args.development_use_journal,
+                                   public, grid, approved["plan"]["id"])
+        if args.wall_seconds is not None:
+            require(registration.get("design_schema") == 1 and registration.get("host") and args.library,
+                    "measured paired estimation requires a crossed registration built for the exact host")
+            require_pins(registration["host"], host_identity(args), "measured host differs from the registration")
     if name == "primary":
         registration = read_json(args.registration.read_bytes())
         require((registration["inference"] == "estimation_only") == (approved["mode"] == "estimation"),
@@ -277,7 +290,7 @@ def with_model(commands, name, description, *, offline_plan=False):
     return command
 
 
-def main(*, paired_session=None):
+def main(*, paired_session=None, paired_anchor_head=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     cache = commands.add_parser("datasets", help="acquire or verify the shared public dataset cache")
@@ -357,7 +370,12 @@ def main(*, paired_session=None):
     paired_mode = paired.add_mutually_exclusive_group()
     paired_mode.add_argument("--plan-only", action="store_true")
     paired_mode.add_argument("--audit-only", action="store_true")
+    paired_mode.add_argument("--init-execution-anchor", action="store_true")
+    paired_mode.add_argument("--verify-execution", action="store_true")
     paired_mode.add_argument("--wall-seconds", type=int)
+    paired.add_argument("--execution-anchor", type=Path, help="execution ledger independently retained outside the run directory")
+    paired.add_argument("--execution-anchor-sha256", help="latest head digest obtained from the independent custodian")
+    add_transfer_exposure_arguments(paired)
     calibrate = with_model(commands, "calibrate", "check PrefixRisk harm on disjoint calibration groups")
     calibrate.add_argument("--prepared", type=Path, required=True)
     audit_calibration = commands.add_parser("audit-calibration", help="replay PrefixRisk calibration without model inference")
@@ -430,6 +448,9 @@ def main(*, paired_session=None):
         "public", "truth", "out", "worker_python", "models", "device"
     )):
         parser.error("paired execution or audit needs --public, --truth, --out, --worker-python, --models and --device")
+    if args.command == "paired-study" and not any((args.plan_only, args.audit_only, args.init_execution_anchor,
+                                                   args.verify_execution, args.wall_seconds is not None)):
+        parser.error("select an explicit paired-study operation")
     try:
         authorization = authorize_protected(args)
         transfer_binding, schedule = protected_transfer(args, authorization)
@@ -488,11 +509,19 @@ def main(*, paired_session=None):
         elif args.command == "paired-study" and paired_session is None:
             public = read_json(args.public.read_bytes())
             registration = read_json(args.registration.read_bytes())
+            approval, anchor, head = args.study_attestation_sha256, args.execution_anchor, args.execution_anchor_sha256
             if args.audit_only:
-                result = audit_study(public, registration, args.truth, args.out)
+                result = audit_study(public, registration, args.truth, args.out, approval=approval, anchor=anchor, trusted_head=head)
+            elif args.init_execution_anchor:
+                result = initialize_execution(public, registration, args.out, approval, anchor)
+            elif args.verify_execution:
+                require(anchor and (anchor / "study.lock").is_file() and (args.out / "study.lock").is_file(),
+                        "execution status requires an initialized output and anchor")
+                with study_lock(args.out), study_lock(anchor):
+                    result = verify_execution(public, registration, args.out, approval, anchor, head)
             else:
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
-                                         args.study_attestation_sha256, sys.argv[1:])
+                                         approval, sys.argv[1:], anchor=anchor, trusted_head=head)
         elif args.command == "beir":
             protected_scope = inference_scope(args, transfer_binding, f"BEIR {args.name}")
             inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule,
@@ -503,6 +532,11 @@ def main(*, paired_session=None):
                                           live_stride=args.live_stride, profile=args.timing_profile, protected_scope=protected_scope)
             result = {key: receipt[key] for key in ("queries", "corpus", "fixtures")}
         else:
+            if args.command == "paired-study":
+                registration = read_json(args.registration.read_bytes())
+                require(paired_session is not None and paired_anchor_head is not None, "paired worker requires its owned execution session")
+                verify_execution(read_json(args.public.read_bytes()), registration, args.out, args.study_attestation_sha256,
+                                 args.execution_anchor, paired_anchor_head, active_session=paired_session)
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with serving_worker(args) as worker:
                 if args.command == "calibrate":
@@ -543,8 +577,8 @@ def main(*, paired_session=None):
                         result = {key: receipt[key] for key in ("cases", "natural_cases", "totals")}
                     else:
                         registration = read_json(args.registration.read_bytes())
-                        if registration["status"] != "frozen" or registration["model"] != worker.provenance:
-                            raise ValueError("model or registration differs from the frozen campaign")
+                        require(registration["status"] == "frozen", "serving requires a frozen campaign registration")
+                        require_pins(registration["model"], worker.provenance, "model differs from the frozen campaign")
                         if args.command == "primary":
                             result = run_primary(args.prepared, registration, args.out, serving)
                         elif args.command == "paired-study":

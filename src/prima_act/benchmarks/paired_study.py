@@ -1,8 +1,9 @@
 """Plan and execute the primary paired strict-reuse estimation study."""
 
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
+import json
 from math import isclose, isfinite
 import os
 from pathlib import Path
@@ -17,6 +18,9 @@ from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
 from .data import connected_groups, file_hash, normalize, validate_source
 from .packing import RANKED_CONTEXT
+from .paired_design import CROSSED_ARMS, INTERACTION, NINE_ARMS, POLICIES, paired_contrasts, validate_design
+from .paired_inventory import ExecutionInventory, durable_json, output_inventory, path_pair
+from .paired_registration import require_pins
 from .quick_plan import V2_POLICY
 from .quick_process import NS, monotonic_clock, run_owned
 from .scoring import strict_observation
@@ -24,11 +28,6 @@ from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
 
 
-POLICIES = {"restart": None, "coupled": "legacy", "independent": "independent-v2",
-            "reader": "reader-only-v2", "retrieval": "retrieval-only-v2"}
-CROSSED_ARMS = ({f"fixed32-{policy}": ("fixed32", policy) for policy in POLICIES}
-                | {f"full100-{policy}": ("full100", policy) for policy in ("restart", "independent")}
-                | {"prefix-c": ("prefix", "c")})
 OPAQUE = re.compile(r"[0-9a-f]{64}")
 SCORING_SEAL = "scoring-input.json"
 
@@ -56,7 +55,7 @@ def study_grid(public, registration):
     context_control = registration.get("ranked_context_control", False)
     require(type(context_control) is bool and (crossed or not context_control), "ranked context needs the crossed study schema")
     if context_control:
-        roster = roster | {"fixed32-ranked-context": ("fixed32", "ranked-context")}
+        roster = NINE_ARMS
     block_fields = {"id", "demands", "events", "order", "source_families", "window_ns", "seed"}
     if not crossed:
         block_fields.add("retrieval")
@@ -88,12 +87,14 @@ def study_grid(public, registration):
     groups = connected_groups([row["id"] for row in blocks], histories)
     expected_groups = registration["independent_groups"]
     require(type(expected_groups) is int and len(set(groups.values())) == expected_groups, "independent study groups differ from the plan")
+    validate_design(public, registration, roster, groups)
 
     result = []
     corpus_pin, registration_pin = digest(encode(records)), digest(encode(registration))
-    for block in blocks:
+    compact = "design_schema" in registration
+    for block_index, block in enumerate(blocks):
         name, offers, events = block["id"], block["demands"], block["events"]
-        for arm_key in block["order"]:
+        for position, arm_key in enumerate(block["order"]):
             depth, policy = roster[arm_key] if crossed else (block["retrieval"], arm_key)
             selected = POLICIES.get(policy)
             settings = dict(V2_POLICY, min_reader_ns=registration["min_alternate_reader_ns"], strict_reuse=selected is not None)
@@ -107,6 +108,8 @@ def study_grid(public, registration):
                                reader_output_cap=registration["reader_output_cap"], certificate=configuration(arm, caps),
                                registration_sha256=registration_pin, corpus_sha256=corpus_pin,
                                settings={}, worker="registered", source_window_ns=block["window_ns"], drain=False))
+            if compact:
+                result[-1]["storage"] = [f"{block_index:06x}", str(position)]
     return result
 
 
@@ -144,6 +147,14 @@ def study_preflight(args):
     for cell in grid:
         offers[cell["key"].removeprefix(cell["block"] + "-")] += len(cell["demands"])
     execution = registration.get("execution", {})
+    if args.truth and args.truth.is_file():
+        require(file_hash(args.truth) == registration["data"]["truth_sha256"], "private truth bytes differ from the registration")
+    if host := registration.get("host"):
+        provided = {name: path for name, path in (("models", args.models), ("worker_python", args.worker_python),
+                                                 ("library", library)) if path and Path(path).is_file()}
+        require_pins({name: host["assets"][name] for name in provided},
+                     {name: file_hash(path) for name, path in provided.items()}, "provided host assets differ from the registration")
+        require(not args.device or args.device == host["device"], "provided device differs from the registered host")
     return result | dict(status="public schedule verified", schedule=public["schedule"], cells=len(grid),
                          offers=sum(offers.values()), offers_by_arm=dict(sorted(offers.items())),
                          independent_groups=registration["independent_groups"], grid_sha256=digest(encode(grid)),
@@ -195,18 +206,8 @@ def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
         cohort = by_arm[row["arm"]["retrieval"], row["arm_name"]]
         require(row["block"] not in cohort, "duplicate paired study cell")
         cohort[row["block"]] = row
-    depths = sorted({depth for depth, _ in by_arm})
-    comparisons = (("restart", "independent"), ("restart", "reader"), ("restart", "coupled"),
-                   ("restart", "retrieval"), ("reader", "independent"), ("coupled", "independent"))
-    contrasts = [((depth, reference), (depth, candidate)) for reference, candidate in comparisons for depth in depths
-                 if (depth, reference) in by_arm and (depth, candidate) in by_arm]
-    if ("prefix", "c") in by_arm:
-        contrasts += [(("fixed32", policy), ("full100", policy)) for policy in ("restart", "independent")]
-        contrasts += [((depth, "restart"), ("prefix", "c")) for depth in ("fixed32", "full100")]
-    if ("fixed32", "ranked-context") in by_arm:
-        contrasts += [(("fixed32", "ranked-context"), ("fixed32", policy)) for policy in ("restart", "independent")]
     output = []
-    for base, target in contrasts:
+    for base, target in paired_contrasts(by_arm):
         retrieval, reference = base
         target_depth, candidate = target
         require(by_arm[base].keys() == by_arm[target].keys(), "unmatched paired blocks")
@@ -271,8 +272,7 @@ def paired_estimates(grid, scores, *, weights=None, draws=1000, seed=20261201):
 def depth_by_reuse(grid, scores, *, weights, draws, seed):
     """Estimate the same-offer Full100 reuse effect minus the fixed32 effect."""
     cells = {(spec["block"], spec["arm"]["retrieval"], spec["arm_name"]): spec for spec in grid}
-    endpoints = (("fixed32", "restart", 1), ("fixed32", "independent", -1),
-                 ("full100", "restart", -1), ("full100", "independent", 1))
+    endpoints = [(*NINE_ARMS[arm], sign) for arm, sign in INTERACTION]
     rows = []
     for (block, depth, name), base in cells.items():
         if (depth, name) != ("fixed32", "restart"):
@@ -300,13 +300,13 @@ def depth_by_reuse(grid, scores, *, weights, draws, seed):
 
 @contextmanager
 def study_lock(out):
-    if os.name == "nt":
-        import msvcrt
-
-        with (out / "study.lock").open("a+b") as lock:
+    with (out / "study.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            yield
-    else:
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
 
@@ -315,7 +315,58 @@ def require_unscored(out):
             "study measurement closed for offline scoring")
 
 
-def supervise_study(public, registration, out, seconds, approval_sha256, argv):
+def execution_identity(grid, registration, approval):
+    return dict(grid_sha256=digest(encode(grid)), approval_sha256=approval,
+                maximum_ns=registration["execution"]["wall_seconds"] * NS)
+
+
+def initialize_execution(public, registration, out, approval, anchor):
+    require(registration.get("design_schema") == 1, "execution commitments require a current crossed registration")
+    out, anchor = path_pair(out, anchor)
+    grid = study_grid(public, registration)
+    out.mkdir(parents=True, exist_ok=True)
+    anchor.mkdir(parents=True, exist_ok=True)
+    with study_lock(out), study_lock(anchor):
+        require_unscored(out)
+        require(not output_inventory(out) and not list(anchor.glob("*.json")),
+                "execution anchor requires a fresh output and fresh independent anchor")
+        durable_json(out / "grid.json", grid)
+        head = ExecutionInventory.initialize(anchor, execution_identity(grid, registration, approval), output_inventory(out))
+    return dict(status="execution-anchor-initialized", head_sha256=head)
+
+
+def recover_execution(out, grid, inventory):
+    """Under both leases, retain orphaned work and charge the full lost reservation."""
+    active = inventory.active
+    session = active["session"]
+    files = output_inventory(out)
+    require(all(files.get(path) == pin for path, pin in inventory.files.items()),
+            "interrupted execution changed already committed evidence")
+    blocks = {block_and_cell(out, spec)[0].relative_to(out).as_posix() for spec in grid}
+    receipt = f"executions/{session}.json"
+    for relative in files.keys() - inventory.files.keys():
+        if relative in ("measurement.json", receipt, f"executions/{session}.log", f"executions/{session}.measurement.json"):
+            continue
+        parts = relative.split("/", 3)
+        key = "/".join(parts[:2])
+        require(len(parts) >= 3 and key in blocks and (parts[2] in {session, "complete.json"} or
+                                                      parts[2].startswith(".complete.json.") and parts[2].endswith(".partial")),
+                "abandoned execution has unaccounted artifacts")
+    for block in blocks:
+        relative = f"{block}/complete.json"
+        if relative in files and relative not in inventory.files:
+            marker = out / relative
+            require(read_json(marker.read_bytes())["session"] == session, "uncommitted block refers to another execution")
+            marker.replace(marker.parent / session / "abandoned-completion.json")
+    if "measurement.json" in files and "measurement.json" not in inventory.files:
+        (out / "measurement.json").replace(out / "executions" / f"{session}.measurement.json")
+    terminal = active | dict(elapsed_ns=active["seconds"] * NS, exit_code=None,
+                             reason="parent-lost-reservation-charged", usage_unknown=True)
+    durable_json(out / receipt, terminal)
+    return inventory.append("terminal", receipt=terminal, files=output_inventory(out))
+
+
+def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
@@ -329,16 +380,30 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv):
     grid = study_grid(public, registration)
     out.mkdir(parents=True, exist_ok=True)
     require(disk_usage(out).free >= free, "study output volume lacks the approved headroom")
-    with study_lock(out):
+    with ExitStack() as locks:
+        locks.enter_context(study_lock(out))
         require_unscored(out)
         sealed_grid = out / "grid.json"
         require(not sealed_grid.exists() or sealed_grid.read_bytes() == encode(grid), "study resume changes the sealed schedule")
-        seal(out, "grid.json", grid)
+        anchored = registration.get("design_schema") == 1
+        inventory = None
+        if anchored:
+            out, anchor = path_pair(out, anchor)
+            locks.enter_context(study_lock(anchor))
+            inventory = ExecutionInventory(anchor, execution_identity(grid, registration, approval_sha256), trusted_head)
+            require(inventory.closure is None, "study measurement closed for offline scoring")
+            if inventory.active:
+                recovered = recover_execution(out, grid, inventory)
+                print(json.dumps(dict(status="recovered-abandoned-reservation", head_sha256=recovered)), flush=True)
+            inventory.verify(out)
+            require(not (out / "measurement.json").exists(), "paired measurement has already completed")
+        else:
+            seal(out, "grid.json", grid)
         sessions = out / "executions"
         sessions.mkdir(exist_ok=True)
         grid_sha256 = digest(encode(grid))
-        spent = 0
-        for path in sessions.glob("*.json"):
+        spent = inventory.spent_ns if inventory else 0
+        for path in () if inventory else sessions.glob("*.json"):
             previous = read_json(path.read_bytes())
             elapsed = previous.get("elapsed_ns", previous["seconds"] * NS)
             require(previous["schema"] == 1 and previous["session"] == path.stem and previous["grid_sha256"] == grid_sha256
@@ -348,35 +413,102 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv):
         require(spent + seconds * NS <= maximum * NS, "recovery would exceed the approved cumulative wall")
         session = uuid4().hex
         record = dict(schema=1, session=session, seconds=seconds, grid_sha256=grid_sha256, approval_sha256=approval_sha256)
-        seal(sessions, session + ".json", record)
-        code = f"from prima_act.benchmarks.__main__ import main; main(paired_session={session!r})"
+        if inventory:
+            complete = {spec["block"] for spec, _ in completed_cells(out, grid, sessions=inventory.sessions)}
+            pending = [spec for spec in grid if spec["block"] not in complete]
+            record.update(planned_blocks=sorted({spec["block"] for spec in pending}),
+                          planned_offers=sorted({offer["id"] for spec in pending for offer in spec["demands"]}))
+        started_head = inventory.append("start", receipt=record, prior_spent_ns=spent) if inventory else None
+        durable_json(sessions / (session + ".json"), record)
+        code = ("from prima_act.benchmarks.__main__ import main; "
+                f"main(paired_session={session!r}, paired_anchor_head={started_head!r})")
         usage = {}
         status = None
+        reason = "launch-or-verification-failed"
         try:
-            status = run_owned([sys.executable, "-B", "-c", code, *argv], start + seconds * NS,
-                               sessions / (session + ".log"), clock=clock, usage=usage)
+            worker_deadline = start + seconds * NS - (min(2 * NS, seconds * NS // 10) if inventory else 0)
+            status = run_owned([sys.executable, "-B", "-c", code, *argv], worker_deadline,
+                               sessions / (session + ".log"), clock=clock, usage=usage,
+                               cancelled=lambda: anchored and (out / "stop.request").is_file())
             if status == 0:
                 measurement = out / "measurement.json"
                 require(measurement.is_file() and read_json(measurement.read_bytes()) ==
                         dict(session=session, grid_sha256=grid_sha256, cells=len(grid)),
                         "worker exited before sealing every paired cell")
+            if inventory:
+                require(usage.get("remaining_job_processes") == 0, "paired watchdog could not verify process cleanup")
+            reason = "operator-stop" if anchored and (out / "stop.request").is_file() else (
+                "deadline" if status is None else "exited")
         finally:
-            seal(sessions, session + ".json", record | dict(elapsed_ns=clock() - start, exit_code=status, **usage))
+            files = output_inventory(out) if inventory else None
+            if inventory and (reason == "launch-or-verification-failed" or clock() >= start + seconds * NS):
+                status = None if status is None else 1
+                if reason != "launch-or-verification-failed":
+                    reason = "cleanup-budget-exceeded"
+            terminal = record | dict(elapsed_ns=clock() - start, exit_code=status, reason=reason, **usage)
+            durable_json(sessions / (session + ".json"), terminal)
+            if inventory:
+                files[f"executions/{session}.json"] = digest(encode(terminal))
+                head = inventory.append("terminal", receipt=terminal, files=files)
+                if status != 0:
+                    print(json.dumps(dict(status=reason, head_sha256=head)), flush=True)
     if status != 0:
         raise SystemExit(124 if status is None else status)
-    return dict(status="measurement-sealed", grid_sha256=record["grid_sha256"], execution=session,
-                next="run paired-study with --audit-only for the offline truth join")
+    result = dict(status="measurement-sealed", grid_sha256=record["grid_sha256"], execution=session,
+                  next="run paired-study with --audit-only for the offline truth join")
+    return result | {"head_sha256": head} if inventory else result
 
 
-def completed_cells(out, grid):
+def verify_execution(public, registration, out, approval, anchor, trusted_head, *, active_session=None, close=False):
+    out, anchor = path_pair(out, anchor)
+    grid = study_grid(public, registration)
+    identity = execution_identity(grid, registration, approval)
+    inventory = ExecutionInventory(anchor, identity, trusted_head)
+    if active_session:
+        path = out / "executions" / (active_session + ".json")
+        require(inventory.active is not None and inventory.active["session"] == active_session
+                and path.read_bytes() == encode(inventory.active), "worker does not own an anchored active session")
+        return None
+    inventory.verify(out)
+    completed = list(completed_cells(out, grid, sessions=inventory.sessions))
+    measurement = out / "measurement.json"
+    complete = False
+    if measurement.exists():
+        row = read_json(measurement.read_bytes())
+        terminal = inventory.sessions.get(row["session"], {})
+        require(row == dict(session=row["session"], grid_sha256=identity["grid_sha256"], cells=len(grid))
+                and len(completed) == len(grid) and terminal.get("exit_code") == 0
+                and terminal.get("remaining_job_processes") == 0,
+                "measurement completion disagrees with the execution inventory")
+        complete = True
+    if close and inventory.closure is None:
+        inventory.append("close", truth_sha256=registration["data"]["truth_sha256"])
+    if inventory.closure:
+        require(inventory.closure["truth_sha256"] == registration["data"]["truth_sha256"], "scoring closure truth identity differs")
+    return dict(status="complete" if complete else "interrupted", head_sha256=inventory.head,
+                measurement_head_sha256=inventory.closure["prior"] if inventory.closure else inventory.head,
+                scoring_closed=inventory.closure is not None, cumulative_wall_ns=inventory.spent_ns,
+                sessions=len(inventory.sessions), audited_cells=len(completed), planned_cells=len(grid))
+
+
+def block_and_cell(out, spec):
+    if "storage" in spec:
+        block, cell = spec["storage"]
+        require(re.fullmatch(r"[0-9a-f]{6,}", block) and re.fullmatch(r"[0-8]", cell), "invalid compact cell path")
+        return out / "b" / block, cell
+    return out / "blocks" / spec["block"], spec["key"]
+
+
+def completed_cells(out, grid, *, sessions=None):
     for spec in grid:
-        block = out / "blocks" / spec["block"]
+        block, directory = block_and_cell(out, spec)
         if (block / "complete.json").is_file():
             marker = read_json((block / "complete.json").read_bytes())
             require(marker.keys() == {"session", "cells"} and re.fullmatch(r"[0-9a-f]{32}", marker["session"])
                     and marker["cells"].keys() == {row["key"] for row in grid if row["block"] == spec["block"]},
                     "complete block has a different session or policy scope")
-            cell = block / marker["session"] / spec["key"]
+            require(sessions is None or marker["session"] in sessions, "complete block is orphaned from the execution inventory")
+            cell = block / marker["session"] / directory
             require(file_hash(cell / "sealed.json") == marker["cells"][spec["key"]]
                     and (cell / "inputs.json").read_bytes() == encode(spec), "completed paired cell changed")
             yield spec, cell
@@ -385,8 +517,8 @@ def completed_cells(out, grid):
 def run_study(public, registration, out, serving, session):
     require_unscored(out)
     grid = study_grid(public, registration)
-    require(serving.worker.provenance == registration["model"] and serving.output_cap == registration["reader_output_cap"],
-            "worker and reader caps differ from the estimation registration")
+    require_pins(registration["model"], serving.worker.provenance, "worker differs from the estimation registration")
+    require(serving.output_cap == registration["reader_output_cap"], "reader cap differs from the estimation registration")
     require((out / "grid.json").read_bytes() == encode(grid), "execution differs from the durable study plan")
     receipt = read_json((out / "executions" / (session + ".json")).read_bytes())
     require(receipt["session"] == session and receipt["grid_sha256"] == digest(encode(grid)) and "exit_code" not in receipt,
@@ -396,11 +528,12 @@ def run_study(public, registration, out, serving, session):
     for spec in grid:
         if spec["key"] not in complete:
             groups[spec["block"]].append(spec)
-    for block_id, specs in groups.items():
-        block = out / "blocks" / block_id
+    for specs in groups.values():
+        block, _ = block_and_cell(out, specs[0])
         cells = {}
         for spec in specs:
-            path = block / session / spec["key"]
+            _, directory = block_and_cell(out, spec)
+            path = block / session / directory
             materialize_cell(path, spec, public["initial"], serving)
             cells[spec["key"]] = file_hash(path / "sealed.json")
         seal(block, "complete.json", dict(session=session, cells=cells))
@@ -437,17 +570,25 @@ def study_labels(truth, grid):
     return label
 
 
-def audit_study(public, registration, truth, out):
-    with study_lock(out):
-        return score_study(public, registration, truth, out)
+def audit_study(public, registration, truth, out, *, approval=None, anchor=None, trusted_head=None):
+    with ExitStack() as locks:
+        locks.enter_context(study_lock(out))
+        execution = {"status": "historical-content-only"}
+        if registration.get("design_schema") == 1:
+            out, anchor = path_pair(out, anchor)
+            locks.enter_context(study_lock(anchor))
+            execution = verify_execution(public, registration, out, approval, anchor, trusted_head, close=True)
+        return score_study(public, registration, truth, out, execution=execution)
 
 
-def score_study(public, registration, truth, out):
+def score_study(public, registration, truth, out, *, execution):
     grid = study_grid(public, registration)
     require((out / "grid.json").read_bytes() == encode(grid), "audit differs from the durable study plan")
     completed = list(completed_cells(out, grid))
     closure = dict(grid_sha256=digest(encode(grid)), truth_sha256=registration["data"]["truth_sha256"],
                    cells={spec["key"]: file_hash(cell / "sealed.json") for spec, cell in completed})
+    if "head_sha256" in execution:
+        closure["execution_head_sha256"] = execution["head_sha256"]
     marker = out / SCORING_SEAL
     if marker.exists():
         require(marker.read_bytes() == encode(closure), "sealed study scoring inputs changed")
@@ -458,7 +599,7 @@ def score_study(public, registration, truth, out):
     scored = {}
     labels = study_labels(read_json(raw_truth), grid)
     for spec, cell in completed:
-        score = score_cell(cell, public["initial"], labels)
+        score = score_cell(cell, public["initial"], labels, persist=False)
         trace = read_json((cell / "trace.json").read_bytes())
         terminals = {row["id"]: row for row in trace["rows"]}
         require(len(terminals) == len(trace["rows"]) and terminals.keys() == {row["id"] for row in score["rows"]},
@@ -479,8 +620,9 @@ def score_study(public, registration, truth, out):
                             registration.get("analysis_seed", 20261201))
     report = dict(kind="paired-strict-estimation", analysis="cluster-estimation-v2", cohort=public["schedule"],
                   offered_cells=len(grid), audited_cells=len(completed),
+                  execution=execution,
                   estimates=paired_estimates(grid, scored, weights=weights, draws=draws, seed=seed))
     if public["schema"] == 2:
         report.update(analysis="cluster-estimation-v3", depth_by_reuse=depth_by_reuse(grid, scored, weights=weights, draws=draws, seed=seed))
-    seal(out, "report.json" if len(completed) == len(grid) else "partial-report.json", report)
+    seal(out, "report.json" if execution["status"] == "complete" else "partial-report.json", report)
     return report
