@@ -27,7 +27,36 @@
     "focused_baseline_controls": {
       "selector": "operating or final_release or natural_replay_validates_original_time",
       "source_import_only": {"passed": 1, "failed": 4},
-      "plotting_only": {"passed": 4, "failed": 1}
+      "plotting_only": {"passed": 4, "failed": 1},
+      "source_and_plotting": {"passed": 5, "failed": 0}
     }
+  },
+  "synthetic_paired_baseline": {
+    "audited_cells": 9,
+    "contrasts": 13,
+    "same_report_after_session_and_measurement_removal": true,
+    "accepted_contradictory_roster_and_deadline": true,
+    "incomplete_runtime_rejected_after_worker_start": true,
+    "longest_relative_terminal_path_characters": 280
+  },
+  "historical_release": {
+    "compact_files_verified": 27,
+    "compact_manifest_sha256": "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d",
+    "private_members_replayed": 135,
+    "private_archive_sha256": "620fdc1d38a78096322125d8f42963ca877a013f8d7d1137a324eb4a5e167bca",
+    "scope": ["strict retry development", "MuSiQue packing development"],
+    "host_relationship": "same physical host"
+  },
+  "initial_candidate": {
+    "revision": "a25a0fb58431d99475c5a1098e684f31d7686959",
+    "fresh_checkout_path_with_spaces_and_unicode": true,
+    "isolated_installed_tests_passed": 327,
+    "quick_b00_b01_receipt": {"smoke": "3/8", "probe68": "1/5"},
+    "quick_b03": {"conditions": 270, "controls": 9, "witness_offers": 282, "stress_offers": 2048, "stress_publications": 256},
+    "quick_exit_code": 1,
+    "quick_exit_reason": "legacy report rejected the fixture-only plan",
+    "sequential_exit_code": 1,
+    "sequential_exit_reason": "B00 stage deadline expired at the historical 240-second allowance",
+    "wheelhouse_controls": {"complete": "accepted", "missing": "rejected", "wrong_platform": "rejected", "corrupt": "rejected"}
   }
 }

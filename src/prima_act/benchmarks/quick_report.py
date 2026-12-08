@@ -11,7 +11,7 @@ from .certificate import PANEL, PROFILE
 from .natural import natural_label
 from .pilot import wiki_labels
 from .pilot_audit import audit_pilot
-from .quick import read
+from .quick import FIXTURE_IDS, read
 from .quick_process import NS, atomic_json, atomic_text
 from .quick_work import verify_partition
 from .secondary import cell_corpus, cell_labels
@@ -159,6 +159,27 @@ def outcomes(rows):
 def render(run):
     plan = read(run / "plan.json")
     matrix = read(run / "matrix.json")
+    if plan["purpose"] == "fixture_gate":
+        require(plan["mandatory"] == list(FIXTURE_IDS), "unknown fixture-only roster")
+        stages = {row["id"]: row for row in matrix}
+        lines = ["# Windows fixture qualification", "", "| Gate | Status | Receipt SHA-256 |", "| --- | --- | --- |"]
+        for key, relative in (("B00", "B00/receipt.json"), ("B01", "B00/receipt.json"), ("B03", "B03/receipt.json")):
+            row = stages.get(key, {"status": "not run"})
+            status, sha256 = row["status"], "unavailable"
+            if status == "complete/audited":
+                raw = (run / relative).read_bytes()
+                sha256, receipt = digest(raw), json.loads(raw)
+                require(row.get("artifact") == relative and row.get("sha256") == sha256,
+                        f"fixture gate {key} receipt changed")
+                if key == "B03":
+                    require(receipt["matrix_conditions"] == 270 and receipt["stress"]["offered"] == 2048,
+                            "fixture gate needs the complete B03 race workload")
+                else:
+                    require([(receipt["fixtures"][name]["numerator"], receipt["fixtures"][name]["denominator"])
+                             for name in ("smoke", "probe68")] == [(3, 8), (1, 5)], "fixture gate score differs")
+            lines.append(f"| {key} | {status} | {sha256} |")
+        atomic_text(run / "report.md", "\n".join(lines) + "\n")
+        return
     require(plan["purpose"] == "development_only", "report requires a quick development plan")
     experimental = plan.get("certificate_panel")
     if experimental:

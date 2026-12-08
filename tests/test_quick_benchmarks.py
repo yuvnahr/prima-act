@@ -17,7 +17,7 @@ from prima_act.benchmarks.quick import Scheduler
 from prima_act.benchmarks import quick_panels, research_reservations
 from prima_act.benchmarks.quick_plan import SEED, STAGES, V2, allocation, choose, compatible_timings, forecast
 from prima_act.benchmarks.quick_process import NS, run_owned
-from prima_act.benchmarks.quick_report import outcomes, retained_jsonl
+from prima_act.benchmarks.quick_report import outcomes, render, retained_jsonl
 from prima_act.benchmarks.quick_work import DevelopmentDesign, matched_specs, prepare_development
 from prima_act.benchmarks.report import campaign_report
 
@@ -42,6 +42,23 @@ def test_short_boundary_and_timing_reuse_still_reruns_short_work():
     ])]
     assert compatible_timings(evidence, "different") == {}
     assert compatible_timings(evidence, "match") == {"B00": 899}
+
+
+def test_fixture_only_report_verifies_receipts(tmp_path):
+    for stage in ("B00", "B03"):
+        (tmp_path / stage).mkdir()
+    write_json(tmp_path / "plan.json", dict(purpose="fixture_gate", mandatory=["B00", "B01", "B03"]))
+    fixture = tmp_path / "B00/receipt.json"
+    race = tmp_path / "B03/receipt.json"
+    write_json(fixture, dict(fixtures=dict(smoke=dict(numerator=3, denominator=8), probe68=dict(numerator=1, denominator=5))))
+    write_json(race, dict(matrix_conditions=270, stress={"offered": 2048}))
+    write_json(tmp_path / "matrix.json", [dict(id=id, status="complete/audited", artifact=path.relative_to(tmp_path).as_posix(),
+                                              sha256=file_hash(path)) for id, path in (("B00", fixture), ("B01", fixture), ("B03", race))])
+    render(tmp_path)
+    assert (tmp_path / "report.md").read_text(encoding="utf-8").count("complete/audited") == 3
+    race.write_bytes(race.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="B03 receipt changed"):
+        render(tmp_path)
 
 
 def test_fake_clock_allocates_one_origin_and_keeps_partial_receipts(tmp_path):
