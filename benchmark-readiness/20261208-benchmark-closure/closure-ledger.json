@@ -159,8 +159,11 @@
           "counterbalanced-v2"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "a96a513f1d9558f91af845bd59f74075a6bcf070",
+        "result": "Independently rescored eight timed historical NFCorpus training queries and all twelve comparators. Current counterbalanced timing remains a separate qualification scope."
+      }
     },
     {
       "appendix_id": 8,
@@ -179,8 +182,11 @@
           "counterbalanced-v2"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "a96a513f1d9558f91af845bd59f74075a6bcf070",
+        "result": "Independently rescored eight timed historical FiQA training queries and all twelve comparators. Current counterbalanced timing remains a separate qualification scope."
+      }
     },
     {
       "appendix_id": 9,

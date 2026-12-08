@@ -266,7 +266,8 @@
     "B02": {"status_sha256": "26106e37d64e1881a299b5ee064485cde572eedbad4c181dfbc71abbc7b8dda7", "audited_blocks": 21, "offers": 63, "seconds": 5.335},
     "B05-MuSiQue": {"status_sha256": "1059d814006522d18bf6eeabb6a17edb689706898bcfc83f0e61c0ec3af53b0d", "groups": 3, "offers": 6, "seconds": 3.629, "recomputed_official_metrics": true, "mutated_scorer_refused": true},
     "matched_secondary": {"status_sha256": "fee9d1b1d080f251bdc6d4a3586389922e3ccaca9bb7f5671dab0033454a1755", "routes": ["B07", "B09", "B10", "B11"], "cells": 30, "seconds": 6.828},
-    "certificate_matrices": {"status_sha256": "7afa32a810f858e1bb7fb83bfba5974de4d2a41a0418dac8a9b06a42ab76a17c", "units": ["core", "gate", "depth", "admission", "refresh", "drift", "policies", "corpus"], "cells": 45, "seconds": 19.582}
+    "certificate_matrices": {"status_sha256": "7afa32a810f858e1bb7fb83bfba5974de4d2a41a0418dac8a9b06a42ab76a17c", "units": ["core", "gate", "depth", "admission", "refresh", "drift", "policies", "corpus"], "cells": 45, "seconds": 19.582},
+    "beir_training": {"revision": "a96a513f1d9558f91af845bd59f74075a6bcf070", "status_sha256": "54cdfebe38d9d034f937f2fd9753649ea23c3d62735c7117e95dd393a3351c35", "timed_queries": {"scifact": 9, "nfcorpus": 8, "fiqa": 8}, "comparators": 12, "seconds": 20.698}
   },
   "local_certificate_runtime": {
     "initial_revision": "60e63dc995a323745688d2fc18fc6a2c52df5216",
@@ -289,6 +290,14 @@
     "revision": "48368c457fb84afd38052e68d52093e2bfded9dc",
     "tests": "33 focused passing, including same-installation refusal and distinct-installation fixture",
     "independent_authorized_physical_host": "NOT RUN"
+  },
+  "plan_only_five_hour": {
+    "available_windows_inputs": "mixed live development diagnostics, historical replays and explicit negative controls",
+    "planned_seconds_for_currently_executable_units": 12004,
+    "whole_short_conflict": false,
+    "stale_paired_profile_refused": true,
+    "run_directory_created": false,
+    "launch_readiness": "PARTIAL"
   },
   "no_create_cloud_preview": "synthetic calculator and command preview passed, no cloud API calls",
   "five_hour_qualification": "NOT RUN",

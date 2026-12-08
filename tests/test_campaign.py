@@ -50,12 +50,15 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
         (row["route"], row["source_entry"], row["coverage"]) for row in plan["rows"]]
 
 
-def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
-    from prima_act.benchmarks.campaign import REHEARSAL_PATHS
+def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+    from prima_act.benchmarks import campaign
 
-    files = {name: tmp_path / name for name in REHEARSAL_PATHS}
+    files = {name: tmp_path / name for name in campaign.REHEARSAL_PATHS}
     for file in files.values():
         file.touch()
+    monkeypatch.setattr(campaign.subprocess, "run", lambda command, **_: CompletedProcess(command, 0,
+                        b'{"counts":{"cells":9,"scheduled_arm_offers":9}}' if command[-1] == "--plan-only" else b""))
     plan = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
     paired, = (row for row in plan["rows"] if row["route"] == "Crossed paired-study")
     assert paired["command"][1].endswith("rehearse_local_paired.py") and paired["planned_arms"] == 9
@@ -68,6 +71,10 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
     assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
     conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 690)
     assert conflict["short_conflict"] and paired["route"] in conflict["overflow_routes"]
+    monkeypatch.setattr(campaign.subprocess, "run", lambda command, **_: CompletedProcess(command, 2, b""))
+    stale = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
+    row, = (row for row in stale["rows"] if row["route"] == paired["route"])
+    assert row["status"] == "BLOCKED" and row["command"] is None and "production preflight" in row["reason"]
 
 
 def test_build_reproduction_requires_both_frozen_handoffs_and_target_asset(tmp_path, monkeypatch):

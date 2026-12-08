@@ -42,7 +42,7 @@ To verify the local CUDA route configuration without starting inference, first c
     --worker-python $workerPython --models $models --library $library --out $newPrivateSample --seconds 900 --plan-only
 ```
 
-On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal` inputs configured. The planner gives the entire nine-policy block up to 750 seconds plus 15 seconds for the adapter. The nine offer windows still total 675 seconds. The plan may defer the sample when earlier admitted routes leave too little time. Inspect its row before starting.
+On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal` inputs configured. The planner runs the production plan-only preflight before assigning the entire nine-policy block up to 750 seconds plus 15 seconds for the adapter. The nine offer windows still total 675 seconds. A changed source revision or target profile requires a new capture. The plan may defer the sample when earlier admitted routes leave too little time. Inspect its row before starting.
 
 The protected admission checks call the real CLI for calibration, historical confirmation and the nine transfer panels with no approval or input assets. `NEGATIVE_GATE_ONLY` records the authorization denial. The same row records whether inference is outside the approved scope.
 

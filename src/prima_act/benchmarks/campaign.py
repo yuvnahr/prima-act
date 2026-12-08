@@ -282,8 +282,21 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        "--seconds", seconds]
             for key, path in sorted(inputs.items()):
                 command.extend(("--" + key.replace("_", "-"), path))
-            row.update(command=None if missing else list(map(str, command)), allocated_seconds=seconds + 15,
-                       status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
+            command = list(map(str, command))
+            reason = ", ".join(missing) if missing else None
+            if reason is None:
+                try:
+                    preview = subprocess.run([*command, "--plan-only"], cwd=root, capture_output=True, timeout=45)
+                    if preview.returncode:
+                        reason = "paired rehearsal profile or development assets failed the production preflight"
+                    else:
+                        counts = read_json(preview.stdout)["counts"]
+                        require(counts["cells"] == counts["scheduled_arm_offers"] == 9,
+                                "paired rehearsal preflight did not recover all nine arms")
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as err:
+                    reason = str(err)
+            row.update(command=None if reason else command, allocated_seconds=seconds + 15,
+                       status="BLOCKED" if reason else "NOT_RUN", reason=reason,
                        evidence_class="real previously exposed local CUDA sample", planned_arms=9,
                        tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
         elif route == DEVELOPMENT:
