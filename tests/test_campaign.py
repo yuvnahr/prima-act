@@ -87,7 +87,9 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monke
     paired, = (row for row in short["rows"] if row["route"] == "Crossed paired-study")
     assert paired["status"] == "NOT_RUN" and paired["allocated_seconds"] == 765
     assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
-    conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 690)
+    overflow = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 690)
+    assert not overflow["short_conflict"] and paired["route"] in overflow["overflow_routes"]
+    conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 200)
     assert conflict["short_conflict"] and paired["route"] in conflict["overflow_routes"]
     monkeypatch.setattr(campaign.subprocess, "run", lambda command, **_: CompletedProcess(command, 2, b""))
     stale = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
@@ -585,7 +587,12 @@ def test_detached_windows_controller_survives_launcher_exit(tmp_path):
     finally:
         (run / "stop.request").touch()
         limit = perf_counter_ns() + 4 * NS
-        while not finished.exists() and perf_counter_ns() < limit:
-            sleep(0.02)
-    result = read_json(finished.read_bytes())
+        while True:
+            try:
+                result = read_json(finished.read_bytes())
+                break
+            except (FileNotFoundError, PermissionError):
+                if perf_counter_ns() >= limit:
+                    raise
+                sleep(0.02)
     assert result["cancelled"] and result["exit_code"] is None and result["remaining_job_processes"] == 0

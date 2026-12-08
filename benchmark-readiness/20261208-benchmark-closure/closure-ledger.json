@@ -679,8 +679,11 @@
           "changed-evidence"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "c602198625638bc1d58f5cc6477e477b92c94a3b",
+        "result": "The qualification launcher independently audited all 15 offers of the original three-history, five-policy diagnostic. The separate manifest-pinned current execution passed preflight. No current model inference is claimed."
+      }
     },
     {
       "appendix_id": 30,
@@ -864,8 +867,11 @@
           "crossed-estimation-precision"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "receipt_sha256": "f86e599c8670f22e1025d88523f5098ff286af69396fa74a65a981eb8c2177ce",
+        "result": "The bounded launcher reproduced the existing guarded smoke and crossed precision projection, plus all six sampled shared-history scenarios with the production simulator. The full-size CPU process exceeded the original 480-second stage and was reaped."
+      }
     },
     {
       "appendix_id": 37,
@@ -893,7 +899,7 @@
       "status": "FIXTURE_ONLY",
       "evidence": {
         "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
-        "result": "Synthetic renamed sibling, partial family, incomplete sister histories and stale journal rejected"
+        "result": "The launcher passed four exposure fixtures covering missing, stale, incomplete and conflicting evidence. Real independent reconciliation remains pending."
       }
     },
     {
@@ -943,8 +949,11 @@
           "substituted-receipt"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "dcee451e07bbddea95866cef394a389631bcd75b",
+        "result": "The launcher passed four review fixtures covering masked assignments, disagreements, adjudication and substituted evidence. The externally assigned and signed natural and B06 reviews remain pending."
+      }
     },
     {
       "appendix_id": 40,
@@ -1091,8 +1100,11 @@
           "reproducibility"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "dcee451e07bbddea95866cef394a389631bcd75b",
+        "result": "The launcher passed four archive and exhibit fixtures covering partial repeatable restoration, altered archive refusal, private validation and unmeasured exhibit handling. Independent physical-host reproduction remains open."
+      }
     }
   ],
   "independent_findings": [

@@ -184,7 +184,7 @@ def fixture_command(root, out, route, paths):
     if route == "B03":
         return [python, "-m", "prima_act.benchmarks", "race", "--out", out / "B03", "--stress-offers", 2048], None
     if route == "Guarded simulations":
-        return [python, root / "tools/verify_frozen_simulations.py", "--out", out / "simulations"], None
+        return [python, root / "tools/verify_frozen_simulations.py", "--qualification", "--out", out / "simulations"], None
     if route in OPERATIONAL_FIXTURES:
         cases = [f"{root / 'tests' / name}::{test}" for name, tests in OPERATIONAL_FIXTURES[route].items() for test in tests]
         return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cases,
@@ -347,8 +347,11 @@ def qualification_plan(root, out, paths, budget, routes=()):
             cmd, reason = fixture_command(root, out, route, paths)
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
                        allocated_seconds=(allocation(forecast(prior[route], {})) if route in prior else
-                                          480 if route == "Guarded simulations" else 45))
-            if route == CLOUD_TARGET:
+                                          90 if route == "Guarded simulations" else 45))
+            if route == "Guarded simulations":
+                row["tested_variant"] = dict(scope="synthetic planning", shared_scenarios=6, shared_trials=3,
+                                             shared_planned_blocks=12, shared_bootstrap_draws=160)
+            elif route == CLOUD_TARGET:
                 row["tested_variant"] = dict(target="local Windows fixture", workflows=["preview", "detached", "stop",
                                                                                        "stalled callback", "worker cleanup"])
             elif route in OPERATIONAL_FIXTURES:
@@ -635,8 +638,17 @@ def route_receipt(out, route, variant=None, *, partial=False):
         files = row["historical"] | {"crossed-precision-smoke-v1.json": row["crossed"]}
         require(files.keys() == {"full-decision-guarded-v3-smoke.json", "shared-family-simulation-guarded-v3.json",
                                  "crossed-precision-smoke-v1.json"}
-                and all(file_hash(folder / name) == pin["result_sha256"] for name, pin in files.items()),
+                and all(file_hash(folder / name) == pin["result_sha256"]
+                        and file_hash(project_root() / "configs" / name) == pin["protocol_sha256"]
+                        for name, pin in files.items()),
                 "frozen simulation receipt limits or output pins differ")
+        if variant:
+            require(file_hash(path) == "f86e599c8670f22e1025d88523f5098ff286af69396fa74a65a981eb8c2177ce",
+                    "sampled simulation receipt differs from its known answer")
+        else:
+            require(all(files[name]["result_sha256"] == file_hash(
+                project_root() / "benchmark-readiness/20261205-final-engineering" / name) for name in row["historical"]),
+                "full historical simulation differs from its frozen output")
     elif route == PAIRED_REHEARSAL:
         folder = out / "paired-rehearsal"
         anchor, run = folder / "anchor", folder / "run"

@@ -314,9 +314,45 @@
       "successor_plan_timed": 27,
       "successor_group_allowance_seconds": 16090,
       "successor_model_worker_started": false
+    },
+    "dedicated_development_replay": {
+      "revision": "c602198625638bc1d58f5cc6477e477b92c94a3b",
+      "status_sha256": "0e71aa53d23e048d99de25f9a435d07720bb275468019b713affeeea2cd14e45",
+      "histories": 3,
+      "policies": 5,
+      "offers": 15,
+      "stage_seconds": 5.289,
+      "qualification_verify_exit": 0
+    },
+    "frozen_diagnostic_execution_plans": {
+      "common_source_revision": "c602198625638bc1d58f5cc6477e477b92c94a3b",
+      "dedicated_manifest_revision": "ff7f40150cb3933bdd702ac3e0cf7b9599720b0d",
+      "packing_manifest_revision": "0f37741ba5899757246fe00407bd4143e544628a",
+      "admitted_offers": [15, 6],
+      "live_model_workers_started": 0
+    },
+    "operational_fixtures": {
+      "revision": "dcee451e07bbddea95866cef394a389631bcd75b",
+      "status_sha256": "c7b394f044d5166a228d3f80787e6b90b0232b92e9b51e513b376523166ac74d",
+      "qualified_cases": {"Exposure reconciliation": 4, "Natural and B06 reviewer pipeline": 4, "Publication archive and exhibits": 4},
+      "qualification_verify_exit": 0
+    },
+    "sampled_guarded_simulations": {
+      "status_sha256": "a67d7f98cbe7e5b0500d952004751a5da804ac53d7e69b7a8adb3f6ba3643f00",
+      "stage_seconds": 6.891,
+      "shared_scenarios": 6,
+      "qualification_verify_exit": 0,
+      "full_profile_attempt": "Stage watchdog reaped the CPU process after a 480-second allowance, in the middle of the shared-family reproduction"
     }
   },
-  "no_create_cloud_preview": "synthetic calculator and command preview passed, no cloud API calls",
+  "no_create_cloud_preview": {
+    "revision": "dcee451e07bbddea95866cef394a389631bcd75b",
+    "scope": "example workload and rates derived from measured local installed files",
+    "storage_inventory_sha256": "20b8bca30b15a5a15500e75d31f9b4d3619e34e97e5af22b6ded41ef468d18ac",
+    "projected_storage_bytes": 32869433871,
+    "projected_trace_bytes": 581270000,
+    "cloud_api_calls": 0
+  },
   "five_hour_qualification": "NOT RUN",
   "protected_measurement": "NOT RUN"
 }
