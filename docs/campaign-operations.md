@@ -72,6 +72,8 @@ The same `development_samples` paths also stage all nine `certificate-dev-v1-*` 
 
 For `-Route 'BEIR wire parity'`, configure `beir_wire` with `data`, `models`, `worker_python`, `historical_worker` and its pinned `model_check` receipt. Use a clean checkout and a 900-second follow-up. The existing research launcher restores all three original indexes, regenerates the canonical boundary batches and compares three top-100 rankings per corpus. This evidence covers a cold sample and full-index refresh. The release-order negative and a new full-index rebuild are separate workloads.
 
+For `-Route B05-MuSiQue`, configure `musique_replay` with the frozen historical training panel `source` and the pinned upstream `scorer` directory. The bounded route verifies the original six traces across two-, three- and four-hop answerable/insufficient pairs, then reruns the official scorer on a retained copy. The protected development split and fresh model execution require separate routes.
+
 For `B04-scifact`, `B04-nfcorpus` or `B04-fiqa`, configure `beir_spots` with those same five paths and the separately pinned `pilot` receipt. The launcher runs the named, prespecified train-only spot check from the [BEIR runbook](research-beir-plan.md). The verifier reopens the official qrels and recomputes the metrics from the rankings and paid captures. A spot represents two projected queries and one timed query. The 54-projection and 27-timing sweep has a separate scope.
 
 ## Phase D paired measurement and private return

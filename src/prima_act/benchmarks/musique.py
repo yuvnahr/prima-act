@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from itertools import zip_longest
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 import sys
 from zipfile import ZipFile
@@ -15,6 +16,9 @@ from .replay import NS, run_trace
 from .research_reservations import MUSIQUE_PANEL, record_training_use
 from .serve import ARMS, LIMITS
 from .trace_audit import audit_trace
+
+QUALIFICATION_TRAIN_PIN = "a744c66ea280cc3c10dcce6527947ce9b5ad7555f100b5416b7ad50864e67022"
+QUALIFICATION_TRACE_PIN = "f8076bbf7c7fe15910debcecf964fe3bec82c98572771633f898519a6c375866"
 
 
 def paired_musique(rows, count, *, public=False):
@@ -145,11 +149,7 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
             and file_hash(prediction_path) == prediction_sha and file_hash(inference) == inference_sha,
             "MuSiQue offline truth does not match the sealed inference")
     gold_path.write_bytes(b"".join(encode(row) + b"\n" for row in gold))
-    result = subprocess.run([sys.executable, "-B", "-X", "utf8", str((scorer / "evaluate_v1.0.py").resolve()),
-                             str(prediction_path), str(gold_path)], capture_output=True)
-    if result.returncode:
-        raise RuntimeError("MuSiQue official evaluator failed: " + result.stderr.decode("utf-8", errors="replace"))
-    metrics = read_json(result.stdout)
+    metrics = official_metrics(scorer, prediction_path, gold_path)
     seal(out, "official-metrics.json", metrics)
     receipt = dict(groups=count, counts=musique_counts(gold, predictions), metrics=metrics, ledger=ledger,
                    gold_sha256=file_hash(gold_path), predictions_sha256=prediction_sha, inference_sha256=inference_sha,
@@ -241,3 +241,53 @@ def retained_train(directory):
     require(quick["split"] == "train", "packing comparison requires an already exposed MuSiQue training panel")
     musique_report(directory)
     return [read_json(line) for line in (directory / "gold-subset.jsonl").read_bytes().splitlines()]
+
+
+def official_metrics(scorer, predictions, gold):
+    result = subprocess.run([sys.executable, "-B", "-X", "utf8", str((scorer / "evaluate_v1.0.py").resolve()),
+                             str(predictions), str(gold)], capture_output=True)
+    if result.returncode:
+        raise RuntimeError("MuSiQue official evaluator failed: " + result.stderr.decode("utf-8", errors="replace"))
+    return read_json(result.stdout)
+
+
+def qualification_replay(directory, scorer):
+    require(file_hash(directory / "quick-receipt.json") == QUALIFICATION_TRAIN_PIN
+            and file_hash(directory / "receipt.json") == QUALIFICATION_TRACE_PIN,
+            "MuSiQue qualification requires the exact frozen, exposed training replay")
+    require(all(checksum(scorer / name, "git_blob") == sha for name, sha in MUSIQUE_SCORER.items()),
+            "MuSiQue evaluator differs from the pinned upstream code")
+    result = musique_report(directory)
+    gold = directory / "gold-subset.jsonl"
+    hops = Counter(len(read_json(line)["question_decomposition"]) for line in gold.read_bytes().splitlines())
+    metrics = official_metrics(scorer, directory / "predictions.jsonl", gold)
+    require(hops == {2: 2, 3: 2, 4: 2} and result["groups"] == 3
+            and metrics == read_json((directory / "official-metrics.json").read_bytes()),
+            "MuSiQue official scoring or qualification hop strata differ")
+    return dict(split="train", evidence="replayed exposed historical evidence", hop_counts={str(k): hops[k] for k in sorted(hops)},
+                audit=result, quick_receipt_sha256=QUALIFICATION_TRAIN_PIN, raw_receipt_sha256=QUALIFICATION_TRACE_PIN)
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Independently replay the frozen exposed MuSiQue training sample")
+    for name in ("source", "scorer", "out"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args()
+    result = qualification_replay(args.source, args.scorer)
+    args.out.mkdir()
+    receipt = read_json((args.source / "receipt.json").read_bytes())
+    members = ["quick-receipt.json", "receipt.json", "gold-subset.jsonl", "predictions.jsonl", "official-metrics.json"]
+    members += ["traces/" + row["trace"] for row in receipt["ledger"]]
+    for name in members + list(MUSIQUE_SCORER):
+        upstream = name in MUSIQUE_SCORER
+        target = args.out / ("scorer" if upstream else "panel") / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile((args.scorer if upstream else args.source) / name, target)
+    require(qualification_replay(args.out / "panel", args.out / "scorer") == result, "MuSiQue export changed during replay")
+    seal(args.out, "qualification-replay.json", result)
+
+
+if __name__ == "__main__":
+    main()

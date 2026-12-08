@@ -22,6 +22,7 @@ from .certificate import PANEL
 from .certificate_panel import UNITS as CERTIFICATE_UNITS, qualification_audit as certificate_audit
 from .components import audit_controlled_correction
 from .data import file_hash, write_json
+from .musique import QUALIFICATION_TRAIN_PIN, qualification_replay as musique_replay
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
@@ -46,6 +47,7 @@ CERTIFICATE_REFERENCE = "configs/research-extensions-live.json"
 CERTIFICATE_TIMINGS = "benchmark-results/20261204-031138-d31a4b79/run.json"
 CERTIFICATE_TIMINGS_PIN = "7ca20d4265d5cd1e905afb301468d6e0e5a506f5d88750e59158d91dd72c2b0c"
 CERTIFICATE_ROUTES = {f"{PANEL}-{unit}": unit for unit in CERTIFICATE_UNITS}
+MUSIQUE = "B05-MuSiQue"
 VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
@@ -54,7 +56,7 @@ RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
-                *CERTIFICATE_ROUTES}
+                *CERTIFICATE_ROUTES, MUSIQUE}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
@@ -93,7 +95,7 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "final_operations"},
+                              "beir_wire", "beir_spots", "musique_replay", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -103,10 +105,11 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots"}:
+        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots", "musique_replay"}:
             fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
                       "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
-                      "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"}}[key]
+                      "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"},
+                      "musique_replay": {"source", "scorer"}}[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
@@ -295,6 +298,16 @@ def qualification_plan(root, out, paths, budget, routes=()):
             command, reason, variants = release_replay(root, out, route, paths)
             row.update(command=command, allocated_seconds=240, evidence_class="offline replay of authentic historical evidence",
                        tested_variant=variants, status="BLOCKED" if reason else "NOT_RUN", reason=reason)
+        elif route == MUSIQUE and (inputs := paths.get("musique_replay")):
+            quick = inputs["source"] / "quick-receipt.json"
+            ready = quick.is_file() and file_hash(quick) == QUALIFICATION_TRAIN_PIN and inputs["scorer"].is_dir()
+            command = [sys.executable, "-B", "-m", "prima_act.benchmarks.musique", "--source", inputs["source"],
+                       "--scorer", inputs["scorer"], "--out", out / route]
+            row.update(command=list(map(str, command)) if ready else None, allocated_seconds=75,
+                       status="NOT_RUN" if ready else "BLOCKED",
+                       reason=None if ready else "pinned exposed MuSiQue training evidence or official scorer unavailable",
+                       evidence_class="offline replay of authentic MuSiQue training evidence and upstream scoring",
+                       tested_variant=dict(hops=[2, 3, 4], groups=3, condition=["answerable", "insufficient"], split="train"))
         elif route == BEIR_WIRE and (inputs := paths.get("beir_wire")):
             command, reason = beir_sample(root, out, route, inputs, QUALIFICATION_WIRE_CAPS, ["--qualification-wire"])
             row.update(command=command, allocated_seconds=sum(QUALIFICATION_WIRE_CAPS.values()) + 30,
@@ -323,7 +336,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
         work.append(row)
     eligible = [row for row in work if row.get("command")]
     short = [row for row in eligible if row["allocated_seconds"] < 900 and
-             (row["route"] in FIXTURES | GATES.keys() or
+             (row["route"] in FIXTURES | GATES.keys() | {MUSIQUE} or
               CERTIFICATE_ROUTES.get(row["route"]) not in {None, "stress"})]
     ordered = short + [row for row in eligible if row not in short]
     required = sum(row["allocated_seconds"] for row in eligible)
@@ -516,6 +529,11 @@ def route_receipt(out, route):
             require(receipt["cases"] == audit["cases"] and receipt["natural_cases"] == 0
                     and receipt["correction_receipt_sha256"] == file_hash(folder / "receipt.json"),
                     "development B06 receipt differs from the replayed controlled matrix")
+    elif route == MUSIQUE:
+        directory = out / route
+        path = directory / "qualification-replay.json"
+        require(musique_replay(directory / "panel", directory / "scorer") == read_json(path.read_bytes()),
+                "MuSiQue qualification replay differs from its retained receipt")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())
