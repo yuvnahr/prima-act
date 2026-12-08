@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from time import perf_counter
@@ -21,7 +22,21 @@ def paths(args, root):
                 worker_script=root / "tools/model_worker.py")
 
 
-def host_identity(args):
+def installation_sha256():
+    if os.name == "nt":
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            identity = winreg.QueryValueEx(key, "MachineGuid")[0]
+    else:
+        identity = Path("/etc/machine-id").read_text(encoding="ascii")
+    identity = identity.strip().lower().replace("-", "")
+    require(re.fullmatch(r"[0-9a-f]{32}", identity) and int(identity, 16), "host installation identity is unavailable")
+    return digest(encode(["prima-act-paired-host-v1", identity]))
+
+
+def host_identity(args, *, include_installation=True):
     root = project_root()
     revision, tree = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=root, text=True).splitlines()
     require(not subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=root),
@@ -33,14 +48,17 @@ def host_identity(args):
         versions = sorted((row["name"].lower(), row["version"]) for row in read_json(raw))
         return dict(executable_sha256=file_hash(path), packages_sha256=digest(encode(versions)))
 
-    return dict(source_revision=revision, source_tree=tree,
-                assets={name: file_hash(path) for name, path in paths(args, root).items()},
-                controller=interpreter(sys.executable), worker=interpreter(args.worker_python),
-                tokenizer_sha256=file_hash(root / "src/prima_act/assets/tokenizer.json"),
-                hardware={key: value for key, value in info.items() if key not in {"ram_available_bytes", "gpu"}}
-                | {"gpu": [{k: v for k, v in gpu.items() if k != "free_mib"} for gpu in info["gpu"]]},
-                device=args.device, runtime_environment={key: os.environ.get(key) for key in
-                                                        ("CUDA_VISIBLE_DEVICES", "OMP_NUM_THREADS", "MKL_NUM_THREADS")})
+    identity = dict(source_revision=revision, source_tree=tree,
+                    assets={name: file_hash(path) for name, path in paths(args, root).items()},
+                    controller=interpreter(sys.executable), worker=interpreter(args.worker_python),
+                    tokenizer_sha256=file_hash(root / "src/prima_act/assets/tokenizer.json"),
+                    hardware={key: value for key, value in info.items() if key not in {"ram_available_bytes", "gpu"}}
+                    | {"gpu": [{k: v for k, v in gpu.items() if k != "free_mib"} for gpu in info["gpu"]]},
+                    device=args.device, runtime_environment={key: os.environ.get(key) for key in
+                                                            ("CUDA_VISIBLE_DEVICES", "OMP_NUM_THREADS", "MKL_NUM_THREADS")})
+    if include_installation:
+        identity["installation_sha256"] = installation_sha256()
+    return identity
 
 
 def field_differences(expected, actual, prefix=""):

@@ -8,7 +8,7 @@ from ..wire import digest, encode, read_json, require
 from .data import file_hash, write_json
 from .paired_design import NINE_ARMS, contrast_registration
 from .plots import save_svg
-from .research_assurance import verify_claim_approval
+from .research_assurance import PIN, verify_claim_approval
 
 
 def projection(report, rows):
@@ -94,6 +94,15 @@ def render(out, values):
                                            files={path.name: file_hash(path) for path in sorted(out.iterdir())}))
 
 
+def verify_release_replay(receipt, report_sha256):
+    require(receipt["status"] == "paired-reproduction-verified" and receipt["report_sha256"] == report_sha256,
+            "independent replay does not reproduce the publication report")
+    pins = [receipt.get(name) for name in ("archive_sha256", "origin_host_sha256", "replay_host_sha256")]
+    require(all(type(pin) is str and PIN.fullmatch(pin) for pin in pins)
+            and receipt.get("distinct_host") is True and pins[1] != pins[2],
+            "release requires an independently reproduced report from a distinct authorized host")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("report", "offers", "independent-receipt", "publication-approval", "out"):
@@ -104,8 +113,7 @@ def main():
     raw_receipt, raw_report = args.independent_receipt.read_bytes(), args.report.read_bytes()
     require(digest(raw_receipt) == args.independent_receipt_sha256, "independent replay receipt differs from its trusted digest")
     receipt = read_json(raw_receipt)
-    require(receipt["status"] == "paired-reproduction-verified" and receipt["report_sha256"] == digest(raw_report),
-            "independent replay does not reproduce the publication report")
+    verify_release_replay(receipt, digest(raw_report))
     values = projection(read_json(raw_report), read_json(args.offers.read_bytes()))
     verify_claim_approval(args.publication_approval, args.publication_approval_sha256,
                           dict(kind="paired-compact-publication", projection_sha256=digest(encode(values)),

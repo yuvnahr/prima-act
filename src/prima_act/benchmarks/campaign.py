@@ -411,6 +411,8 @@ def final_plan(root, paths=None):
                 build_reproduction=dict(qualification_sessions=[["B01", "B03"], [PRIVATE_REPLAY]],
                                         required_operator_inputs=["wheelhouse", "native_library", "private_replay"],
                                         verification=dict(phase="A", mode="verify")),
+                paired_release=dict(phase="H", replay_mode="reproduce", distinct_host_required=True,
+                                    publication="independently approved compact exhibits"),
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
                                       missing_fields=sorted((PAIRED_PATHS | PAIRED_DIGESTS | {"device"})
                                                             - (paths or {}).get("paired", {}).keys())),
@@ -880,11 +882,19 @@ def main(argv=None):
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 
+            require(args.phase in {None, "H"}, "paired reproduction is available in Phase H or as a standalone private check")
             pins = config(args.config).get("paired", {})
             require(args.bundle and args.destination and args.trusted_digest and PAIRED_DIGESTS <= pins.keys(),
                     "reproduction needs an archive, destination and trusted archive, approval and checkpoint digests")
+            receipt = args.destination / "independent-replay.json"
+            require(args.phase is None or not receipt.exists(), "Phase H requires a new independent receipt destination")
             result = reproduce(args.bundle, args.trusted_digest, args.destination, pins["study_attestation_sha256"],
                                pins["execution_anchor_sha256"], args.storage_bytes)
+            if args.phase == "H":
+                from .paired_exhibits import verify_release_replay
+
+                verify_release_replay(result, result.get("report_sha256"))
+                durable_json(receipt, result)
         elif (args.profile == FINAL and args.phase in {"C", "E", "F", "G"}
               and (args.mode not in {"inventory", "plan"} or args.operation)):
             require(args.run_path is not None, "final campaign operation needs an explicit run directory")

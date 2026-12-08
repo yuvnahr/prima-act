@@ -57,7 +57,8 @@ def prepare(args):
         private = dict(schema=1, cases={offer: dict(demand_sha256=digest(encode([group, unit["question"]])),
                                                    sources=[source_id], by_snapshot=cases)})
     profile = read(args.profile)
-    require_pins(profile["host"], host_identity(args), "local rehearsal host changed")
+    require_pins(profile["host"], host_identity(args, include_installation="installation_sha256" in profile["host"]),
+                 "local rehearsal host changed")
     draft = dict(id="exposed-nine-arm-diagnostic-v1", study_scope="previously exposed engineering rehearsal",
                  caps=LIMITS | {"certificate_pairs": 0}, independent_groups=1, reader_output_cap=48,
                  min_alternate_reader_ns=0, seed=17, analysis_seed=29, analysis_draws=39,
@@ -124,7 +125,9 @@ def main():
         require(args.head, "continued rehearsal needs its exact checkpoint")
         first = args.head
         if args.resume:
-            require_pins(registration["host"], host_identity(args), "rehearsal resume host changed")
+            host = registration["host"]
+            require_pins(host, host_identity(args, include_installation="installation_sha256" in host),
+                         "rehearsal resume host changed")
     else:
         require(args.profile and args.seconds > 675, "requires the exact host profile and a full sample allowance")
         prepared = prepare(args)

@@ -5,7 +5,7 @@ import pytest
 from prima_act.benchmarks import paired_archive, paired_study
 from prima_act.benchmarks.data import COHORTS, file_hash, normalize, write_json
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
-from prima_act.benchmarks.paired_exhibits import projection, render
+from prima_act.benchmarks.paired_exhibits import projection, render, verify_release_replay
 from prima_act.benchmarks.research_assurance import open_attestation
 from prima_act.wire import digest, encode, read_json
 from test_certificate import crossed_fixture
@@ -23,7 +23,8 @@ def test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_a
                         analysis_seed=29, analysis_draws=10, mixture={"stable": 1}, seed=17, reference_offers_per_second=1,
                         deadline_ns=750_000_000, deadline_multiples=[1], load_multiples=[1], repeat_count=1,
                         block_factors={block["id"]: dict(load_multiple=1, deadline_multiple=1, repeat=0)},
-                        execution=dict(wall_seconds=70, minimum_output_free_bytes=1), host=dict(source_revision=revision, assets={}))
+                        execution=dict(wall_seconds=70, minimum_output_free_bytes=1),
+                        host=dict(source_revision=revision, assets={}, installation_sha256="4" * 64))
     source_lineages = {row["source_id"]: digest(row["source_id"].encode()) for row in public["initial"]}
     family, = block["source_families"]
     exposure = tmp_path / "exposure"
@@ -79,6 +80,7 @@ def test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_a
     monkeypatch.setattr(paired_archive, "open_attestation", lambda *args: open_attestation(*args, allow_fixture=True))
     monkeypatch.setattr(paired_archive.subprocess, "check_output",
                         lambda argv, **_: revision if argv[1] == "rev-parse" else b"")
+    monkeypatch.setattr(paired_archive, "installation_sha256", lambda: "4" * 64)
     exported = paired_archive.export_study(args)
     restored = tmp_path / "fresh restore é"
     with pytest.raises(ValueError, match="archive SHA-256 differs"):
@@ -87,6 +89,12 @@ def test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_a
     assert first["status"] == "paired-reproduction-verified"
     assert first["report_sha256"] == digest(encode(report))
     assert paired_archive.reproduce(archive, exported["archive_sha256"], restored, approval, head, 2 ** 24) == first
+    with pytest.raises(ValueError, match="distinct authorized host"):
+        verify_release_replay(first, digest(encode(report)))
+    monkeypatch.setattr(paired_archive, "installation_sha256", lambda: "5" * 64)
+    second = paired_archive.reproduce(archive, exported["archive_sha256"], restored, approval, head, 2 ** 24)
+    assert second["distinct_host"]
+    verify_release_replay(second, digest(encode(report)))
     table = read_json((out / "offers.json").read_bytes())
     exhibits = tmp_path / "compact"
     render(exhibits, projection(report, table))

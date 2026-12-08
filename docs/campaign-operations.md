@@ -99,6 +99,8 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 
 The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results.
 
+On the separately authorized replay host, run the same `Reproduce` command with `-Phase H`. The launcher writes `independent-replay.json` after reproducing the closed report and confirming a distinct captured installation identity. The original host can still verify the archive with standalone `Reproduce`. A legacy archive without an originating installation pin can produce a private verification result. Keep the independent receipt and its digest for the publication approval.
+
 ## Phase A build reproduction
 
 Use a fresh Windows clone at the qualified commit, with the verified wheelhouse, target native library and authorized private replay inputs configured. Run both sessions from that checkout. B01 selects B00 automatically, which installs offline in an exported checkout and runs the native and Python suites. The second session verifies the compact release and replays both restricted development projections.

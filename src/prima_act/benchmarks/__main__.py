@@ -85,7 +85,9 @@ def authorize_protected(args):
         if args.wall_seconds is not None:
             require(registration.get("design_schema") == 1 and registration.get("host") and args.library,
                     "measured paired estimation requires a crossed registration built for the exact host")
-            require_pins(registration["host"], host_identity(args), "measured host differs from the registration")
+            host = registration["host"]
+            require_pins(host, host_identity(args, include_installation="installation_sha256" in host),
+                         "measured host differs from the registration")
     if name == "primary":
         registration = read_json(args.registration.read_bytes())
         require((registration["inference"] == "estimation_only") == (approved["mode"] == "estimation"),

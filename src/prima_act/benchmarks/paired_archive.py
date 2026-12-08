@@ -12,9 +12,10 @@ from ..wire import digest, encode, read_json, require
 from .data import file_hash, write_json
 from .paired_exposure import verify_paired_exposure
 from .paired_inventory import output_inventory, path_pair
+from .paired_registration import installation_sha256
 from .paired_study import SCORING_SEAL, audit_study, study_grid, study_lock, verify_execution
 from .research_archive import import_archive, write_archive
-from .research_assurance import attested_stage, open_attestation
+from .research_assurance import PIN, attested_stage, open_attestation
 
 
 def linked_files(parent, links):
@@ -103,8 +104,12 @@ def reproduce(archive, archive_sha256, destination, approval_sha256, anchor_head
         report = audit_study(public, registration, payload / "truth.json", copied_run, approval=approval_sha256, anchor=copied_anchor,
                              trusted_head=anchor_head)
     require(retained is None or encode(report) == retained, "independently recomputed paired results differ from the retained report")
-    return dict(status="paired-reproduction-verified", archive_members=members, report_sha256=digest(encode(report)),
-                execution=report["execution"])
+    origin = registration["host"].get("installation_sha256")
+    require(origin is None or type(origin) is str and PIN.fullmatch(origin), "archive has an invalid originating host pin")
+    replay_host = installation_sha256() if origin else None
+    return dict(status="paired-reproduction-verified", archive_sha256=archive_sha256, archive_members=members,
+                report_sha256=digest(encode(report)), execution=report["execution"], origin_host_sha256=origin,
+                replay_host_sha256=replay_host, distinct_host=bool(origin and replay_host != origin))
 
 
 def main():
