@@ -27,12 +27,15 @@ FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_REHEARSAL = "Crossed paired-study"
+DEVELOPMENT = "Dedicated final-development"
+DEVELOPMENT_PLAN = "configs/final-development-v1.json"
 VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
+DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
                 "exposure_registry", "development_use_journal", "execution_anchor"}
 PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
@@ -54,7 +57,7 @@ def coverage(root):
     ids = [row["route"] for row in rows]
     legacy = [row["route"] for row in rows if row["legacy_v2"]]
     require(len(ids) == len(set(ids)) and set(legacy) == {stage.id for stage in V2_STAGES}
-            and FIXTURES.union(GATES, REAL_SAMPLES) <= set(ids), "qualification ledger and executable route rosters disagree")
+            and FIXTURES.union(GATES, REAL_SAMPLES, {DEVELOPMENT}) <= set(ids), "qualification ledger and executable route rosters disagree")
     require([row["appendix_id"] for row in rows] == list(range(1, 46)) and all(row["variant_dimensions"] for row in rows),
             "qualification ledger is missing a required route or its variants")
     return rows, digest(raw)
@@ -66,7 +69,7 @@ def config(path):
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
-                              "versionqa_data", "private_replay"},
+                              "versionqa_data", "private_replay", "dedicated_development"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -74,8 +77,9 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay"}:
-            fields = REHEARSAL_PATHS if key == "paired_rehearsal" else {"archive", "development"}
+        elif key in {"paired_rehearsal", "private_replay", "dedicated_development"}:
+            fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
+                      "dedicated_development": DEVELOPMENT_PATHS}[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
@@ -153,6 +157,17 @@ def qualification_plan(root, out, paths, budget):
                        status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
                        evidence_class="real previously exposed local CUDA sample", planned_arms=9,
                        tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
+        elif route == DEVELOPMENT:
+            inputs = paths.get("dedicated_development", {})
+            missing = sorted(key for key in DEVELOPMENT_PATHS if key not in inputs or not inputs[key].exists())
+            command = [sys.executable, root / "tools/measure_development_v2.py", "final-development", "--out", out / route,
+                       "--device", "cuda", "--seconds", 3450]
+            for key, path in sorted(inputs.items()):
+                command.extend(("--" + key.replace("_", "-"), path))
+            row.update(command=None if missing else list(map(str, command)), allocated_seconds=3465,
+                       status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
+                       planned_offers=15, evidence_class="previously exposed final-development CUDA diagnostic",
+                       tested_variant=source["variant_dimensions"])
         elif route in GATES:
             command = [sys.executable, "-B", "-m", "prima_act.benchmarks.protected_admission",
                        "--route", route, "--out", str(out / route)]
@@ -265,6 +280,22 @@ def route_receipt(out, route):
         require(execution["status"] == "complete" and execution["scoring_closed"] and execution["audited_cells"] == 9
                 and result["execution"] == execution and len(result["estimates"]) == 13,
                 "local rehearsal lacks the independently replayed nine-policy block")
+    elif route == DEVELOPMENT:
+        folder = out / route
+        path = folder / "report-offline.json"
+        execution, plan, report = (read_json((folder / name).read_bytes())
+                                   for name in ("execution.json", "planned.json", path.name))
+        raw = (project_root() / DEVELOPMENT_PLAN).read_bytes()
+        expected = {f"{block['id']}-{arm}": 1 for block in read_json(raw)["blocks"] for arm in block["order"]}
+        planned = {f"{row['block']}-{row['arm']}": row["planned"] for row in plan["offers"]}
+        require(execution["cap_seconds"] == 3450 and 0 < execution["elapsed_ns"] <= 3450 * NS
+                and execution["exit_code"] == execution["offline_exit_code"] == execution["remaining_job_processes"] == 0
+                and execution["execution_sha256"] == plan["execution_sha256"]
+                and execution["plan_sha256"] == plan["plan_sha256"] == digest(raw)
+                and planned == expected and len(plan["offers"]) == len(report["cells"]) == 15
+                and {row["key"]: row["planned"] for row in report["cells"] if row["status"] == "complete/audited"}
+                == planned,
+                "dedicated diagnostic lacks the complete, independently audited 15-offer matrix")
     elif route in GATES:
         path = verify_gate(route, out / route)
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
@@ -304,7 +335,10 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
             durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
                                      elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
                                      parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
-                                                 without_verified_variant_parity=list(stages)),
+                                                 audited_samples={row["route"]: row["tested_variant"] for row in rows
+                                                                  if row["status"] == "REAL_AUDITED_SAMPLE"},
+                                                 without_verified_variant_parity=[route for route, row in stages.items()
+                                                                                  if row["status"] != "REAL_AUDITED_FULL"]),
                                      decisions=dict(software_coverage="PARTIAL", real_route_coverage="PARTIAL",
                                                     full_workload_coverage="PARTIAL", scientific_eligibility="UNVERIFIED",
                                                     launch_readiness="PARTIAL")))
@@ -348,7 +382,8 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                             code = EXIT_FAILED
                     else:
                         evidence = ("NEGATIVE_GATE_ONLY" if route in GATES else
-                                    "REAL_AUDITED_SAMPLE" if route in REAL_SAMPLES else "FIXTURE_ONLY")
+                                    "REAL_AUDITED_SAMPLE" if route in REAL_SAMPLES else
+                                    "REAL_AUDITED_FULL" if route == DEVELOPMENT else "FIXTURE_ONLY")
                         row.update(**route_receipt(out, route), status=evidence)
                 except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
@@ -356,7 +391,9 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                         code = EXIT_FAILED
                 row["elapsed_ns"] = clock() - start
                 checkpoint("running")
-        checkpoint("interrupted" if code == EXIT_TIMEOUT else "incomplete")
+                if usage.get("remaining_job_processes") != 0:
+                    break
+        checkpoint({EXIT_TIMEOUT: "interrupted", EXIT_FAILED: "failed"}.get(code, "incomplete"))
     return EXIT_TIMEOUT if clock() >= deadline else code
 
 
@@ -410,7 +447,7 @@ def main(argv=None):
                         receipt = (args.run_path / name).resolve()
                         require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
                                 "qualification receipt changed")
-                        if row["route"] in GATES or row["route"] in REAL_SAMPLES:
+                        if row["route"] in GATES or row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"}:
                             require(route_receipt(args.run_path.resolve(), row["route"]) == {"receipt": name, "receipt_sha256": pin},
                                     "qualification route verification disagrees with its receipt")
         else:

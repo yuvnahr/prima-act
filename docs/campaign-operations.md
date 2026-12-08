@@ -37,6 +37,8 @@ The protected admission checks call the real CLI for calibration, historical con
 
 Set `versionqa_data` to the directory containing both pinned VersionQA source trees. Set the optional `private_replay` object to the trusted original ZIP at `archive` and the exposed development directory at `development`. Qualification runs the pinned release verifier. Receipts cover source reconstruction for both domains and same-host verification of the two restricted projections. Independent host replay and the remaining semantic reviews require their own evidence.
 
+The dedicated CUDA diagnostic uses a separate `dedicated_development` object with `development`, `worker_python`, `models`, `library` and the committed `execution_manifest` given by the [diagnostic runbook](final-benchmark-runbook.md). Its production command needs the entire 3,450-second allowance. The qualification planner reserves 15 more seconds for the adapter and omits the diagnostic when the complete block cannot fit. Use the separate nine-policy sample for short local checks.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.

@@ -5,7 +5,8 @@ from time import perf_counter_ns
 
 import pytest
 
-from prima_act.benchmarks.campaign import (EXIT_INCOMPLETE, EXIT_TIMEOUT, PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
+from prima_act.benchmarks.campaign import (DEVELOPMENT, DEVELOPMENT_PATHS, EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT,
+                                            PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, qualification_plan, qualify, route_receipt)
 from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import write_json
@@ -79,6 +80,24 @@ def test_historical_replay_uses_the_pinned_release_and_reports_only_local_varian
     assert route_receipt(tmp_path, VERSIONQA)["receipt"] == f"{VERSIONQA}/receipt.json"
 
 
+def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
+    inputs = {name: tmp_path / name for name in DEVELOPMENT_PATHS}
+    for path in inputs.values():
+        path.touch()
+    paths = {"dedicated_development": inputs}
+    short = qualification_plan(ROOT, tmp_path, paths, 900)
+    row, = (row for row in short["rows"] if row["route"] == DEVELOPMENT)
+    assert row["status"] == "OMITTED_BUDGET"
+    long = qualification_plan(ROOT, tmp_path, paths, 18000)
+    admitted, = (row for row in long["rows"] if row["route"] == DEVELOPMENT)
+    assert admitted["status"] == "NOT_RUN"
+    assert admitted["command"] == row["command"]
+    assert admitted["command"][1].endswith("measure_development_v2.py")
+    assert admitted["command"][2] == "final-development"
+    assert admitted["command"][admitted["command"].index("--seconds") + 1] == "3450"
+    assert admitted["planned_offers"] == 15 and admitted["allocated_seconds"] == 3465
+
+
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):
     now = [0]
     run = tmp_path / "qualified"
@@ -107,6 +126,23 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
     assert qualify(0, ROOT, failed, {}, 90, clock=lambda: now[0], launch=expired) == EXIT_TIMEOUT
     state = read_json((failed / "status.json").read_bytes())
     assert state["state"] == "interrupted" and state["counts"]["PARTIAL"] == 1
+
+
+def test_qualification_stops_before_next_stage_if_worker_cleanup_is_unverified(tmp_path):
+    commands = []
+
+    def launch(argv, _deadline, _log, *, usage, **_):
+        commands.append(argv[3])
+        usage["remaining_job_processes"] = 1
+        return 0
+
+    out = tmp_path / "run"
+    assert qualify(0, ROOT, out, {}, 840, clock=lambda: 0, launch=launch) == EXIT_FAILED
+    assert commands == ["race"]
+    result = read_json((out / "status.json").read_bytes())
+    assert result["state"] == "failed" and result["counts"]["FAILED"] == 1
+    failed, = (row for row in result["rows"] if row["status"] == "FAILED")
+    assert failed["resources"]["remaining_job_processes"] == 1
 
 
 def test_low_disk_refuses_qualification_before_creating_run_directory(tmp_path):
