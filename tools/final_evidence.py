@@ -7,10 +7,12 @@ from io import StringIO
 import json
 from pathlib import Path
 import re
+from shutil import copyfile
 from subprocess import check_output
 from tempfile import TemporaryDirectory
 
 from prima_act.benchmarks.certificate_panel import regenerate
+from prima_act.benchmarks.cells import CELL_MEMBERS
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.pilot import wiki_labels
 from prima_act.benchmarks.quick_work import verify_partition
@@ -205,16 +207,52 @@ def verify(out, expected=None):
                 independent_truth="UNVERIFIABLE", raw_trace_replay="UNVERIFIABLE")
 
 
+def qualification(run, development, execution_manifest, observations, out):
+    capture = out / "capture"
+    partition = out / "development"
+    value = project(run or capture, development or partition, execution_manifest)
+    executed = read((run or capture) / "execution.json")
+    require(value["status"] == "complete" and len(value["observations"]) == 15
+            and executed["exit_code"] == executed["offline_exit_code"] == 0
+            and 0 < value["model_wall_ns"] <= executed["elapsed_ns"] <= 3450 * 10**9
+            and encode(value) == observations.read_bytes(), "dedicated qualification differs from the published audited observations")
+    receipt = out / "qualification-replay.json"
+    if run is None:
+        require(encode(value) == receipt.read_bytes(), "dedicated qualification receipt changed")
+        return
+    out.mkdir()
+    files = ["execution.json", "planned.json", "grid.json", "report-offline.json"]
+    for row in value["observations"]:
+        files.extend(f"{row['block']}-{row['arm']}/{name}" for name in (*CELL_MEMBERS, "sealed.json", "score.json"))
+    inputs = ["manifest.json", *(f"comparison/{name}" for name in
+                                 ("census.json", "corpus.public.json", "development.public.json", "development.truth.json"))]
+    for origin, target, members in ((run, capture, files), (development, partition, inputs)):
+        for name in members:
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(origin / name, path)
+    with receipt.open("xb") as stream:
+        stream.write(encode(value))
+    qualification(None, None, execution_manifest, observations, out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--verify", action="store_true")
     group.add_argument("--run", type=Path)
+    group.add_argument("--verify-qualification", action="store_true")
     parser.add_argument("--development", type=Path)
     parser.add_argument("--execution-manifest", type=Path)
+    parser.add_argument("--published-observations", type=Path)
     parser.add_argument("--expected-sha256")
     args = parser.parse_args()
+    if args.published_observations or args.verify_qualification:
+        require(args.execution_manifest and args.published_observations and (args.verify_qualification or args.run and args.development),
+                "qualification replay needs its published execution manifest and observation pins")
+        qualification(args.run, args.development, args.execution_manifest, args.published_observations, args.out)
+        return
     if args.run:
         require(args.development and args.execution_manifest, "export requires authorized raw, development and execution inputs")
         package = project(args.run, args.development, args.execution_manifest)

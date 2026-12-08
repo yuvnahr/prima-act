@@ -55,6 +55,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--execution-manifest", type=Path)
+    parser.add_argument("--qualification", action="store_true")
     parser.add_argument("--owned-child", action="store_true", help=argparse.SUPPRESS)
     add_worker_arguments(parser)
     args = parser.parse_args()
@@ -75,6 +76,8 @@ def main():
                    cap_seconds=plan["model_wall_seconds"], device=args.device,
                    retained_gold_sha256=plan["retained_gold_sha256"], retained_receipt_sha256=plan["retained_receipt_sha256"])
     if args.plan_only:
+        if args.execution_manifest:
+            context["execution_sha256"] = verify_execution_manifest(args.execution_manifest, context)
         print(json.dumps(context, indent=2))
         return 0
     execution = verify_execution_manifest(args.execution_manifest, context)
@@ -89,6 +92,13 @@ def main():
                      start + (plan["model_wall_seconds"] - plan["reserve_seconds"]) * NS, args.out / "execution.log", usage=usage)
     seal(args.out, "execution.json", dict(context, execution_sha256=execution, exit_code=code,
                                            elapsed_ns=perf_counter_ns() - start, **usage))
+    if args.qualification and code == 0:
+        from final_packing_evidence import export
+
+        plan_copy = args.out / "qualification-execution-manifest.json"
+        with plan_copy.open("xb") as stream:
+            stream.write(args.execution_manifest.read_bytes())
+        seal(args.out, "qualification-audit.json", export(args.out, plan_copy))
     return 124 if code is None else code
 
 

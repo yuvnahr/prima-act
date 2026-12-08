@@ -114,7 +114,12 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--published-observations", type=Path)
+    parser.add_argument("--verify-audit", action="store_true")
     args = parser.parse_args()
+    if args.verify_audit:
+        require(encode(export(args.run, args.execution_plan)) == (args.run / "qualification-audit.json").read_bytes(),
+                "live packing qualification audit does not reproduce")
+        return
     if args.published_observations:
         qualification(args.run, args.execution_plan, args.published_observations, args.out)
         return

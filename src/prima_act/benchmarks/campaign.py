@@ -73,6 +73,7 @@ REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, BEIR_SWE
                 *CERTIFICATE_ROUTES, MUSIQUE, PACKING, *MATCHED_REPLAYS}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
+PACKING_PATHS = {"data", "retained", "library", "models", "worker_python", "execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
 BEIR_WIRE_PATHS = {"data", "historical_worker", "model_check", "models", "worker_python"}
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
@@ -80,7 +81,9 @@ PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "l
 PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
 OPERATOR_PATHS = {"wheelhouse", "native_library", "versionqa_data", "matched_replay", "packing_replay", "stress_replay", "build_source"}
 OPERATOR_GROUPS = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
-                   "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
+                   "dedicated_development": DEVELOPMENT_PATHS, "dedicated_replay": {"source", "development"},
+                   "packing_development": PACKING_PATHS,
+                   "development_samples": DEVELOPMENT_SAMPLE_PATHS,
                    "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"},
                    "beir_replay": {"data", "source"}, "musique_replay": {"source", "scorer"}}
 PHASES = {
@@ -133,7 +136,8 @@ def config(path):
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
         elif key in OPERATOR_GROUPS:
             fields = OPERATOR_GROUPS[key]
-            require(type(value) is dict and value.keys() == fields
+            extra = {"source_checkout"} if key in {"dedicated_development", "packing_development"} else set()
+            require(type(value) is dict and fields <= value.keys() <= fields | extra
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
         elif key == "minimum_output_free_bytes":
@@ -186,16 +190,50 @@ def release_replay(root, out, route, paths):
         "host": ["same-host"], "projection": ["strict-retry", "MuSiQue-packing"], "check": ["verified"]}
 
 
-def packing_command(root, source):
+def release_diagnostic_command(root, route):
     release = root / RELEASE
     manifest = release / "manifest.json"
-    require(file_hash(manifest) == RELEASE_PIN, "historical packing release differs from its pinned manifest")
+    require(file_hash(manifest) == RELEASE_PIN, "historical diagnostic release differs from its pinned manifest")
     files = read_json(manifest.read_bytes())["files"]
-    plan, observations = (release / name for name in ("packing-execution-plan.json", "packing-observations.json"))
-    require(all(file_hash(path) == files[path.name]["sha256"] for path in (plan, observations)),
-            "historical packing plan or observations changed")
-    return list(map(str, [sys.executable, "-B", root / "tools/final_packing_evidence.py", "--run", source,
-                          "--execution-plan", plan, "--published-observations", observations]))
+    packing = route == PACKING
+    plan = release / ("packing-execution-plan.json" if packing else "execution-plan.json")
+    observations = release / ("packing-observations.json" if packing else "development/observations.json")
+    script = root / ("tools/final_packing_evidence.py" if packing else "tools/final_evidence.py")
+    require(all(file_hash(path) == files[path.relative_to(release).as_posix()]["sha256"] for path in (plan, observations)),
+            "historical diagnostic plan or observations changed")
+    return list(map(str, [sys.executable, "-B", script, "--execution-plan" if packing else "--execution-manifest", plan,
+                          "--published-observations", observations]))
+
+
+def frozen_diagnostic(root, out, route, inputs, variants):
+    packing = route == PACKING
+    fields = PACKING_PATHS if packing else DEVELOPMENT_PATHS
+    checkout = inputs.get("source_checkout", root)
+    offers, seconds = (6, 900) if packing else (15, 3450)
+    script = "tools/measure_final_packing.py" if packing else "tools/measure_development_v2.py"
+    args = ["--qualification"] if packing else ["final-development", "--seconds", seconds]
+    command = [sys.executable, checkout / script, *args, "--out", out / route, "--device", "cuda"]
+    for key in sorted(fields & inputs.keys()):
+        command.extend(("--" + key.replace("_", "-"), inputs[key]))
+    command = list(map(str, command))
+    missing = sorted(key for key in fields if key not in inputs or not inputs[key].exists())
+    reason = ", ".join(missing) if missing else None
+    identity = {}
+    if reason is None:
+        try:
+            env = os.environ | {"PYTHONPATH": str(checkout / "src"), "PRIMA_PROJECT_ROOT": str(checkout)}
+            preview = subprocess.run([*command, "--plan-only"], cwd=checkout, env=env, capture_output=True, timeout=45)
+            require(preview.returncode == 0, "diagnostic assets or committed manifest failed the production preflight")
+            receipt = read_json(preview.stdout)
+            require(receipt["execution_sha256"] == file_hash(inputs["execution_manifest"]) and receipt["planned_offers"] == offers
+                    and receipt["cap_seconds" if packing else "seconds"] == seconds,
+                    "diagnostic preflight changed the manifest, offer count or wall cap")
+            identity = dict(execution_manifest_sha256=receipt["execution_sha256"], run_checkout=str(checkout))
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as err:
+            reason = str(err)
+    return dict(command=None if reason else command, allocated_seconds=seconds + 15, status="BLOCKED" if reason else "NOT_RUN",
+                reason=reason, planned_offers=offers, evidence_class="previously exposed frozen CUDA diagnostic",
+                tested_variant=variants | {"execution_manifest_sha256": identity.get("execution_manifest_sha256")}, **identity)
 
 
 def development_sample(root, out, route, inputs, seconds, *, stress_indices=()):
@@ -351,17 +389,18 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        status="BLOCKED" if reason else "NOT_RUN", reason=reason,
                        evidence_class="real previously exposed local CUDA sample", planned_arms=9,
                        tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
-        elif route == DEVELOPMENT:
-            inputs = paths.get("dedicated_development", {})
-            missing = sorted(key for key in DEVELOPMENT_PATHS if key not in inputs or not inputs[key].exists())
-            command = [sys.executable, root / "tools/measure_development_v2.py", "final-development", "--out", out / route,
-                       "--device", "cuda", "--seconds", 3450]
-            for key, path in sorted(inputs.items()):
-                command.extend(("--" + key.replace("_", "-"), path))
-            row.update(command=None if missing else list(map(str, command)), allocated_seconds=3465,
-                       status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
-                       planned_offers=15, evidence_class="previously exposed final-development CUDA diagnostic",
-                       tested_variant=source["variant_dimensions"])
+        elif route == DEVELOPMENT and paths.get("dedicated_replay") and not paths.get("dedicated_development"):
+            replay = paths["dedicated_replay"]
+            ready = (replay["development"] / "manifest.json").is_file() and (replay["source"] / "execution.json").is_file()
+            command = release_diagnostic_command(root, route) + ["--run", str(replay["source"]), "--development",
+                                                                  str(replay["development"]), "--out", str(out / route)] if ready else None
+            row.update(command=command, allocated_seconds=90, status="NOT_RUN" if ready else "BLOCKED",
+                       reason=None if ready else "frozen diagnostic capture or exposed development snapshot unavailable",
+                       evidence_class="offline replay of authentic dedicated final-development controls",
+                       tested_variant=dict(scope="historical replay", histories=3, matched_policies=5, offers=15))
+        elif route == DEVELOPMENT or route == PACKING and paths.get("packing_development"):
+            key = "dedicated_development" if route == DEVELOPMENT else "packing_development"
+            row.update(frozen_diagnostic(root, out, route, paths.get(key, {}), source["variant_dimensions"]))
         elif route in GATES:
             command = [sys.executable, "-B", "-m", "prima_act.benchmarks.protected_admission",
                        "--route", route, "--out", str(out / route)]
@@ -384,7 +423,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        tested_variant=dict(hops=[2, 3, 4], groups=3, condition=["answerable", "insufficient"], split="train"))
         elif route == PACKING and (historical := paths.get("packing_replay")):
             ready = all((historical / name).is_file() for name in ("execution.json", "planned.json", "report.json"))
-            command = packing_command(root, historical) + ["--out", str(out / route)] if ready else None
+            command = release_diagnostic_command(root, route) + ["--run", str(historical), "--out", str(out / route)] if ready else None
             row.update(command=command, allocated_seconds=90, status="NOT_RUN" if ready else "BLOCKED",
                        reason=None if ready else "original frozen equal-cap packing capture unavailable",
                        evidence_class="offline replay of authentic equal-cap packing development evidence",
@@ -583,6 +622,12 @@ def route_receipt(out, route, variant=None, *, partial=False):
         require(execution["status"] == "complete" and execution["scoring_closed"] and execution["audited_cells"] == 9
                 and result["execution"] == execution and len(result["estimates"]) == 13,
                 "local rehearsal lacks the independently replayed nine-policy block")
+    elif route == DEVELOPMENT and variant and variant.get("scope") == "historical replay":
+        directory = out / route
+        path = directory / "qualification-replay.json"
+        command = release_diagnostic_command(project_root(), route) + ["--verify-qualification", "--out", str(directory)]
+        result = subprocess.run(command, capture_output=True, timeout=60)
+        require(result.returncode == 0, "dedicated historical replay differs from the frozen published projection")
     elif route == DEVELOPMENT:
         folder = out / route
         path = folder / "report-offline.json"
@@ -599,6 +644,9 @@ def route_receipt(out, route, variant=None, *, partial=False):
                 and {row["key"]: row["planned"] for row in report["cells"] if row["status"] == "complete/audited"}
                 == planned,
                 "dedicated diagnostic lacks the complete, independently audited 15-offer matrix")
+        if variant and variant.get("execution_manifest_sha256"):
+            require(execution["execution_sha256"] == variant["execution_manifest_sha256"],
+                    "dedicated measurement execution manifest differs from its qualification plan")
     elif route in GATES:
         path = verify_gate(route, out / route)
     elif route == BEIR_WIRE:
@@ -678,9 +726,17 @@ def route_receipt(out, route, variant=None, *, partial=False):
                 "MuSiQue qualification replay differs from its retained receipt")
     elif route == PACKING:
         directory = out / route
-        path = directory / "qualification-replay.json"
-        result = subprocess.run(packing_command(project_root(), directory), capture_output=True, timeout=60)
-        require(result.returncode == 0, "equal-cap packing replay differs from the frozen published projection")
+        if variant and variant.get("execution_manifest_sha256"):
+            path = directory / "qualification-audit.json"
+            plan = directory / "qualification-execution-manifest.json"
+            require(file_hash(plan) == variant["execution_manifest_sha256"], "live packing execution manifest changed")
+            command = [sys.executable, "-B", project_root() / "tools/final_packing_evidence.py", "--run", directory,
+                       "--execution-plan", plan, "--verify-audit"]
+        else:
+            path = directory / "qualification-replay.json"
+            command = release_diagnostic_command(project_root(), route) + ["--run", str(directory)]
+        result = subprocess.run(command, capture_output=True, timeout=60)
+        require(result.returncode == 0, "equal-cap packing evidence does not reproduce")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())
@@ -713,7 +769,7 @@ def receipt_status(route, variant=None):
     if route in REAL_SAMPLES:
         return "REAL_AUDITED_SAMPLE"
     if route == DEVELOPMENT:
-        return "REAL_AUDITED_FULL"
+        return "REAL_AUDITED_SAMPLE" if variant and variant.get("scope") == "historical replay" else "REAL_AUDITED_FULL"
     if route in FIXTURES:
         return "FIXTURE_ONLY"
     return None
@@ -742,7 +798,7 @@ def verify_qualification(root, out, trusted_status_sha256=None):
     for row, planned in zip(rows, plan["rows"], strict=True):
         route = row["route"]
         keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
-                "stress_level_plan")
+                "stress_level_plan", "run_checkout", "execution_manifest_sha256")
         require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
         if row["status"] == "PARTIAL" and route == BEIR_SWEEP and "receipt" in row:
             require(route_receipt(out, route, row["tested_variant"], partial=True)
@@ -964,10 +1020,13 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 checkpoint("running")
                 usage = {}
                 env = os.environ.copy()
+                checkout = Path(row["run_checkout"]) if "run_checkout" in row else root
+                if checkout != root:
+                    env.update(PYTHONPATH=str(checkout / "src"), PRIMA_PROJECT_ROOT=str(checkout))
                 if paths.get("native_library"):
                     env["PRIMA_NATIVE_LIBRARY"] = str(paths["native_library"])
                 try:
-                    result = launch(command, start + work_ns, out / f"stage-{index:02}.log", clock=clock, cwd=root,
+                    result = launch(command, start + work_ns, out / f"stage-{index:02}.log", clock=clock, cwd=checkout,
                                     env=env, usage=usage, cancelled=lambda: (out / "stop.request").exists())
                     row.update(exit_code=result, resources=usage)
                     require(usage.get("remaining_job_processes") == 0, "could not verify stage process cleanup")

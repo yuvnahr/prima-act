@@ -61,7 +61,9 @@ def test_operator_schema_matches_registered_input_groups():
     assert spec["required"] == ["schema"] and not spec["additionalProperties"]
     assert campaign.OPERATOR_PATHS | campaign.OPERATOR_GROUPS.keys() <= properties.keys()
     for name, fields in campaign.OPERATOR_GROUPS.items():
-        assert set(properties[name]["required"]) == set(properties[name]["properties"]) == fields
+        assert set(properties[name]["required"]) == fields
+        assert set(properties[name]["properties"]) == fields | (
+            {"source_checkout"} if name in {"dedicated_development", "packing_development"} else set())
     assert set(properties["final_operations"]["properties"]) == approved_campaign.OPERATIONS.keys()
 
 
@@ -148,11 +150,23 @@ def test_historical_replay_uses_the_pinned_release_and_reports_only_local_varian
     assert route_receipt(tmp_path, VERSIONQA)["receipt"] == f"{VERSIONQA}/receipt.json"
 
 
-def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
+def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path, monkeypatch):
+    from prima_act.wire import encode
+
     inputs = {name: tmp_path / name for name in DEVELOPMENT_PATHS}
     for path in inputs.values():
         path.touch()
     paths = {"dedicated_development": inputs}
+    checkout = tmp_path / "frozen clone"
+    checkout.mkdir()
+    inputs["source_checkout"] = checkout
+    original = subprocess.CompletedProcess
+
+    def preview(command, *, cwd, env, **kwargs):
+        assert cwd == checkout and env["PYTHONPATH"] == str(checkout / "src") and command[-1] == "--plan-only"
+        return original(command, 0, encode(dict(execution_sha256=file_hash(inputs["execution_manifest"]), seconds=3450, planned_offers=15)))
+
+    monkeypatch.setattr(subprocess, "run", preview)
     short = qualification_plan(ROOT, tmp_path, paths, 900)
     row, = (row for row in short["rows"] if row["route"] == DEVELOPMENT)
     assert row["status"] == "OMITTED_BUDGET"
@@ -164,6 +178,11 @@ def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
     assert admitted["command"][2] == "final-development"
     assert admitted["command"][admitted["command"].index("--seconds") + 1] == "3450"
     assert admitted["planned_offers"] == 15 and admitted["allocated_seconds"] == 3465
+    assert admitted["run_checkout"] == str(checkout)
+    monkeypatch.setattr(subprocess, "run", lambda command, **_: original(command, 2, b""))
+    rejected = qualification_plan(ROOT, tmp_path, paths, 18000)
+    blocked, = (row for row in rejected["rows"] if row["route"] == DEVELOPMENT)
+    assert blocked["status"] == "BLOCKED" and blocked["command"] is None
 
 
 def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path):

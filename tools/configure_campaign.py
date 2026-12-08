@@ -30,6 +30,8 @@ def schema():
     spec.update({"$schema": "https://json-schema.org/draft/2020-12/schema", "title": "PRIMA-ACT private operator config v1",
                  "required": ["schema"]})
     spec["properties"].update({name: fields(names, required=names) for name, names in campaign.OPERATOR_GROUPS.items()})
+    for name in ("dedicated_development", "packing_development"):
+        spec["properties"][name]["properties"]["source_checkout"] = path
     spec["properties"].update(schema={"const": 1, "type": "integer"}, paired=pairs, beir_sweep=sweep,
                               minimum_output_free_bytes={"type": "integer", "minimum": 1},
                               certificate_stress_indices=dict(type="array", minItems=1, uniqueItems=True,

@@ -3,6 +3,7 @@ import argparse
 from functools import cache
 import json
 from pathlib import Path
+import re
 from shutil import disk_usage
 from subprocess import check_output
 import sys
@@ -304,6 +305,9 @@ def verify_execution_manifest(path, current):
             "execution manifest differs from the committed copy")
     planned = read_json(raw)
     revision, tree = planned["source_revision"], planned["source_tree"]
+    require(re.fullmatch(r"[0-9a-f]{40}", revision)
+            and check_output(["git", "rev-list", "-1", "--parents", "HEAD"], cwd=repository, text=True).split()[1:] == [revision],
+            "execution manifest must be a direct manifest-only child of the tested source")
     require(check_output(["git", "rev-parse", f"{revision}^{{tree}}"], cwd=repository, text=True).strip() == tree,
             "execution manifest source tree differs")
     changes = check_output(["git", "diff", "--name-only", revision, "HEAD"], cwd=repository, text=True).splitlines()
@@ -374,6 +378,8 @@ def main():
         context = final_preflight(args, plan, plan["model_wall_seconds"])
         if args.plan_only:
             require(not args.resume and seconds == context["seconds"], "preflight uses the frozen plan ceiling")
+            if args.execution_manifest:
+                context["execution_sha256"] = verify_execution_manifest(args.execution_manifest, context)
             print(json.dumps(context, indent=2))
             return 0
         require(args.resume or seconds == context["seconds"], "diagnostic must begin with its frozen wall ceiling")
