@@ -75,6 +75,8 @@ def authorize_protected(args):
     if name == "paired-study":
         require(approved["mode"] == "estimation", "paired-strict study needs its own estimation authorization")
         registration = read_json(args.registration.read_bytes())
+        require(registration.get("study_scope") != "previously exposed engineering rehearsal",
+                "exposed rehearsal registration is ineligible for protected paired estimation")
         public = read_json(args.public.read_bytes())
         grid = study_grid(public, registration)
         if registration.get("design_schema") == 1:

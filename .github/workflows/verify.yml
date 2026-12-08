@@ -93,6 +93,17 @@ jobs:
             $race = Get-Content -Raw -LiteralPath (Join-Path $run.FullName 'B03/receipt.json') | ConvertFrom-Json
             if ($race.matrix_conditions -ne 270 -or $race.stress.offered -ne 2048) { throw "Incomplete B03 under $launcher." }
           }
+          $short = Join-Path $root 'short qualification'
+          .\Run-PrimaAct.ps1 -Mode Run -RunPath $short -BudgetSeconds 60 -ControllerPython $controller
+          if ($LASTEXITCODE -ne 3) { throw "Unexpected short qualification exit $LASTEXITCODE." }
+          .\Run-PrimaAct.ps1 -Mode Verify -RunPath $short -ControllerPython $controller > $null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $watchdog = Get-ChildItem -LiteralPath "$short.watchdog" -Filter '*.json' | Select-Object -First 1
+          if (-not $watchdog) { throw 'The campaign controller did not retain an outer watchdog receipt.' }
+          $receipt = Get-Content -Raw -LiteralPath $watchdog.FullName | ConvertFrom-Json
+          if ($receipt.state -ne 'exited' -or $receipt.process_tree.remaining_job_processes -ne 0) {
+            throw 'The campaign watchdog did not verify cleanup.'
+          }
   native-diagnostics:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -368,7 +368,8 @@ def recover_execution(out, grid, inventory):
     return inventory.append("terminal", receipt=terminal, files=output_inventory(out))
 
 
-def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None):
+def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
+                    owned_command=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
@@ -424,13 +425,14 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         durable_json(sessions / (session + ".json"), record)
         code = ("from prima_act.benchmarks.__main__ import main; "
                 f"main(paired_session={session!r}, paired_anchor_head={started_head!r})")
+        command = (owned_command(session, started_head) if owned_command else [sys.executable, "-B", "-c", code, *argv])
         usage = {}
         status = None
         reason = "launch-or-verification-failed"
         try:
             worker_deadline = start + seconds * NS - (min(2 * NS, seconds * NS // 10) if inventory else 0)
             env = os.environ | {"PRIMA_STAGE_RESOURCES": str(sessions / f"{session}.resources.jsonl")}
-            status = run_owned([sys.executable, "-B", "-c", code, *argv], worker_deadline,
+            status = run_owned(command, worker_deadline,
                                sessions / (session + ".log"), env=env, clock=clock, usage=usage,
                                cancelled=lambda: anchored and (out / "stop.request").is_file())
             if status == 0:

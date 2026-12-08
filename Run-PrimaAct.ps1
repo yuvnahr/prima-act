@@ -36,7 +36,15 @@ if ($EnableFiveHour) { $arguments += '--enable-five-hour' }
 $old = $env:PYTHONPATH
 try {
     $env:PYTHONPATH = Join-Path $root 'src'
-    & $python @arguments
+    if ($Mode -in @('Run', 'Resume') -and $RunPath) {
+        $watchdog = @('-B', '-m', 'prima_act.benchmarks.campaign_watchdog', '--controller', $python,
+            '--run-path', [IO.Path]::GetFullPath($RunPath), '--entered-ns', "$enteredNs", '--boot-tick', "$tick",
+            '--budget-seconds', "$BudgetSeconds", '--')
+        $campaignArguments = $arguments[3..($arguments.Count - 1)]
+        & $python @watchdog @campaignArguments
+    } else {
+        & $python @arguments
+    }
     $code = $LASTEXITCODE
 } finally {
     $env:PYTHONPATH = $old

@@ -656,10 +656,10 @@
           "offline-scoring"
         ]
       },
-      "status": "FIXTURE_ONLY",
+      "status": "REAL_AUDITED_SAMPLE",
       "evidence": {
-        "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
-        "result": "Native bridge with synthetic model, nine policies, all contrasts and interaction"
+        "revision": "32a4171a2fe81bae43ac00581dd80c5707e4a907",
+        "result": "Actual GTX 1650 and native bridge on one exposed changing history with nine sealed policies, all contrasts, the interaction and byte-identical offline replay. This separate rehearsal leaves qualification-profile dispatch and the full timing and corpus variants open."
       }
     },
     {

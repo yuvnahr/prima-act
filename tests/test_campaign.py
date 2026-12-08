@@ -1,6 +1,12 @@
+import os
 from pathlib import Path
+import sys
+from time import perf_counter_ns
+
+import pytest
 
 from prima_act.benchmarks.campaign import EXIT_INCOMPLETE, EXIT_TIMEOUT, coverage, final_plan, qualification_plan, qualify
+from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import write_json
 from prima_act.benchmarks.quick_process import NS
 from prima_act.wire import read_json
@@ -25,6 +31,22 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     campaign = final_plan(ROOT)
     assert campaign["launch_readiness"] == "BLOCKED"
     assert [phase["id"] for phase in campaign["phases"]] == list("ABCDEFGH")
+    assert [(row["route"], row["source_entry"], row["variants"]) for row in campaign["route_expectations"]] == [
+        (row["route"], row["source_entry"], row["coverage"]) for row in plan["rows"]]
+
+
+def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
+    from prima_act.benchmarks.campaign import REHEARSAL_PATHS
+
+    files = {name: tmp_path / name for name in REHEARSAL_PATHS}
+    for file in files.values():
+        file.touch()
+    plan = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
+    paired, = (row for row in plan["rows"] if row["route"] == "Crossed paired-study")
+    assert paired["command"][1].endswith("rehearse_local_paired.py") and paired["planned_arms"] == 9
+    assert paired["command"][paired["command"].index("--seconds") + 1] == "900"
+    assert paired["tested_variant"] == {"edit": "changing", "histories": 1, "load_levels": 1, "deadline_levels": 1}
+    assert plan["launch_readiness"] == "PARTIAL"
 
 
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):
@@ -43,6 +65,7 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
     status = read_json((run / "status.json").read_bytes())
     assert status["elapsed_ns"] == NS and status["counts"]["FIXTURE_ONLY"] == 1
     assert status["decisions"]["real_route_coverage"] == "PARTIAL"
+    assert status["parity"]["required_route_families"] == len(status["parity"]["without_verified_variant_parity"]) == 45
 
     def expired(_argv, deadline, _log, *, usage, **kwargs):
         now[0] = deadline
@@ -54,3 +77,22 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
     assert qualify(0, ROOT, failed, {}, 90, clock=lambda: now[0], launch=expired) == EXIT_TIMEOUT
     state = read_json((failed / "status.json").read_bytes())
     assert state["state"] == "interrupted" and state["counts"]["PARTIAL"] == 1
+
+
+def test_low_disk_refuses_qualification_before_creating_run_directory(tmp_path):
+    out = tmp_path / "run"
+    with pytest.raises(ValueError, match="qualification disk headroom"):
+        qualify(0, ROOT, out, {"minimum_output_free_bytes": 10 ** 20}, 100, clock=lambda: 0)
+    assert not out.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="campaign watchdog owns a Windows Job Object")
+def test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child(tmp_path):
+    program = ("import subprocess, sys; "
+               "print('child', subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']).pid, flush=True); "
+               "import time; time.sleep(30)")
+    assert supervise([sys.executable, "-c", program], tmp_path, perf_counter_ns(), 2) == EXIT_TIMEOUT
+    path, = tmp_path.glob("*.json")
+    receipt = read_json(path.read_bytes())
+    assert receipt["state"] == "hard-deadline" and receipt["process_tree"]["remaining_job_processes"] == 0
+    assert (tmp_path / receipt["log"]).read_text(encoding="utf-8").startswith("child ")

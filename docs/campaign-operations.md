@@ -9,7 +9,7 @@ Copy-Item -LiteralPath .\configs\operator-qualification.example.json -Destinatio
 .\Run-PrimaAct.ps1 -Mode Plan -Profile final-campaign-v1 -Config .\operator.local.json
 ```
 
-The [closure ledger](../benchmark-readiness/20261208-benchmark-closure/closure-ledger.json) lists the Appendix A route families, variants, review findings and inherited tasks. The qualification runner executes offline B00/B01/B03 and the synthetic registration and interrupted paired-study checks. The plan retains remaining production adapters, protected routes and independent measurements and reports fixture overflow. Full-route time remains unavailable until comparable routes have been priced on the target host.
+The [closure ledger](../benchmark-readiness/20261208-benchmark-closure/closure-ledger.json) lists the Appendix A route families, variants, review findings and inherited tasks. The qualification runner executes offline B00/B01/B03 and the synthetic registration and interrupted paired-study checks. Add a `paired_rehearsal` object with `development`, `profile`, `worker_python`, `models` and `library` to bind the real local CUDA sample. It uses the same paired grid, Windows process supervisor, completion inventory and offline scoring as the primary campaign on one pinned previously exposed changing history. It covers one timing regime. The plan retains remaining production adapters, protected routes and independent measurements and reports overflow. Full-route time remains unavailable until comparable routes have been priced on the target host.
 
 Run the fixture rehearsal from Windows PowerShell 5.1 with UCRT64 on `PATH`.
 
@@ -21,6 +21,15 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 ```
 
 `plan.json` lists the roster and exact admitted commands. `status.json` keeps outcomes and receipts. Exit 3 indicates an incomplete qualification, 2 invalid inputs, 1 a failed stage and 124 timeout or cancellation. Request stop using `-Mode Stop -RunPath $fixtureRun` from another terminal during a live qualification. Budget above 900 seconds requires the `-EnableFiveHour` switch and explicit owner authorization. The current qualification profile still reports incomplete real-route coverage.
+
+The timed entry point also owns the entire Windows controller process tree. It records the controller log, elapsed wall, exit and observed cleanup in a sibling `<run>.watchdog` directory. Use that receipt when `status.json` has an unfinished stage or is absent after a hard stop. For paired recovery, supply the independently retained checkpoint before allocating more time.
+
+To verify the local CUDA route configuration without starting inference, first capture the worker profile as described in [crossed registration](paired-registration.md). Use the complete previously exposed input from the `final-development-v1` profile and confirm the planned nine-cell sample.
+
+```powershell
+& $controller tools/rehearse_local_paired.py --development $exposedDevelopment --profile $localProfile `
+    --worker-python $workerPython --models $models --library $library --out $newPrivateSample --seconds 900 --plan-only
+```
 
 ## Phase D paired measurement and private return
 

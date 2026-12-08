@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+from shutil import disk_usage
 import subprocess
 import sys
 from time import perf_counter_ns
@@ -13,7 +14,7 @@ from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
-from .paired_study import study_lock
+from .paired_study import study_lock, verify_execution
 from .quick_plan import V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 
@@ -24,6 +25,8 @@ LEDGER = "benchmark-readiness/20261208-benchmark-closure/closure-ledger.json"
 FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations"}
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
+PAIRED_REHEARSAL = "Crossed paired-study"
+REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
                 "exposure_registry", "development_use_journal", "execution_anchor"}
 PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
@@ -56,13 +59,21 @@ def config(path):
         return {}
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
-            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired"}, "invalid campaign operator config")
+            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes"},
+            "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
         if key == "paired":
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
+        elif key == "paired_rehearsal":
+            require(type(value) is dict and value.keys() == REHEARSAL_PATHS
+                    and all(type(item) is str and item.strip() for item in value.values()), "invalid local paired rehearsal inputs")
+            paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
+        elif key == "minimum_output_free_bytes":
+            require(type(value) is int and value > 0, "qualification disk headroom must be positive integer bytes")
+            paths[key] = value
         elif key != "schema":
             require(type(value) is str and value.strip(), f"invalid configured {key} path")
             paths[key] = (path.resolve().parent / value).resolve()
@@ -108,6 +119,15 @@ def qualification_plan(root, out, paths, budget):
         elif route == "B01":
             row.update(depends_on="B00", reason="independent scoring shares the B00 install and fixture receipt",
                        evidence_class="shipped fixtures", allocated_seconds=0)
+        elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
+            missing = [key for key, path in inputs.items() if not path.exists()]
+            command = [sys.executable, root / "tools/rehearse_local_paired.py", "--out", out / "paired-rehearsal", "--seconds", 900]
+            for key, path in sorted(inputs.items()):
+                command.extend(("--" + key.replace("_", "-"), path))
+            row.update(command=None if missing else list(map(str, command)), allocated_seconds=915,
+                       status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
+                       evidence_class="real previously exposed local CUDA sample", planned_arms=9,
+                       tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
         else:
             row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
                              else "qualification adapter and host prerequisites remain to be verified")
@@ -129,10 +149,13 @@ def qualification_plan(root, out, paths, budget):
             overflow.append(row["route"])
         else:
             remaining -= charge
+    disk = paths.get("minimum_output_free_bytes")
+    free = disk_usage(next(path for path in (out.resolve(), *out.resolve().parents) if path.is_dir())).free if disk else None
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
                 finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=not fit,
                 fixture_overflow=overflow, minimum_additional_fixture_seconds=max(0, required + reserve - budget),
-                all_route_minimum_seconds=None, rows=work, launch_readiness="PARTIAL")
+                minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
+                launch_readiness="BLOCKED" if disk and free < disk else "PARTIAL")
 
 
 def final_plan(root, paths=None):
@@ -144,6 +167,8 @@ def final_plan(root, paths=None):
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
                                       missing_fields=sorted((PAIRED_PATHS | PAIRED_DIGESTS | {"device"})
                                                             - (paths or {}).get("paired", {}).keys())),
+                route_expectations=[dict(route=row["route"], source_entry=row["source_entry"],
+                                         variants=row["variant_dimensions"]) for row in rows],
                 unqualified_routes=[row["route"] for row in rows])
 
 
@@ -172,7 +197,7 @@ def paired_command(paths, args):
     return command
 
 
-def fixture_receipt(out, route):
+def route_receipt(out, route):
     from xml.etree import ElementTree
 
     if route == "B00":
@@ -194,6 +219,17 @@ def fixture_receipt(out, route):
                                  "crossed-precision-smoke-v1.json"}
                 and all(file_hash(folder / name) == pin["result_sha256"] for name, pin in files.items()),
                 "frozen simulation receipt limits or output pins differ")
+    elif route == PAIRED_REHEARSAL:
+        folder = out / "paired-rehearsal"
+        anchor, run = folder / "anchor", folder / "run"
+        public, registration = (read_json((folder / name).read_bytes()) for name in ("public.json", "registration.json"))
+        head = file_hash(sorted(anchor.glob("*.json"))[-1])
+        execution = verify_execution(public, registration, run, file_hash(folder / "exposure-intent.json"), anchor, head)
+        path = run / "report.json"
+        result = read_json(path.read_bytes())
+        require(execution["status"] == "complete" and execution["scoring_closed"] and execution["audited_cells"] == 9
+                and result["execution"] == execution and len(result["estimates"]) == 13,
+                "local rehearsal lacks the independently replayed nine-policy block")
     else:
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
@@ -203,9 +239,10 @@ def fixture_receipt(out, route):
 
 def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=run_owned):
     deadline = entered + budget * NS
+    plan = qualification_plan(root, out, paths, budget)
+    require(plan["launch_readiness"] != "BLOCKED", "output volume lacks the configured qualification disk headroom")
     out.mkdir(parents=True)
     with study_lock(out):
-        plan = qualification_plan(root, out, paths, budget)
         durable_json(out / "plan.json", plan)
         stop = deadline - plan["finalization_reserve_seconds"] * NS
         status = out / "status.json"
@@ -214,8 +251,11 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
         code = EXIT_INCOMPLETE
 
         def checkpoint(state):
+            observed = sum(row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"} for row in rows)
             durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
                                      elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
+                                     parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
+                                                 without_verified_variant_parity=list(stages)),
                                      decisions=dict(software_coverage="PARTIAL", real_route_coverage="PARTIAL",
                                                     full_workload_coverage="PARTIAL", scientific_eligibility="UNVERIFIED",
                                                     launch_readiness="PARTIAL")))
@@ -257,7 +297,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                         if code != EXIT_TIMEOUT:
                             code = EXIT_FAILED
                     else:
-                        row.update(status="FIXTURE_ONLY", **fixture_receipt(out, route))
+                        row.update(**route_receipt(out, route), status="REAL_AUDITED_SAMPLE" if route == PAIRED_REHEARSAL else "FIXTURE_ONLY")
                 except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
@@ -313,7 +353,7 @@ def main(argv=None):
                 result = dict(state="stop-requested")
             if args.mode == "verify":
                 for row in result["rows"]:
-                    if row["status"] == "FIXTURE_ONLY":
+                    if row["status"] in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"}:
                         name, pin = row["receipt"], row["receipt_sha256"]
                         receipt = (args.run_path / name).resolve()
                         require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
@@ -323,7 +363,8 @@ def main(argv=None):
             out = (args.run_path or root / "runs/qualification-preview").resolve()
             if args.mode == "inventory":
                 rows, sha = coverage(root)
-                result = dict(roster_sha256=sha, coverage=rows, configured={key: path.exists() for key, path in paths.items()})
+                result = dict(roster_sha256=sha, coverage=rows, configured={key: path.exists() if isinstance(path, Path) else True
+                                                                           for key, path in paths.items()})
             elif args.mode == "plan":
                 result = final_plan(root, paths) if args.profile == FINAL else qualification_plan(root, out, paths, args.budget_seconds)
             else:
