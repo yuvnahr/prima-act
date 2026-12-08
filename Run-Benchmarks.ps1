@@ -392,7 +392,7 @@ try {
     $fixtureArgs = @((Join-Path $root 'tools/verify_fixture.py'), '--out', $fixture)
     if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', $Wheelhouse) }
     $fixturesOk = Invoke-Stage -Id 'B00' -Name 'Shipped tests and baseline fixture parity' -Exe $py -Arguments $fixtureArgs `
-        -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate 120 -Artifact (Join-Path $fixture 'receipt.json')
+        -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate 300 -Artifact (Join-Path $fixture 'receipt.json')
     Write-Host "B01 Evaluator acceptance | datasets $(if ($fixturesOk) { 'OK' } else { 'needed' }) | hardware $hardwareStatus | GPU no"
     if ($fixturesOk) {
         Receipt 'B01' 'Evaluator acceptance' 'complete/audited' '' (@($py) + $fixtureArgs) 0 (Join-Path $fixture 'receipt.json')
