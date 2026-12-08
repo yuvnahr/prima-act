@@ -6,7 +6,8 @@ from time import perf_counter_ns
 
 import pytest
 
-from prima_act.benchmarks.campaign import (DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
+from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
+from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, qualification_plan, qualify, route_receipt)
@@ -126,6 +127,37 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     inputs["models"].write_bytes(b"changed model")
     rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
     assert rows["B02"]["status"] == rows["Calibration"]["status"] == "BLOCKED"
+
+
+def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
+    inputs = {name: tmp_path / name for name in BEIR_WIRE_PATHS}
+    for name in BEIR_WIRE_PATHS - {"data"}:
+        inputs[name].touch()
+    run = tmp_path / BEIR_WIRE
+    run.mkdir()
+    stages = {}
+    for name, cap in QUALIFICATION_WIRE_CAPS.items():
+        (inputs["data"] / f"beir/index/{name}/manifests").mkdir(parents=True)
+        (inputs["data"] / f"beir/{name}.zip").touch()
+        receipt = run / f"{name}.json"
+        shards = [dict(ordinal=i, documents=40, vectors_exact=True) for i in (0, 5, 9)]
+        queries = [dict(query_sha256=str(i), cold_sample_exact=True, mixed_full_exact=True) for i in range(3)]
+        write_json(receipt, dict(encoded_documents=0, written_bytes=0, restored_shards=10, shards=10, documents=400,
+                                  distinct_texts=400, ranking_parity=dict(exact=True, full_index_all_vectors_cold=False,
+                                                                        corpus_documents=400, cold_documents=120,
+                                                                        cold_shards=shards, queries=queries)))
+        stages[name] = dict(exit_code=0, remaining_job_processes=0, cap_seconds=cap,
+                            elapsed_ns=NS, receipt_sha256=file_hash(receipt))
+    plan = qualification_plan(ROOT, tmp_path, {"beir_wire": inputs}, 900, [BEIR_WIRE])
+    row, = (row for row in plan["rows"] if row["route"] == BEIR_WIRE)
+    assert row["status"] == "NOT_RUN" and "--qualification-wire" in row["command"]
+    assert row["allocated_seconds"] == 770
+    write_json(run / "execution.json", dict(index_parity="wire-batches-top100", timing_profile="legacy-v1",
+                                            prior_execution_sha256=None, stages=stages))
+    assert route_receipt(tmp_path, BEIR_WIRE)["receipt"] == f"{BEIR_WIRE}/execution.json"
+    (run / "fiqa.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="fiqa wire parity receipt changed"):
+        route_receipt(tmp_path, BEIR_WIRE)
 
 
 def test_short_followup_selects_only_named_routes_and_preserves_original_roster(tmp_path):

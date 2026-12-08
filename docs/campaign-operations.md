@@ -48,6 +48,8 @@ The dedicated CUDA diagnostic uses a separate `dedicated_development` object wit
 
 Configure `development_samples` with the same pinned `development`, `worker_python`, `models` and `library`, plus `model_check` pointing to the verified CUDA callback receipt. Use `-Route Calibration` for the four-history calibration diagnostic. It uses the production calibration capture and replay and admits only the exposed development partition. Its receipt cannot satisfy protected calibration. The B02 adapter reserves the complete three-history pilot with six policies across three warm repeats and the cold, saturated and instrumentation controls. The current provisional allowance exceeds the 900-second follow-up limit.
 
+For `-Route 'BEIR wire parity'`, configure `beir_wire` with `data`, `models`, `worker_python`, `historical_worker` and its pinned `model_check` receipt. Use a clean checkout and a 900-second follow-up. The existing research launcher restores all three original indexes, regenerates the canonical boundary batches and compares three top-100 rankings per corpus. This evidence covers a cold sample and full-index refresh. The release-order negative and a new full-index rebuild are separate workloads.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.

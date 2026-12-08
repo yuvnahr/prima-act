@@ -5,6 +5,7 @@ import subprocess
 import sys
 from time import perf_counter_ns
 
+from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.quick_panels import BEIR_SPOTS, beir_development
@@ -40,18 +41,27 @@ def parity_recovery(prior, model_check_sha, worker_sha):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("data", "out", "model-check", "models", "worker-python", "pilot"):
+    for field in ("data", "out", "model-check", "models", "worker-python"):
         parser.add_argument(f"--{field}", type=Path, required=True)
+    parser.add_argument("--pilot", type=Path)
     parser.add_argument("--retry-expired", type=Path, help="execution receipt whose timed-out corpora need recovery")
     parser.add_argument("--timing-profile", choices=BEIR_PROFILES, default="legacy-v1")
     parser.add_argument("--index-parity", action="store_true", help="verify cold-versus-restored top-100 parity only")
     parser.add_argument("--bounded-parity", action="store_true", help="encode the boundary batches of each sampled shard")
+    parser.add_argument("--qualification-wire", action="store_true",
+                        help="run the complete bounded wire-batch diagnostic under the qualification launcher")
     parser.add_argument("--recover-parity-expired", type=Path, help="run one reaped wire-batch expiry under a separate cap")
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
     parser.add_argument("--spot-check", nargs="?", const="nfcorpus", choices=BEIR_SPOTS,
                         help="run the selected separately committed disjoint training spot check")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
+    if args.qualification_wire:
+        if not args.historical_worker or args.recover_parity_expired or args.spot_check:
+            parser.error("wire qualification requires the historical worker and a fresh three-corpus diagnostic")
+        args.index_parity = args.bounded_parity = True
+    if not (args.index_parity or args.pilot):
+        parser.error("BEIR timing requires --pilot")
     if args.index_parity and (counterbalanced or args.retry_expired):
         parser.error("--index-parity is a separate bounded diagnostic")
     if args.bounded_parity and not args.index_parity:
@@ -124,6 +134,8 @@ def main():
         usage = {}
         seconds = (360 if args.recover_parity_expired else 200 if args.bounded_parity else 300) if args.index_parity else (
                   spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
+        if args.qualification_wire:
+            seconds = QUALIFICATION_WIRE_CAPS[name]
         if counterbalanced or args.index_parity:
             results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
             atomic_json(args.out / "execution.json", execution)
@@ -147,10 +159,18 @@ def main():
                           "--worker-python", args.worker_python, "--device", "cuda"], started + seconds * NS,
                          args.out / f"{name}.log", usage=usage, cancelled=stop_requested)
         results[name] = dict(exit_code=code, elapsed_ns=perf_counter_ns() - started, cap_seconds=seconds, **usage)
+        if args.qualification_wire and code == 0:
+            results[name]["receipt_sha256"] = file_hash(args.out / f"{name}.json")
         if stop_requested() and code is None:
             results[name]["status"] = "operator_stop"
         atomic_json(args.out / "execution.json", execution)
-    return 0 if all(row["exit_code"] == 0 for row in results.values()) else 2
+        if usage.get("remaining_job_processes") != 0:
+            return 2
+    if not all(row["exit_code"] == 0 for row in results.values()):
+        return 2
+    if args.qualification_wire:
+        verify_qualification_wire(args.out)
+    return 0
 
 
 if __name__ == "__main__":

@@ -17,6 +17,39 @@ from .models import Worker
 from .quick_inputs import hardware
 
 
+QUALIFICATION_WIRE_CAPS = {"scifact": 170, "nfcorpus": 240, "fiqa": 330}
+
+
+def verify_qualification_wire(run):
+    """Verify the terminal evidence for the bounded three-corpus wire diagnostic."""
+    path = run / "execution.json"
+    evidence = read_json(path.read_bytes())
+    require(evidence["index_parity"] == "wire-batches-top100"
+            and evidence["timing_profile"] == "legacy-v1" and evidence["prior_execution_sha256"] is None
+            and evidence["stages"].keys() == QUALIFICATION_WIRE_CAPS.keys(),
+            "BEIR wire qualification has a different workload or corpus roster")
+    for name, cap in QUALIFICATION_WIRE_CAPS.items():
+        stage = evidence["stages"][name]
+        raw = (run / f"{name}.json").read_bytes()
+        require(stage["receipt_sha256"] == digest(raw), f"{name} wire parity receipt changed")
+        receipt = read_json(raw)
+        parity = receipt["ranking_parity"]
+        shards, queries = parity["cold_shards"], parity["queries"]
+        require(stage["exit_code"] == stage["remaining_job_processes"] == 0 and stage["cap_seconds"] == cap
+                and 0 < stage["elapsed_ns"] <= cap * 10**9
+                and receipt["encoded_documents"] == receipt["written_bytes"] == 0
+                and receipt["restored_shards"] == receipt["shards"] > 2
+                and parity["exact"] is True and not parity["full_index_all_vectors_cold"]
+                and parity["corpus_documents"] == receipt["documents"] >= receipt["distinct_texts"]
+                and 100 <= parity["cold_documents"] == sum(shard["documents"] for shard in shards) < receipt["distinct_texts"]
+                and [shard["ordinal"] for shard in shards] == [0, receipt["shards"] // 2, receipt["shards"] - 1]
+                and len({row["query_sha256"] for row in queries}) == len(queries) == 3
+                and all(shard["documents"] > 0 and shard["vectors_exact"] is True for shard in shards)
+                and all(row["cold_sample_exact"] is True and row["mixed_full_exact"] is True for row in queries),
+                f"{name} lacks complete restored, cold-batch and ranking parity evidence")
+    return path
+
+
 def inputs(records, model, profile, archive_sha256):
     dimension, batch = profile["dimension"], profile["batch_size"]
     require(type(dimension) is int and dimension > 0 and type(batch) is int and batch > 0, "invalid dense encoder profile")
