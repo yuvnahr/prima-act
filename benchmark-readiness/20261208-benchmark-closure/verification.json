@@ -392,7 +392,22 @@
       "guarded_simulation_followup_budget_seconds": 116,
       "stage_seconds": 7.2454183,
       "status_sha256": "ae949dcad8e308a74e1c3a8d0bf167b05a4852cab9cb6bba880682e707fc38b8",
-      "qualification_verify_exit": 0
+      "qualification_verify_exit": 0,
+      "verified_plan_only_followup_budgets_seconds": {"certificate-dev-v1-stress": 8812, "BEIR timing sweep": 16705}
+    },
+    "exact_profile_revision_build_and_feasibility": {
+      "git_revision": "3fe359b4b0663769df95d6d8c32935213c660e92",
+      "installed_python_tests_passed": 364,
+      "native_ctest": "PASS",
+      "build_session_seconds": 299.922,
+      "build_status_sha256": "007d2896eb0aecc1c2d5a363e723e3d7fb9ebc7b402b10468b82d7095d722120",
+      "phase_a_sha256": "aff897cc83ba82e446a5bbf37effac9a0f301908e39db8ab4049deaa2be1d801",
+      "phase_b_sha256": "dbb97a6f9c073891e6a4c4ed848bc7c4ba99cd1cfa377eff920a9a893b05acde",
+      "phase_b_fixture_families": 5,
+      "phase_b_denial_families": 2,
+      "portable_simulation_status_sha256": "0d3bbff375cc2890edd2e048f2cec83fb64800eb9a5aa4dcdd8cb1b432c46647",
+      "protected_measurement_authorized": false,
+      "remaining_job_processes": 0
     }
   },
   "no_create_cloud_preview": {
