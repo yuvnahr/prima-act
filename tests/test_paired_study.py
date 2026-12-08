@@ -12,7 +12,7 @@ from prima_act.benchmarks.paired_analysis import reference
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS
 from prima_act.benchmarks.paired_exposure import verify_paired_exposure
 from prima_act.benchmarks.paired_inventory import ExecutionInventory, durable_json, output_inventory
-from prima_act.benchmarks.paired_registration import build, require_pins
+from prima_act.benchmarks.paired_registration import bind_exposure, build, require_pins
 from prima_act.benchmarks.paired_study import POLICIES, paired_estimates, study_grid
 from prima_act.benchmarks.serve import LIMITS
 from prima_act.wire import digest, encode, read_json
@@ -92,7 +92,7 @@ def test_unsigned_paired_template_preflights_without_worker_or_private_paths(tmp
     assert result["missing_assets"] == ["models", "private_truth", "public_schedule", "study_attestation", "worker_python"]
 
 
-def test_crossed_builder_reconciles_registered_deadlines_loads_and_analysis(tmp_path):
+def test_crossed_builder_reconciles_registered_deadlines_loads_and_analysis(tmp_path, monkeypatch):
     reference = 59_041_512_225
     digest_of = lambda text: digest(text.encode())
     assets = dict(models="a" * 64, worker_script="b" * 64)
@@ -131,6 +131,23 @@ def test_crossed_builder_reconciles_registered_deadlines_loads_and_analysis(tmp_
     assert registration["interaction"] == [list(term) for term in INTERACTION]
     for position in range(len(NINE_ARMS)):
         assert {row["order"][position] for row in public["blocks"]} == NINE_ARMS.keys()
+
+    frame, journal = tmp_path / "frame.json", tmp_path / "journal.json"
+    frame.write_bytes(b"custodian frame")
+    journal.write_bytes(b"custodian journal")
+    frame_pin, journal_pin = digest(frame.read_bytes()), digest(journal.read_bytes())
+
+    def exposure_check(path, pin, journal_path, schedule, cells, study):
+        assert (path, pin, journal_path, schedule, cells, study) == (frame, frame_pin, journal, public, grid, draft["id"])
+        return dict(frame_sha256=pin, journal_sha256=journal_pin)
+
+    monkeypatch.setattr("prima_act.benchmarks.paired_registration.verify_paired_exposure", exposure_check)
+    bound = bind_exposure(public, registration, request, frame, journal)
+    assert bound["status"] == "pending independent approval"
+    assert bound["operations"]["paired-study"]["inputs"]["exposure_registry"] == frame_pin
+    assert bound["exposure_review"]["journal_sha256"] == journal_pin
+    with pytest.raises(ValueError, match="request differs"):
+        bind_exposure(public, registration, request | {"study": "altered"}, frame, journal)
 
     with pytest.raises(ValueError, match="policy roster"):
         study_grid(public, registration | {"arms": ["fixed32-restart"]})

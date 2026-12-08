@@ -9,7 +9,14 @@ $env:PYTHONPATH = (Resolve-Path src).Path
 & $controller -m prima_act.benchmarks paired-study --plan-only --public (Join-Path $registrationOut 'public.json') --registration (Join-Path $registrationOut 'registration.json')
 ```
 
-The builder writes `public.json`, `registration.json`, `approval-request.json` and `summary.md`. Provide the request and exposure inputs through the independent approval process in the final benchmark runbook. The request identifies the exact inputs with hashes and retains the pending approval state. The attestation must additionally bind the independently reviewed exposure registry in `operations.paired-study.inputs.exposure_registry`. The existing verifier requires a separately communicated attestation digest and validates the approver's exact scope and input bytes.
+The builder writes `public.json`, `registration.json`, `approval-request.json` and `summary.md`. After the independent custodian prepares the exposure frame for that public digest, attach its hashes to the exact request. The command verifies the frame and journal against the frozen schedule and leaves the request pending. Give the bound request to the independent approver, who supplies the separate attestation and trusted digest.
+
+```powershell
+& $controller -m prima_act.benchmarks.paired_registration bind-exposure `
+    --public (Join-Path $registrationOut 'public.json') --registration (Join-Path $registrationOut 'registration.json') `
+    --request (Join-Path $registrationOut 'approval-request.json') --exposure-registry $exposureRegistry `
+    --development-use-journal $developmentJournal --out (Join-Path $registrationOut 'approval-request-bound.json')
+```
 
 ## Design input
 

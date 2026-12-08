@@ -12,6 +12,7 @@ from ..wire import digest, encode, read_json, require
 from .data import file_hash, write_json
 from .models import Worker
 from .paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
+from .paired_exposure import verify_paired_exposure
 from .quick_inputs import hardware
 
 
@@ -94,15 +95,32 @@ def build(draft, authored, profile, truth_sha256):
                                 contrasts=contrast_registration(), interaction=[list(term) for term in INTERACTION],
                                 host=host, model=model, approval=None, operations={},
                                 data=dict(public_sha256=digest(encode(public)), truth_sha256=truth_sha256))
-    grid = study_grid(public, registration)
-    inputs = host["assets"] | dict(public=registration["data"]["public_sha256"], truth=truth_sha256,
+    return public, registration, approval_request(registration, study_grid(public, registration))
+
+
+def approval_request(registration, grid):
+    host = registration["host"]
+    inputs = host["assets"] | dict(public=registration["data"]["public_sha256"], truth=registration["data"]["truth_sha256"],
                                    registration=digest(encode(registration)))
-    request = dict(schema=1, status="pending independent approval", source_revision=host["source_revision"],
-                   scope=["B07"], mode="estimation", study=draft["id"],
-                   operations={"paired-study": dict(inputs=inputs, parameters={"device": model["device"]})},
-                   counts=dict(cells=len(grid), scheduled_arm_offers=sum(len(cell["demands"]) for cell in grid),
-                               independent_groups=registration["independent_groups"]), execution=registration["execution"])
-    return public, registration, request
+    return dict(schema=1, status="pending independent approval", source_revision=host["source_revision"],
+                scope=["B07"], mode="estimation", study=registration["id"],
+                operations={"paired-study": dict(inputs=inputs, parameters={"device": registration["model"]["device"]})},
+                counts=dict(cells=len(grid), scheduled_arm_offers=sum(len(cell["demands"]) for cell in grid),
+                            independent_groups=registration["independent_groups"]), execution=registration["execution"])
+
+
+def bind_exposure(public, registration, request, frame, journal):
+    from .paired_study import study_grid
+
+    require(registration.get("study_scope") != "previously exposed engineering rehearsal",
+            "exposed rehearsals cannot request protected approval")
+    grid = study_grid(public, registration)
+    require(request == approval_request(registration, grid), "approval request differs from the frozen registration and schedule")
+    proof = verify_paired_exposure(frame, file_hash(frame), journal, public, grid, registration["id"])
+    operation = request["operations"]["paired-study"]
+    return dict(request, operations={"paired-study": dict(operation, inputs=dict(
+                    operation["inputs"], exposure_registry=proof["frame_sha256"]))},
+                exposure_review=dict(identity_frame_sha256=proof["frame_sha256"], journal_sha256=proof["journal_sha256"]))
 
 
 def main():
@@ -115,9 +133,19 @@ def main():
     register = commands.add_parser("build", help="produce unsigned inputs and a request for independent authorization")
     for key in ("design", "public-draft", "truth", "profile", "out"):
         register.add_argument("--" + key, type=Path, required=True)
+    bind = commands.add_parser("bind-exposure", help="attach the custodian's exposure commitments to a pending request")
+    for key in ("public", "registration", "request", "exposure-registry", "development-use-journal", "out"):
+        bind.add_argument("--" + key, type=Path, required=True)
     args = parser.parse_args()
     if args.command == "profile":
         capture(args)
+        return
+    if args.command == "bind-exposure":
+        public, registration, request = (read_json(path.read_bytes()) for path in (args.public, args.registration, args.request))
+        require(args.public.read_bytes() == encode(public) and args.registration.read_bytes() == encode(registration),
+                "approval binding needs the canonical public and registration files")
+        result = bind_exposure(public, registration, request, args.exposure_registry, args.development_use_journal)
+        write_json(args.out, result)
         return
     public, registration, request = build(read_json(args.design.read_bytes()), read_json(args.public_draft.read_bytes()),
                                           read_json(args.profile.read_bytes()), file_hash(args.truth))
