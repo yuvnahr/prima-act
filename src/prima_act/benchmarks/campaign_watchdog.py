@@ -67,7 +67,7 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
         else:
             state = "hard-deadline" if result is None else "exited"
     finally:
-        if qualification is not None and (run / "status.json").is_file():
+        if run is not None and (run / "status.json").is_file():
             record["status_sha256"] = file_hash(run / "status.json")
         durable_json(receipt, dict(record, state=state, elapsed_ns=clock() - entered, exit_code=result, process_tree=usage))
         print(f"Campaign watchdog receipt {receipt}", flush=True)
@@ -120,8 +120,8 @@ def main():
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(str(error), file=sys.stderr)
             return 2
-    return supervise(command, args.run_path.resolve().with_name(args.run_path.name + ".watchdog"), entered,
-                     args.budget_seconds, clock=clock)
+    run = args.run_path.resolve()
+    return supervise(command, run.with_name(run.name + ".watchdog"), entered, args.budget_seconds, clock=clock, run=run)
 
 
 if __name__ == "__main__":

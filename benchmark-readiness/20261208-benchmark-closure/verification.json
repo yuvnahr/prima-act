@@ -154,6 +154,19 @@
     "remaining_variant_gaps": 45,
     "report_sha256": "c87c9daafc0db270c09f444fafc4514e737f54d6cb8824cc6fcfb6f310871dc9"
   },
+  "qualification_watchdog_resume": {
+    "revision": "c8d196b48cadfbaae9ffec227da62351168b4428",
+    "host": "Windows x64",
+    "original_budget_seconds": 780,
+    "initial_elapsed_seconds": 5.204,
+    "initial_exit": 124,
+    "resume_budget_seconds": 774,
+    "resume_elapsed_seconds": 3.860,
+    "resume_exit": 3,
+    "verify_exit": 0,
+    "remaining_processes_after_each_attempt": 0,
+    "preserved": {"B00": "PARTIAL", "B03": "FIXTURE_ONLY"}
+  },
   "local_scifact_spot_qualification": {
     "revision": "201414615cde07b4bbb7af173cb6502030234103",
     "scope": "prespecified train-only SciFact spot, restored index, counterbalanced arm order",

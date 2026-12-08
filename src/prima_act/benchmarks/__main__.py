@@ -123,6 +123,15 @@ def authorize_protected(args):
             require(registration["primary"].get("decision_support") == design_support,
                     "primary registration differs from the independently attested power design")
     action = approved["plan"]["operations"][name]
+    binding = protected_operation_binding(args, project)
+    require(all(action[key] == value for key, value in binding.items()),
+            "protected input bytes or operation parameters differ from the authorized plan")
+    return approved, identity["identity_frame_sha256"]
+
+
+def protected_operation_binding(args, project):
+    """Derive the exact operation input pins both approval and admission use."""
+    name = args.command
     paths = {}
     parameters = {}
     for key in ("registration", "dataset", "models", "library", "worker_python", "annotations", "transfer_schedule", "exposure", "oracle", "alternate_models", "versionrag_results",
@@ -155,11 +164,9 @@ def authorize_protected(args):
             parameters[key] = getattr(args, key)
     if name == "beir" and getattr(args, "timing_profile", "legacy-v1") != "legacy-v1":
         parameters["timing_profile"] = args.timing_profile
-    if name == "natural" or reviewed_natural_freeze:
+    if name == "natural" or name == "freeze" and args.natural_review_manifest_sha256:
         parameters["natural_review_manifest_sha256"] = args.natural_review_manifest_sha256
-    require(action["inputs"] == {key: file_hash(path) for key, path in paths.items()} and action["parameters"] == parameters,
-            "protected input bytes or operation parameters differ from the authorized plan")
-    return approved, identity["identity_frame_sha256"]
+    return dict(inputs={key: file_hash(path) for key, path in paths.items()}, parameters=parameters)
 
 
 def protected_transfer(args, authorization):
@@ -293,7 +300,7 @@ def with_model(commands, name, description, *, offline_plan=False):
     return command
 
 
-def main(*, paired_session=None, paired_anchor_head=None):
+def parse_operation(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     cache = commands.add_parser("datasets", help="acquire or verify the shared public dataset cache")
@@ -448,7 +455,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
     score.add_argument("--cell", required=True, type=Path)
     score.add_argument("--corpus", required=True, type=Path)
     score.add_argument("--truth", required=True, type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "paired-study" and not args.plan_only and any(getattr(args, key) is None for key in (
         "public", "truth", "out", "worker_python", "models", "device"
     )):
@@ -456,6 +463,11 @@ def main(*, paired_session=None, paired_anchor_head=None):
     if args.command == "paired-study" and not any((args.plan_only, args.audit_only, args.init_execution_anchor,
                                                    args.verify_execution, args.export_archive, args.wall_seconds is not None)):
         parser.error("select an explicit paired-study operation")
+    return parser, args
+
+
+def main(*, paired_session=None, paired_anchor_head=None):
+    parser, args = parse_operation()
     try:
         authorization = authorize_protected(args)
         transfer_binding, schedule = protected_transfer(args, authorization)

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Inventory', 'Plan', 'Run', 'Status', 'Stop', 'Verify', 'Resume',
-        'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce', 'Merge')][string]$Mode,
+        'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce', 'Merge', 'Request')][string]$Mode,
     [ValidateSet('qualification-v3', 'final-campaign-v1')][string]$Profile = 'qualification-v3',
     [string]$Config,
     [string]$RunPath,
@@ -14,8 +14,10 @@ param(
     [string[]]$Route,
     [string[]]$SessionPath,
     [string[]]$SessionDigest,
+    [string]$Operation,
     [ValidateRange(1, 2147483647)][int]$BudgetSeconds = 18000,
-    [switch]$EnableFiveHour
+    [switch]$EnableFiveHour,
+    [switch]$EnableFinalMeasurement
 )
 
 $entered = [Diagnostics.Stopwatch]::GetTimestamp()
@@ -36,6 +38,8 @@ if ($Destination) { $arguments += @('--destination', [IO.Path]::GetFullPath($Des
 if ($Bundle) { $arguments += @('--bundle', [IO.Path]::GetFullPath($Bundle)) }
 if ($TrustedDigest) { $arguments += @('--trusted-digest', $TrustedDigest) }
 if ($EnableFiveHour) { $arguments += '--enable-five-hour' }
+if ($EnableFinalMeasurement) { $arguments += '--enable-final-measurement' }
+if ($Operation) { $arguments += @('--operation', $Operation) }
 foreach ($name in $Route) { $arguments += @('--route', $name) }
 foreach ($name in $SessionPath) { $arguments += @('--session-path', [IO.Path]::GetFullPath($name)) }
 foreach ($sha in $SessionDigest) { $arguments += @('--session-digest', $sha) }

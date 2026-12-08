@@ -1,0 +1,197 @@
+"""Dispatch explicitly selected campaign operations through the protected CLI."""
+from dataclasses import dataclass
+from pathlib import Path
+import subprocess
+import sys
+
+from ..wire import digest, read_json, require
+from .__main__ import authorize_protected, parse_operation, protected_operation_binding, protected_transfer
+from .data import file_hash, write_json
+from .paired_inventory import durable_json
+from .quick_process import NS, run_owned
+
+
+APPROVAL = {"study_attestation", "study_attestation_sha256"}
+WORKER = {"worker_python", "models", "library", "device"}
+EXPOSURE = {"exposure_registry", "development_use_journal"}
+WIKI = EXPOSURE | {"prepared", "reservation_data"}
+
+
+@dataclass(frozen=True)
+class Operation:
+    phase: str
+    command: str
+    options: set
+    fixed: tuple = ()
+    confirmation: bool = False
+
+
+OPERATIONS = {
+    "protected-calibration": Operation("C", "calibrate", WORKER | WIKI),
+    **{card: Operation("E", "secondary", WORKER | WIKI | {"registration", "alternate_models"}, (f"--card={card}",))
+       for card in ("B09", "B10", "B11")},
+    **{f"B04-{corpus}": Operation("F", "beir", WORKER | EXPOSURE | {"dataset", "matched", "live_stride", "timing_profile"},
+                                (f"--name={corpus}",)) for corpus in ("scifact", "nfcorpus", "fiqa")},
+    "B05": Operation("F", "hotpot", WORKER | EXPOSURE | {"dataset", "count", "exposure", "registration"}),
+    "B05-MuSiQue": Operation("F", "musique", WORKER | EXPOSURE | {"dataset_root", "count", "candidate_order"}),
+    **{f"B08a-{domain}": Operation("F", "versionqa", WORKER | EXPOSURE |
+                                    {"dataset", "annotations", "transfer_schedule", "versionrag_results", "count", "registration"},
+                                   flags) for domain, flags in (("Software", ()), ("Legal", ("--legal",)))},
+    "B08b": Operation("F", "history", WORKER | EXPOSURE |
+                     {"dataset", "oracle", "exposure", "annotations", "transfer_schedule", "count", "registration"}),
+    "B12": Operation("F", "natural", WORKER |
+                    {"public", "truth", "registration", "source_manifest", "natural_review_manifest_sha256"}),
+    "historical-freeze": Operation("G", "freeze", WIKI |
+                                  {"pilot", "calibration", "race_gate", "study", "approved_by", "count", "design_effect"},
+                                  confirmation=True),
+    "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
+}
+
+
+def bindings(value, base):
+    require(type(value) is dict and value.keys() <= OPERATIONS.keys(), "unknown final campaign operation")
+    configured = {}
+    for name, options in value.items():
+        spec = OPERATIONS[name]
+        require(type(options) is dict and options.keys() <= spec.options | APPROVAL
+                and all(type(item) in {str, int, float} and str(item).strip() for item in options.values()),
+                f"invalid options for final campaign operation {name}")
+        configured[name] = (base, options)
+    return configured
+
+
+def command(name, spec, binding, out):
+    base, options = binding
+
+    def argv(params):
+        return [spec.command, *spec.fixed, "--out", str(out),
+                *[f"--{key.replace('_', '-')}={value}" for key, value in sorted(params.items())]]
+
+    try:
+        _, parsed = parse_operation(argv(options))
+    except SystemExit as error:
+        raise ValueError(f"{name} options do not satisfy the protected CLI") from error
+    resolved = {key: (base / value).resolve() if isinstance(getattr(parsed, key), Path) else value
+                for key, value in options.items()}
+    arguments = argv(resolved)
+    _, parsed = parse_operation(arguments)
+    return [sys.executable, "-B", "-m", "prima_act.benchmarks", *arguments], parsed
+
+
+def operation_command(phase, name, binding, out):
+    spec = OPERATIONS[name]
+    require(spec.phase == phase, f"{name} belongs to phase {spec.phase}")
+    target = out / "evidence"
+    if spec.command == "freeze":
+        target /= "registration.json"
+    return command(name, spec, binding, target)
+
+
+def execution_terms(phase, name, seconds, identity):
+    require(identity is not None and type(seconds) is int and seconds > 1,
+            "campaign approval needs a clean target host and a positive wall cap")
+    return dict(phase=phase, operation=name, wall_seconds=seconds, host_sha256=identity["host_sha256"],
+                controller_sha256=identity["controller_sha256"])
+
+
+def request(root, phase, name, binding, out, seconds, identity):
+    _, parsed = operation_command(phase, name, binding, out)
+    terms = execution_terms(phase, name, seconds, identity)
+    action = protected_operation_binding(parsed, root)
+    return dict(schema=1, status="pending independent approval", source_revision=identity["revision"],
+                phase=phase, operation=name,
+                operations={parsed.command: dict(action, campaign_execution=terms)})
+
+
+def preflight(phase, name, binding, out, identity=None):
+    spec = OPERATIONS[name]
+    argv, parsed = operation_command(phase, name, binding, out)
+    try:
+        authorization = authorize_protected(parsed)
+        require(authorization is not None, "final campaign operation must pass protected admission")
+        protected_transfer(parsed, authorization)
+    except subprocess.SubprocessError as error:
+        raise ValueError("final campaign needs the clean, approved source revision") from error
+    approved, _ = authorization
+    require(not spec.confirmation or approved["mode"] == "confirmation",
+            "historical confirmation requires its separately approved confirmation protocol")
+    allowance = approved["plan"]["operations"][spec.command].get("campaign_execution")
+    require(type(allowance) is dict and identity is not None and identity["revision"] == approved["source_revision"]
+            and allowance == execution_terms(phase, name, allowance.get("wall_seconds"), identity),
+            "approved plan must bind the exact campaign phase, operation, host and wall cap")
+    return dict(schema=1, phase=phase, operation=name, argv=argv, wall_seconds=allowance["wall_seconds"],
+                source_revision=approved["source_revision"], attestation_sha256=parsed.study_attestation_sha256,
+                scope=approved["scope"], purpose=approved["mode"])
+
+
+def inventory(out):
+    require(not out.is_symlink() and not out.is_junction(), "linked final campaign evidence directory")
+    result = {}
+    for path in sorted(out.rglob("*")):
+        require(not path.is_symlink() and not path.is_junction(), "linked output in final campaign evidence")
+        if path.is_file():
+            result[path.relative_to(out).as_posix()] = file_hash(path)
+    return result
+
+
+def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
+    require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
+    deadline = entered + seconds * NS
+    stop = deadline - min(600 * NS, max(NS, seconds * NS // 10))
+    require(clock() < stop, "no time remains after protected preflight")
+    out.mkdir(parents=True)
+    if plan["operation"] == "historical-freeze":
+        (out / "evidence").mkdir()
+    write_json(out / "plan.json", plan)
+    status = out / "status.json"
+    record = dict(schema=1, plan_sha256=file_hash(out / "plan.json"), phase=plan["phase"],
+                  operation=plan["operation"], budget_seconds=seconds)
+    durable_json(status, dict(record, state="running"))
+    usage = {}
+    try:
+        code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage,
+                      cancelled=(out / "stop.request").is_file)
+    except OSError as error:
+        durable_json(status, dict(record, state="failed", error=str(error), resources=usage))
+        return 1
+    elapsed = clock() - entered
+    cleaned = usage.get("remaining_job_processes") == 0
+    result = (124 if cleaned and (code is None or elapsed >= seconds * NS) else
+              1 if not cleaned or code != 0 else 0)
+    state = {0: "measured-awaiting-independent-audit", 1: "failed", 124: "interrupted"}[result]
+    if result == 0 and plan["operation"] == "historical-freeze":
+        state = "frozen-awaiting-independent-audit"
+    if cleaned:
+        files = inventory(out / "evidence")
+        if result == 0 and not files:
+            state, result = "failed", 1
+    else:
+        files = None
+    durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
+                             process_exit=code, exit_code=result, evidence=files))
+    return 124 if clock() >= deadline else result
+
+
+def verify(out, phase, trusted=None, *, require_watchdog=False):
+    raw = (out / "status.json").read_bytes()
+    receipt = read_json(raw)
+    require(trusted is None or digest(raw) == trusted, "final operation status differs from its trusted digest")
+    plan_path = out / "plan.json"
+    plan = read_json(plan_path.read_bytes())
+    require(receipt["phase"] == phase == plan["phase"] and receipt["operation"] == plan["operation"]
+            and receipt["plan_sha256"] == file_hash(plan_path) and receipt["state"] != "running"
+            and receipt["resources"].get("remaining_job_processes") == 0
+            and 0 <= receipt["elapsed_ns"] <= receipt["budget_seconds"] * NS <= plan["wall_seconds"] * NS
+            and receipt["evidence"] == inventory(out / "evidence"), "final operation inventory or wall accounting changed")
+    if require_watchdog:
+        matched = []
+        for path in out.with_name(out.name + ".watchdog").glob("*.json"):
+            observed = read_json(path.read_bytes())
+            if (observed.get("status_sha256") == digest(raw) and observed["state"] == "exited"
+                    and observed["exit_code"] == receipt["exit_code"]
+                    and observed["budget_seconds"] == receipt["budget_seconds"]
+                    and receipt["elapsed_ns"] <= observed["elapsed_ns"] <= receipt["budget_seconds"] * NS
+                    and observed["process_tree"]["remaining_job_processes"] == 0):
+                matched.append(path)
+        require(len(matched) == 1, "final operation lacks a matching terminal watchdog receipt")
+    return receipt

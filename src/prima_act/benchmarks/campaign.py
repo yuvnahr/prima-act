@@ -13,6 +13,7 @@ from xml.etree.ElementTree import ParseError
 
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
+from . import approved_campaign
 from .beir_audit import qualification_spot
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
@@ -82,11 +83,14 @@ def config(path):
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
-                              "versionqa_data", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots"},
+                              "versionqa_data", "private_replay", "dedicated_development", "development_samples",
+                              "beir_wire", "beir_spots", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
-        if key == "paired":
+        if key == "final_operations":
+            paths[key] = approved_campaign.bindings(value, path.resolve().parent)
+        elif key == "paired":
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
@@ -308,6 +312,9 @@ def final_plan(root, paths=None):
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
                                       missing_fields=sorted((PAIRED_PATHS | PAIRED_DIGESTS | {"device"})
                                                             - (paths or {}).get("paired", {}).keys())),
+                protected_operations=[dict(operation=name, phase=spec.phase, command=spec.command,
+                                           configured=name in (paths or {}).get("final_operations", {}), status="NOT_RUN")
+                                      for name, spec in approved_campaign.OPERATIONS.items()],
                 route_expectations=[dict(route=row["route"], source_entry=row["source_entry"],
                                          variants=row["variant_dimensions"]) for row in rows],
                 unqualified_routes=[row["route"] for row in rows])
@@ -674,7 +681,7 @@ def main(argv=None):
     entered = perf_counter_ns()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("inventory", "plan", "run", "status", "stop", "verify", "resume",
-                                          "initializeanchor", "closeandscore", "export", "reproduce", "merge"))
+                                          "initializeanchor", "closeandscore", "export", "reproduce", "merge", "request"))
     parser.add_argument("--profile", choices=(QUALIFICATION, FINAL), default=QUALIFICATION)
     parser.add_argument("--config", type=Path)
     parser.add_argument("--run-path", type=Path)
@@ -686,6 +693,8 @@ def main(argv=None):
     parser.add_argument("--budget-seconds", type=int, default=FIVE_HOURS)
     parser.add_argument("--enable-five-hour", action="store_true")
     parser.add_argument("--route", action="append", default=[])
+    parser.add_argument("--operation", choices=tuple(approved_campaign.OPERATIONS))
+    parser.add_argument("--enable-final-measurement", action="store_true")
     parser.add_argument("--session-path", type=Path, action="append", default=[])
     parser.add_argument("--session-digest", action="append", default=[])
     parser.add_argument("--entered-ns", type=int)
@@ -697,6 +706,8 @@ def main(argv=None):
                 "qualification wall budget must be from 1 to 18,000 seconds")
         require(not args.route or args.profile == QUALIFICATION and args.mode in {"plan", "run"},
                 "targeted routes are only available for short qualification plans and runs")
+        require(not args.operation or args.profile == FINAL and args.phase in {"C", "E", "F", "G"},
+                "protected operation selection requires a final campaign phase")
         require(not (args.session_path or args.session_digest) or args.mode == "merge",
                 "session paths and digests are only accepted by qualification merge")
         if args.mode == "merge":
@@ -711,6 +722,40 @@ def main(argv=None):
                     "reproduction needs an archive, destination and trusted archive, approval and checkpoint digests")
             result = reproduce(args.bundle, args.trusted_digest, args.destination, pins["study_attestation_sha256"],
                                pins["execution_anchor_sha256"], args.storage_bytes)
+        elif (args.profile == FINAL and args.phase in {"C", "E", "F", "G"}
+              and (args.mode not in {"inventory", "plan"} or args.operation)):
+            require(args.run_path is not None, "final campaign operation needs an explicit run directory")
+            out = args.run_path.resolve()
+            if args.mode in {"status", "verify", "stop"}:
+                if args.mode == "verify":
+                    result = approved_campaign.verify(out, args.phase, args.trusted_digest, require_watchdog=True)
+                else:
+                    result = read_json((out / "status.json").read_bytes())
+                    require(result["phase"] == args.phase, "final campaign receipt is for a different phase")
+                    if args.mode == "stop":
+                        require(result["state"] == "running", "final campaign operation is no longer running")
+                        (out / "stop.request").touch(exist_ok=True)
+                        result = dict(state="stop-requested")
+            else:
+                require(args.mode in {"plan", "run", "request"} and args.operation, "select one supported final operation")
+                if args.mode == "run":
+                    require(os.name == "nt" and args.enable_final_measurement,
+                            "protected campaign execution requires explicit owner enablement on Windows")
+                paths = config(args.config).get("final_operations", {})
+                require(args.operation in paths, "operator config lacks the selected final operation")
+                root = project_root()
+                identity = merge_identity(root)
+                if args.mode == "request":
+                    result = approved_campaign.request(root, args.phase, args.operation, paths[args.operation],
+                                                       out, args.budget_seconds, identity)
+                    if args.destination:
+                        write_json(args.destination, result)
+                else:
+                    result = approved_campaign.preflight(args.phase, args.operation, paths[args.operation], out, identity)
+                if args.mode == "run":
+                    start = args.entered_ns if args.entered_ns is not None else entered
+                    clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
+                    return approved_campaign.run(start, root, out, result, args.budget_seconds, clock=clock)
         elif args.profile == FINAL and args.mode not in {"inventory", "plan", "stop"}:
             require(args.phase == "D", "this campaign entry point integrates execution for phase D")
             return subprocess.run(paired_command(config(args.config), args), cwd=project_root()).returncode

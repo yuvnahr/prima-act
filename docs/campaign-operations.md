@@ -87,7 +87,24 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 .\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Config .\operator.local.json -Bundle $privateZip -TrustedDigest $trustedArchiveDigest -Destination $restoredPath
 ```
 
-The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results. The final campaign plan preserves the other phases and dependencies, with integrated execution pending outside Phase D.
+The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results.
+
+## Named protected operations
+
+The final campaign plan lists the supported operations in phases C, E, F and G. Each configured operation uses a distinct entry in `final_operations` in the private operator config. Use the protected CLI option names with underscores, including its `study_attestation` and `study_attestation_sha256`. For example, the B09 entry supplies `prepared`, `registration`, `reservation_data`, `exposure_registry`, `development_use_journal`, `worker_python`, `models`, `library` and `device`. The launcher selects the card or corpus itself. It refuses development-only switches.
+
+Generate a pending request on the intended clean Windows target. It provides the exact `plan.operations` entry, including input pins, parameters, phase, operation, host, controller and wall cap. Give the request to the independent approver for review and add the resulting attestation and trusted digest to the config before planning. Historical freeze and primary require an attestation in confirmation mode. Run only the explicitly approved operation. The Windows watchdog and the operation's own reservation both enforce the selected budget. `Verify` checks terminal inventory and wall records. The measured result still needs independent scoring and review.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Request -Profile final-campaign-v1 -Phase E -Operation B09 `
+    -Config .\operator.local.json -RunPath $newB09Run -BudgetSeconds $requestedSeconds -Destination $pendingRequest
+.\Run-PrimaAct.ps1 -Mode Plan -Profile final-campaign-v1 -Phase E -Operation B09 `
+    -Config .\operator.local.json -RunPath $newB09Run
+# Use this only after the owner and independent approver authorize that operation.
+.\Run-PrimaAct.ps1 -Mode Run -Profile final-campaign-v1 -Phase E -Operation B09 `
+    -Config .\operator.local.json -RunPath $newB09Run -BudgetSeconds $approvedSeconds -EnableFinalMeasurement
+.\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase E -RunPath $newB09Run
+```
 
 Retain the machine-readable independent replay result and obtain a separate publication approval for the exact projection and replay digest. Use the closed report path printed by the audit, choosing `partial-report.json` for a legitimately partial study.
 
