@@ -16,11 +16,12 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     paths["native_library"].touch()
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
-    assert no_room["fixture_overflow"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering"]
+    assert no_room["fixture_overflow"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
+                                          "Guarded simulations"]
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
     assert plan["roster_sha256"] == roster and plan["launch_readiness"] == "PARTIAL"
     assert plan["rows"][0]["status"] == "BLOCKED"
-    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03"}
+    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations"}
     campaign = final_plan(ROOT)
     assert campaign["launch_readiness"] == "BLOCKED"
     assert [phase["id"] for phase in campaign["phases"]] == list("ABCDEFGH")

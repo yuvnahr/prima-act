@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "kind": "crossed-precision-planning",
+  "provenance": "synthetic",
+  "seed": 71203,
+  "campaigns": 32,
+  "bootstrap_draws": 79,
+  "group_counts": [
+    8,
+    32
+  ],
+  "strata": {
+    "sparse": {
+      "weight": 0.4,
+      "offers_per_group": 2
+    },
+    "busy": {
+      "weight": 0.6,
+      "offers_per_group": 3
+    }
+  },
+  "scenarios": [
+    {
+      "id": "null",
+      "baseline": 0.55,
+      "group_probability_shift": 0.14,
+      "opportunity": 0.22,
+      "missing": 0,
+      "group_dropout": 0,
+      "common_control": 0.75,
+      "seconds_per_offer": {
+        "fixed32-restart": 1.8,
+        "fixed32-coupled": 1.8,
+        "fixed32-independent": 1.7,
+        "fixed32-reader": 1.8,
+        "fixed32-retrieval": 1.7,
+        "full100-restart": 2.5,
+        "full100-independent": 2.4,
+        "prefix-c": 1.9,
+        "fixed32-ranked-context": 1.8
+      },
+      "fixed_seconds": 300,
+      "available_seconds": 1800,
+      "hourly_price": 2,
+      "arm_shifts": {
+        "fixed32-restart": 0,
+        "fixed32-coupled": 0,
+        "fixed32-independent": 0,
+        "fixed32-reader": 0,
+        "fixed32-retrieval": 0,
+        "full100-restart": 0,
+        "full100-independent": 0,
+        "prefix-c": 0,
+        "fixed32-ranked-context": 0
+      }
+    },
+    {
+      "id": "small-favorable",
+      "baseline": 0.55,
+      "group_probability_shift": 0.14,
+      "opportunity": 0.4,
+      "missing": 0,
+      "group_dropout": 0,
+      "common_control": 0.75,
+      "seconds_per_offer": {
+        "fixed32-restart": 1.8,
+        "fixed32-coupled": 1.8,
+        "fixed32-independent": 1.7,
+        "fixed32-reader": 1.8,
+        "fixed32-retrieval": 1.7,
+        "full100-restart": 2.5,
+        "full100-independent": 2.4,
+        "prefix-c": 1.9,
+        "fixed32-ranked-context": 1.8
+      },
+      "fixed_seconds": 300,
+      "available_seconds": 1800,
+      "hourly_price": 2,
+      "arm_shifts": {
+        "fixed32-restart": 0,
+        "fixed32-coupled": 0,
+        "fixed32-independent": 0.075,
+        "fixed32-reader": 0.05,
+        "fixed32-retrieval": 0,
+        "full100-restart": 0,
+        "full100-independent": 0.1,
+        "prefix-c": 0,
+        "fixed32-ranked-context": 0
+      }
+    },
+    {
+      "id": "unfavorable-with-missing",
+      "baseline": 0.55,
+      "group_probability_shift": 0.14,
+      "opportunity": 0.4,
+      "missing": 0.06,
+      "group_dropout": 0.04,
+      "common_control": 0.75,
+      "seconds_per_offer": {
+        "fixed32-restart": 1.8,
+        "fixed32-coupled": 1.8,
+        "fixed32-independent": 1.7,
+        "fixed32-reader": 1.8,
+        "fixed32-retrieval": 1.7,
+        "full100-restart": 2.5,
+        "full100-independent": 2.4,
+        "prefix-c": 1.9,
+        "fixed32-ranked-context": 1.8
+      },
+      "fixed_seconds": 300,
+      "available_seconds": 1800,
+      "hourly_price": 2,
+      "arm_shifts": {
+        "fixed32-restart": 0,
+        "fixed32-coupled": 0,
+        "fixed32-independent": -0.15,
+        "fixed32-reader": 0.05,
+        "fixed32-retrieval": 0,
+        "full100-restart": 0,
+        "full100-independent": 0,
+        "prefix-c": 0,
+        "fixed32-ranked-context": 0
+      }
+    }
+  ]
+}

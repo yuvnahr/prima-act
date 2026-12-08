@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from time import perf_counter_ns
+from xml.etree.ElementTree import ParseError
 
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
@@ -20,7 +21,7 @@ from .quick_process import NS, monotonic_clock, run_owned
 QUALIFICATION = "qualification-v3"
 FINAL = "final-campaign-v1"
 LEDGER = "benchmark-readiness/20261208-benchmark-closure/closure-ledger.json"
-FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering"}
+FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations"}
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
@@ -77,6 +78,8 @@ def fixture_command(root, out, route, paths):
         return [python, root / "tools/verify_fixture.py", "--out", out / "B00", "--wheelhouse", wheels], None
     if route == "B03":
         return [python, "-m", "prima_act.benchmarks", "race", "--out", out / "B03", "--stress-offers", 2048], None
+    if route == "Guarded simulations":
+        return [python, root / "tools/verify_frozen_simulations.py", "--out", out / "simulations"], None
     library = paths.get("native_library")
     if not library or not library.is_file():
         return None, "synthetic paired tests require an explicit compatible native library"
@@ -98,7 +101,8 @@ def qualification_plan(root, out, paths, budget):
         if route in FIXTURES - {"B01"}:
             cmd, reason = fixture_command(root, out, route, paths)
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
-                       allocated_seconds=allocation(forecast(prior[route], {})) if route in prior else 45)
+                       allocated_seconds=(allocation(forecast(prior[route], {})) if route in prior else
+                                          480 if route == "Guarded simulations" else 45))
             if reason:
                 row["status"] = "BLOCKED"
         elif route == "B01":
@@ -181,6 +185,15 @@ def fixture_receipt(out, route):
         row = read_json(path.read_bytes())
         require(row["matrix_conditions"] == 270 and row["controls"] == 9 and row["stress"]["offered"] == 2048,
                 "incomplete B03 receipt")
+    elif route == "Guarded simulations":
+        folder = out / "simulations"
+        path = folder / "receipt.json"
+        row = read_json(path.read_bytes())
+        files = row["historical"] | {"crossed-precision-smoke-v1.json": row["crossed"]}
+        require(files.keys() == {"full-decision-guarded-v3-smoke.json", "shared-family-simulation-guarded-v3.json",
+                                 "crossed-precision-smoke-v1.json"}
+                and all(file_hash(folder / name) == pin["result_sha256"] for name, pin in files.items()),
+                "frozen simulation receipt limits or output pins differ")
     else:
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
@@ -245,7 +258,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                             code = EXIT_FAILED
                     else:
                         row.update(status="FIXTURE_ONLY", **fixture_receipt(out, route))
-                except (OSError, ValueError, KeyError) as err:
+                except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
                         code = EXIT_FAILED
