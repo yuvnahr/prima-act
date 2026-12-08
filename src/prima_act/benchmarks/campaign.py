@@ -17,7 +17,7 @@ from xml.etree.ElementTree import ParseError
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from . import approved_campaign
-from .beir_audit import HISTORICAL_TRAIN, qualification_spot, qualification_train
+from .beir_audit import HISTORICAL_TRAIN, qualification_spot, qualification_sweep, qualification_train
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
 from .certificate import PANEL
@@ -31,7 +31,7 @@ from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
 from .protected_admission import GATES, verify as verify_gate
 from .quick_inputs import hardware
-from .quick_panels import BEIR_SPOTS
+from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, sweep_corpora
 from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 from .secondary_replay import PINS as MATCHED_REPLAYS, STRESS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
@@ -63,12 +63,13 @@ PACKING = "Equal-cap packing"
 VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
+BEIR_SWEEP = "BEIR timing sweep"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
 ALL_STRESS_INDICES = list(range(len(V2_STRESS_LEVELS)))
-REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
+REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, BEIR_SWEEP, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
                 *CERTIFICATE_ROUTES, MUSIQUE, PACKING, *MATCHED_REPLAYS}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
@@ -108,13 +109,21 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "packing_replay", "stress_replay",
+                              "beir_wire", "beir_spots", "beir_replay", "beir_sweep", "musique_replay", "matched_replay", "packing_replay", "stress_replay",
                               "certificate_stress_indices", "build_source", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
         if key == "final_operations":
             paths[key] = approved_campaign.bindings(value, path.resolve().parent)
+        elif key == "beir_sweep":
+            fields = BEIR_WIRE_PATHS | {"pilot"}
+            require(type(value) is dict and fields <= value.keys() <= fields | {"protocol", "corpora"}
+                    and all(type(value[name]) is str and value[name].strip() for name in fields), "invalid beir_sweep inputs")
+            protocol = value.get("protocol", "longer-wall-v3")
+            require(type(protocol) is str and protocol in BEIR_SWEEP_CAPS, "unknown BEIR sweep wall profile")
+            paths[key] = {name: (path.resolve().parent / value[name]).resolve() for name in fields} | dict(
+                protocol=protocol, corpora=sweep_corpora(value.get("corpora", list(BEIR_SWEEP_OFFERS))))
         elif key == "paired":
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
@@ -247,10 +256,9 @@ def beir_sample(root, out, route, inputs, names, flags):
     if missing:
         return None, ", ".join(missing)
     if "pilot" in inputs:
-        name, = names
-        design = BEIR_SPOTS[name]
+        design = BEIR_SPOT if route == BEIR_SWEEP else BEIR_SPOTS[next(iter(names))]
         if any(file_hash(inputs[key]) != design[f"{key}_sha256"] for key in ("pilot", "model_check")):
-            return None, "BEIR spot pilot or model callback receipt differs from the prespecified digest"
+            return None, "BEIR pilot or model callback receipt differs from the prespecified digest"
     command = [sys.executable, root / "tools/run_beir_research.py", *flags, "--out", out / route]
     for key, path in sorted(inputs.items()):
         command.extend(("--" + key.replace("_", "-"), path))
@@ -402,6 +410,19 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        evidence_class="local CUDA reopen and cold comparison over BEIR train queries",
                        tested_variant={"corpus": list(QUALIFICATION_WIRE_CAPS),
                                        "workflow": ["warm-batches", "cold-sample", "historical-reopen"]})
+        elif route == BEIR_SWEEP and (inputs := paths.get("beir_sweep")):
+            protocol, names = inputs["protocol"], inputs["corpora"]
+            assets = {key: value for key, value in inputs.items() if key not in {"protocol", "corpora"}}
+            flags = ["--qualification-sweep", protocol, "--timing-profile", "counterbalanced-v2"]
+            for name in names:
+                flags.extend(("--sweep-corpus", name))
+            command, reason = beir_sample(root, out, route, assets, names, flags)
+            row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
+                       allocated_seconds=sum(BEIR_SWEEP_CAPS[protocol][name] for name in names) + 90,
+                       evidence_class="prespecified counterbalanced BEIR training timing sweep",
+                       tested_variant=dict(corpora=names, protocol=protocol, projected=18 * len(names), timed=9 * len(names),
+                                           input_sha256={key: file_hash(value) for key, value in assets.items() if key != "data"}
+                                           if command else None))
         elif route in BEIR_SPOT_ROUTES and (inputs := paths.get("beir_spots")):
             name = BEIR_SPOT_ROUTES[route]
             design = BEIR_SPOTS[name]
@@ -530,7 +551,7 @@ def paired_command(paths, args):
     return command
 
 
-def route_receipt(out, route, variant=None):
+def route_receipt(out, route, variant=None, *, partial=False):
     from xml.etree import ElementTree
 
     if route == "B00":
@@ -583,6 +604,17 @@ def route_receipt(out, route, variant=None):
         path = verify_gate(route, out / route)
     elif route == BEIR_WIRE:
         path = verify_qualification_wire(out / route)
+    elif route == BEIR_SWEEP:
+        folder = out / route
+        path = folder / "qualification-audit.json"
+        audit = qualification_sweep(folder, variant["protocol"], variant["corpora"])
+        execution = read_json((folder / "execution.json").read_bytes())
+        pins = variant["input_sha256"]
+        require(audit == read_json(path.read_bytes()) and audit["complete"] is not partial
+                and audit["planned_projected"] == variant["projected"] and audit["planned_timed"] == variant["timed"]
+                and execution["historical_worker_sha256"] == pins["historical_worker"]
+                and execution["model_check_sha256"] == pins["model_check"] and execution["pilot_sha256"] == pins["pilot"],
+                "BEIR timing scope or audit changed")
     elif route in BEIR_SPOT_ROUTES and (out / route / "qualification-replay.json").is_file():
         folder = out / route
         path = folder / "qualification-replay.json"
@@ -677,6 +709,8 @@ def receipt_status(route, variant=None):
         return "NEGATIVE_GATE_ONLY"
     if route == STRESS and variant and variant.get("model_check_sha256") and variant.get("stress_indices") == ALL_STRESS_INDICES:
         return "REAL_AUDITED_FULL"
+    if route == BEIR_SWEEP and variant and variant.get("corpora") == list(BEIR_SWEEP_OFFERS):
+        return "REAL_AUDITED_FULL"
     if route in REAL_SAMPLES:
         return "REAL_AUDITED_SAMPLE"
     if route == DEVELOPMENT:
@@ -711,6 +745,9 @@ def verify_qualification(root, out, trusted_status_sha256=None):
         keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
                 "stress_level_plan")
         require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
+        if row["status"] == "PARTIAL" and route == BEIR_SWEEP and "receipt" in row:
+            require(route_receipt(out, route, row["tested_variant"], partial=True)
+                    == {key: row[key] for key in ("receipt", "receipt_sha256")}, "partial BEIR qualification receipt changed")
         if row["status"] not in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
             continue
         require(row["status"] == receipt_status(route, row.get("tested_variant")), f"qualification evidence class is invalid: {route}")
@@ -791,13 +828,23 @@ def merge_qualification(root, runs, pins):
                 continue
             prior = accepted[route]
             first, added = prior["tested_variant"] or {}, evidence["tested_variant"] or {}
-            require(route == STRESS and first.get("model_check_sha256") and
-                    all(first.get(key) == added.get(key) for key in ("model_check_sha256", "engine_assets_sha256"))
-                    and not set(first["stress_indices"]).intersection(added["stress_indices"]),
+            if route == STRESS:
+                axis, universe = "stress_indices", ALL_STRESS_INDICES
+                anchors = ("model_check_sha256", "engine_assets_sha256")
+            elif route == BEIR_SWEEP:
+                axis, universe = "corpora", list(BEIR_SWEEP_OFFERS)
+                anchors = ("input_sha256", "protocol")
+            else:
+                raise ValueError(f"qualification sessions overlap on completed route: {route}")
+            require(all(first.get(key) and first[key] == added.get(key) for key in anchors)
+                    and not set(first[axis]).intersection(added[axis]),
                     f"qualification sessions overlap on completed route or have different runtime: {route}")
-            combined = sorted(first["stress_indices"] + added["stress_indices"])
-            accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_variant_parity=combined == ALL_STRESS_INDICES,
-                                   tested_variant=first | {"stress_indices": combined}, parts=[*prior.get("parts", [prior]), evidence])
+            combined = [item for item in universe if item in set(first[axis]) | set(added[axis])]
+            variants = first | {axis: combined}
+            if route == BEIR_SWEEP:
+                variants.update(projected=18 * len(combined), timed=9 * len(combined))
+            accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_variant_parity=combined == universe,
+                                   tested_variant=variants, parts=[*prior.get("parts", [prior]), evidence])
     roster, _ = coverage(root)
     return dict(schema=1, profile=QUALIFICATION, source_and_platform=identity, sessions=sessions,
                 merged_evidence=accepted, required_route_families=len(roster),
@@ -927,6 +974,8 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                     require(usage.get("remaining_job_processes") == 0, "could not verify stage process cleanup")
                     if result is None or result == EXIT_TIMEOUT:
                         row.update(status="PARTIAL", reason="stage deadline or operator stop")
+                        if route == BEIR_SWEEP and (out / route / "qualification-audit.json").is_file():
+                            row.update(**route_receipt(out, route, row["tested_variant"], partial=True))
                         code = EXIT_TIMEOUT
                     elif result != 0:
                         row.update(status="FAILED", reason="nonzero stage exit")

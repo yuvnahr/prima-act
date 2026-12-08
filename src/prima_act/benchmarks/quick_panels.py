@@ -34,6 +34,24 @@ BEIR_SPOTS = {
     "fiqa": BEIR_SPOT | dict(id="fiqa-disjoint-spot-v1", corpus="fiqa", cap_seconds=300,
                             roster_sha256="c61d4fba2151eabdff46a530a09fb1c88737479ce70702ad3ec923b87a861d34"),
 }
+BEIR_SWEEP_OFFERS = {
+    name: dict(projected=18, timed=9, roster_sha256=pin) for name, pin in (
+        ("scifact", "42927582804720856fa6305e8c477b251c4482288ca9e5713e711dc16f4fb50f"),
+        ("nfcorpus", "7e806c5f91573804c1b8e73ccd5ba54cdb33b0c3e05cafaeaf9d9b0f14b12132"),
+        ("fiqa", "5b07210deacfcff9b6e00932e25f0171431dff9751d76130d8a1964eb58688eb"),
+    )
+}
+BEIR_SWEEP_CAPS = {
+    "original-wall-v2": dict.fromkeys(BEIR_SWEEP_OFFERS, 800),
+    "longer-wall-v3": {"scifact": 4000, "nfcorpus": 5500, "fiqa": 6500},
+}
+
+
+def sweep_corpora(corpora):
+    require(type(corpora) is list and corpora and all(type(name) is str for name in corpora)
+            and len(corpora) == len(set(corpora))
+            and set(corpora) <= BEIR_SWEEP_OFFERS.keys(), "BEIR sweep requires distinct registered corpora")
+    return [name for name in BEIR_SWEEP_OFFERS if name in corpora]
 
 
 def pinned(data, relative):

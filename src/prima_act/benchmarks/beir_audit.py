@@ -9,7 +9,7 @@ from ..wire import digest, encode, read_json, require
 from .components import beir_arms, beir_timing_order, verify_beir_capture
 from .data import connected_groups, file_hash, normalize
 from .pilot import quantile
-from .quick_panels import BEIR_SPOTS, beir_development
+from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, beir_development, sweep_corpora
 from .quick_process import atomic_json
 from .retrieval import rerank
 from .statistics import bootstrap_cluster
@@ -27,6 +27,7 @@ HISTORICAL_EXECUTION = {
     "measured": "bf515563e7c5b537d6c28b31039377edad09ea0902fcd2d69fa29f8ca93a4a71",
     "recovery": "6d64cf00ca550dccd5ef21040b209b86a82acf529dab2b6b2e38c2ba3e12dd9b",
 }
+ORIGINAL_SWEEP_PIN = "149138f9a72ca37acd815ab55d04649b692ae0a4158cb8ffb984984011904970"
 
 
 def scores(ranking, judgments):
@@ -246,6 +247,84 @@ def qualification_spot(run):
     return dict(schema=1, corpus=name, execution_sha256=file_hash(execution_path), audit=audited)
 
 
+def sweep_prefix(data, directory, corpus):
+    plan = BEIR_SWEEP_OFFERS[corpus]
+    _, split, records, queries, _ = beir_development(data, corpus, {"panels": None}, plan["projected"],
+                                                    defer_qrels=True, skip_groups=8)
+    roster = sorted(queries)
+    require(split == "train" and len(roster) == plan["projected"] and digest(encode(roster)) == plan["roster_sha256"],
+            "partial BEIR evidence differs from the frozen offer roster")
+
+    def complete_lines(name):
+        path = directory / name
+        if not path.is_file():
+            return [], None
+        raw = path.read_bytes()
+        return [read_json(line) for line in raw.splitlines(keepends=True) if line.endswith(b"\n")], digest(raw)
+
+    cached, cache_pin = complete_lines("logits.jsonl")
+    capture, capture_pin = complete_lines("public-ranking.jsonl")
+    require(0 <= len(cached) - len(capture) <= 1 and [row["query"] for row in cached] == roster[:len(cached)]
+            and [row["query"] for row in capture] == roster[:len(capture)],
+            "partial BEIR retained lines are not an exact paired prefix")
+    policies = beir_arms("counterbalanced-v2")
+    sources = {(row["source_id"], row["revision"]) for row in records}
+    timed, mismatches = 0, 0
+    for ordinal, (observed, reference) in enumerate(zip(capture, cached)):
+        pool = [tuple(key) for key in reference["pool"]]
+        order = beir_timing_order(policies, ordinal // 2, "counterbalanced-v2") if ordinal % 2 == 0 else []
+        require(len(set(pool)) == len(reference["dense"]) == len(reference["logits"]) == len(pool) == 100
+                and set(pool) <= sources and [arm["arm"] for arm in observed["live"]] == order
+                and type(observed["dense_ns"]) is int and observed["dense_ns"] >= 0, "invalid partial BEIR offer or comparator roster")
+        timed += bool(order)
+        for arm in observed["live"]:
+            policy, seed = policies[arm["arm"]]
+            saved = arm["receipt"]
+            require(arm["seed"] == seed and type(arm["rerank_and_tail_ns"]) is int and arm["rerank_and_tail_ns"] >= 0,
+                    "invalid partial BEIR timing or comparator seed")
+            expected = rerank(reference["dense"], pool, policy, 100,
+                              lambda batch: [reference["logits"][i] for i in batch], tail=reference["tail"], seed=seed)
+            mismatches += any(encode(saved[key]) != encode(expected[key]) for key in
+                              ("pairs", "target", "incomplete", "positions", "batches", "ranking"))
+    return dict(retained_projected=len(capture), retained_timed=timed, replay_mismatches=mismatches,
+                cached_sha256=cache_pin, capture_sha256=capture_pin, scoring="unscored partial capture")
+
+
+def qualification_sweep(run, protocol, corpora, *, data=None):
+    corpora = sweep_corpora(corpora)
+    execution_path = run / "execution.json"
+    raw = execution_path.read_bytes()
+    execution = read_json(raw)
+    legacy = protocol == "original-wall-v2" and digest(raw) == ORIGINAL_SWEEP_PIN
+    require(execution["timing_profile"] == "counterbalanced-v2" and execution["prior_execution_sha256"] is None
+            and execution["offers"] == {name: BEIR_SWEEP_OFFERS[name] for name in corpora}
+            and execution["stages"].keys() <= set(corpora)
+            and execution["model_check_sha256"] == BEIR_SPOT["model_check_sha256"]
+            and (legacy or execution.get("sweep_profile") == protocol and execution["pilot_sha256"] == BEIR_SPOT["pilot_sha256"]),
+            "BEIR sweep differs from the approved roster, callbacks or timing plan")
+    if data is None:
+        data = Path(read_json((run / "preflight.json").read_bytes())["data"])
+    complete, partial = {}, {}
+    for name in corpora:
+        stage = execution["stages"].get(name)
+        if stage is None:
+            partial[name] = dict(status="not-started", planned=BEIR_SWEEP_OFFERS[name])
+            continue
+        require(stage["remaining_job_processes"] == 0 and stage["cap_seconds"] == BEIR_SWEEP_CAPS[protocol][name]
+                and 0 < stage["elapsed_ns"] <= stage["cap_seconds"] * 10**9, "BEIR sweep exceeded wall or cleanup requirements")
+        if stage["exit_code"] == 0:
+            result = verify(data, run / name, name)
+            require(BEIR_SWEEP_OFFERS[name] == dict(projected=result["queries"], roster_sha256=result["query_ids_sha256"],
+                                                   timed=result["metrics"]["full100"]["live_queries"]),
+                    "a completed BEIR sweep corpus has missing planned offers")
+            complete[name] = result
+        else:
+            partial[name] = dict(status="unsealed", planned=BEIR_SWEEP_OFFERS[name], **sweep_prefix(data, run / name, name))
+    return dict(schema=1, protocol=protocol, timing_profile="counterbalanced-v2", execution_sha256=digest(raw),
+                requested=corpora, complete=not partial, corpora=complete, partial=partial,
+                planned_projected=18 * len(corpora), planned_timed=9 * len(corpora))
+
+
 def qualification_train(run, corpus):
     kind, quick_pin, receipt_pin = HISTORICAL_TRAIN[corpus]
     directory = run / corpus
@@ -280,8 +359,15 @@ def main():
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--recovered", type=Path)
     parser.add_argument("--qualification-replay", choices=tuple(HISTORICAL_TRAIN))
+    parser.add_argument("--sweep-audit", choices=BEIR_SWEEP_CAPS)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.sweep_audit:
+        execution = read_json((args.run / "execution.json").read_bytes())
+        result = qualification_sweep(args.run, args.sweep_audit, list(execution["offers"]), data=args.data)
+        require(not args.out.exists(), "BEIR sweep audit needs a new destination")
+        atomic_json(args.out, result)
+        return 0 if result["complete"] else 2
     if args.qualification_replay:
         require(args.recovered is None and not args.out.exists(), "BEIR qualification replay requires a new output path")
         retain_qualification_train(args.data, args.run, args.qualification_replay, args.out)

@@ -8,12 +8,13 @@ from time import perf_counter_ns, sleep
 import pytest
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
-from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
+from prima_act.benchmarks.campaign import (BEIR_SWEEP, BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
                                             CLOUD_TARGET, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
                                             reproduce_build, route_receipt, verify_qualification)
+from prima_act.benchmarks.quick_panels import BEIR_SWEEP_OFFERS
 from prima_act.benchmarks.campaign_watchdog import qualification_history, supervise
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.paired_inventory import durable_json
@@ -226,6 +227,34 @@ def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
     (run / "fiqa.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="fiqa wire parity receipt changed"):
         route_receipt(tmp_path, BEIR_WIRE)
+
+
+def test_beir_sweep_successor_changes_wall_and_keeps_full_train_roster(tmp_path, monkeypatch):
+    from prima_act.benchmarks.campaign import BEIR_SPOT, config, receipt_status
+
+    files = {name: tmp_path / name for name in BEIR_WIRE_PATHS | {"pilot"}}
+    for key in files.keys() - {"data"}:
+        files[key].write_text(key)
+    for name in BEIR_SWEEP_OFFERS:
+        (files["data"] / f"beir/index/{name}/manifests").mkdir(parents=True)
+        (files["data"] / f"beir/{name}.zip").touch()
+    for key in ("pilot", "model_check"):
+        monkeypatch.setitem(BEIR_SPOT, f"{key}_sha256", file_hash(files[key]))
+    cfg = tmp_path / "operator.local.json"
+    raw = dict(schema=1, beir_sweep={key: path.name for key, path in files.items()})
+    write_json(cfg, raw)
+    plan = qualification_plan(ROOT, tmp_path, config(cfg), 18000, [BEIR_SWEEP])
+    row, = (row for row in plan["rows"] if row["route"] == BEIR_SWEEP)
+    assert row["allocated_seconds"] == 16090 and row["status"] == "NOT_RUN"
+    assert "longer-wall-v3" in row["command"] and row["tested_variant"]["timed"] == 27
+    assert receipt_status(BEIR_SWEEP, row["tested_variant"]) == "REAL_AUDITED_FULL"
+    raw["beir_sweep"].update(protocol="original-wall-v2", corpora=["fiqa"])
+    cfg = cfg.with_name("original.local.json")
+    write_json(cfg, raw)
+    old = qualification_plan(ROOT, tmp_path, config(cfg), 18000, [BEIR_SWEEP])
+    row, = (row for row in old["rows"] if row["route"] == BEIR_SWEEP)
+    assert row["allocated_seconds"] == 890 and row["tested_variant"]["projected"] == 18
+    assert receipt_status(BEIR_SWEEP, row["tested_variant"]) == "REAL_AUDITED_SAMPLE"
 
 
 def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path, monkeypatch):

@@ -86,6 +86,8 @@ For `B04-scifact`, `B04-nfcorpus` or `B04-fiqa`, configure `beir_spots` with tho
 
 Use `beir_replay` with `data` and the historical run `source` containing `measured` and `recovery` when replaying the earlier timing profile. With `beir_spots` absent, the three `B04-*` routes copy the exact captured rankings and independently rescore against pinned training qrels. That replay covers 9 SciFact, 8 NFCorpus and 8 FiQA timed queries. Keep the original dataset archives available for `Verify`.
 
+For `-Route 'BEIR timing sweep'`, configure `beir_sweep` with the same six assets as `beir_spots`. The default `longer-wall-v3` keeps the counterbalanced-v2 offers, arm order and training scope. It budgets 4,000 seconds for SciFact, 5,500 for NFCorpus and 6,500 for FiQA. These are conservative planning allowances based on the original cutoffs and historical timing. Completion remains unmeasured. Set `protocol` to `original-wall-v2` for the original 800-second caps or set `corpora` to a subset for independently bounded follow-ups. The complete successor needs 16,090 seconds before the outer finalization reserve. `Verify` recomputes completed samples and checks any retained unsealed prefix. Merge requires compatible runtime, timing protocol and disjoint corpora.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.

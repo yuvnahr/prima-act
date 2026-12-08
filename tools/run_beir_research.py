@@ -6,10 +6,10 @@ import sys
 from time import perf_counter_ns
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
-from prima_act.benchmarks.beir_audit import qualification_spot
+from prima_act.benchmarks.beir_audit import qualification_spot, qualification_sweep
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.quick_panels import BEIR_SPOTS, beir_development
+from prima_act.benchmarks.quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, beir_development, sweep_corpora
 from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
 from prima_act.wire import digest, encode, read_json, require
 
@@ -19,11 +19,7 @@ PLAN = {
     "nfcorpus": (8, "2a6ab32e9e57330907bcbf533a86a22a701d5286ab328e0f4de94d3ff79be627"),
     "fiqa": (8, "8298bc487b77b5a21d5fb486a614eaedda7ccc9e56b3ba5f43d7626b7e365e70"),
 }
-COUNTERBALANCED_PLAN = {
-    "scifact": (18, "42927582804720856fa6305e8c477b251c4482288ca9e5713e711dc16f4fb50f"),
-    "nfcorpus": (18, "7e806c5f91573804c1b8e73ccd5ba54cdb33b0c3e05cafaeaf9d9b0f14b12132"),
-    "fiqa": (18, "5b07210deacfcff9b6e00932e25f0171431dff9751d76130d8a1964eb58688eb"),
-}
+COUNTERBALANCED_PLAN = {name: (row["projected"], row["roster_sha256"]) for name, row in BEIR_SWEEP_OFFERS.items()}
 
 
 def parity_recovery(prior, model_check_sha, worker_sha):
@@ -56,6 +52,9 @@ def main():
     parser.add_argument("--spot-check", nargs="?", const="nfcorpus", choices=BEIR_SPOTS,
                         help="run the selected separately committed disjoint training spot check")
     parser.add_argument("--qualification-spot", action="store_true", help="retain the independently scored spot-check audit")
+    parser.add_argument("--qualification-sweep", choices=BEIR_SWEEP_CAPS)
+    parser.add_argument("--sweep-corpus", action="append", choices=BEIR_SWEEP_OFFERS)
+    parser.add_argument("--plan-only", action="store_true", help="verify the public offer roster without opening a worker")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
     if args.qualification_wire:
@@ -66,6 +65,13 @@ def main():
         parser.error("BEIR timing requires --pilot")
     if args.qualification_spot and not args.spot_check:
         parser.error("spot qualification requires a prespecified --spot-check")
+    if args.sweep_corpus and not args.qualification_sweep:
+        parser.error("corpus partitions require a named sweep qualification plan")
+    if args.qualification_sweep:
+        require(counterbalanced and not (args.index_parity or args.spot_check or args.retry_expired) and args.historical_worker
+                and file_hash(args.model_check) == BEIR_SPOT["model_check_sha256"]
+                and file_hash(args.pilot) == BEIR_SPOT["pilot_sha256"],
+                "sweep qualification needs the original counterbalanced roster, pilot and verified worker")
     if args.index_parity and (counterbalanced or args.retry_expired):
         parser.error("--index-parity is a separate bounded diagnostic")
     if args.bounded_parity and not args.index_parity:
@@ -88,6 +94,8 @@ def main():
     else:
         plan, groups, skip = (COUNTERBALANCED_PLAN, 18, 8) if counterbalanced else (PLAN, 8, 0)
     selected = list(plan)
+    if args.sweep_corpus:
+        selected = sweep_corpora(args.sweep_corpus)
     if args.recover_parity_expired:
         prior = read_json(args.recover_parity_expired.read_bytes())
         selected = parity_recovery(prior, file_hash(args.model_check), check["model"]["worker_sha256"])
@@ -105,6 +113,10 @@ def main():
                                                    skip_groups=skip)
         require(split == "train" and len(queries) == count and digest(encode(sorted(queries))) == commitment,
                 f"{name} training membership differs from the precommitted plan")
+    if args.plan_only:
+        print(encode(dict(offers={name: plan[name] for name in selected}, timing_profile=args.timing_profile,
+                          worker_started=False)).decode())
+        return 0
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     require(not subprocess.check_output(["git", "status", "--porcelain"]), "execute the plan from a clean commit")
     args.out.mkdir(parents=True, exist_ok=False)
@@ -127,6 +139,8 @@ def main():
         execution["spot_check"] = spot["id"]
         if args.qualification_spot:
             execution["pilot_sha256"] = file_hash(args.pilot)
+    if args.qualification_sweep:
+        execution.update(sweep_profile=args.qualification_sweep, pilot_sha256=file_hash(args.pilot))
     if counterbalanced or args.index_parity:
         atomic_json(args.out / "execution.json", execution)
     stop_requested = (args.out / "stop-requested").is_file
@@ -134,7 +148,7 @@ def main():
         if stop_requested():
             execution["stopped_before"] = name
             atomic_json(args.out / "execution.json", execution)
-            return 2
+            break
         print(f"Starting {name}", flush=True)
         started = perf_counter_ns()
         usage = {}
@@ -142,6 +156,8 @@ def main():
                   spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
         if args.qualification_wire:
             seconds = QUALIFICATION_WIRE_CAPS[name]
+        if args.qualification_sweep:
+            seconds = BEIR_SWEEP_CAPS[args.qualification_sweep][name]
         if counterbalanced or args.index_parity:
             results[name] = dict(status="running", exit_code=None, cap_seconds=seconds)
             atomic_json(args.out / "execution.json", execution)
@@ -172,7 +188,11 @@ def main():
         atomic_json(args.out / "execution.json", execution)
         if usage.get("remaining_job_processes") != 0:
             return 2
-    if not all(row["exit_code"] == 0 for row in results.values()):
+    if args.qualification_sweep:
+        audit = qualification_sweep(args.out, args.qualification_sweep, selected)
+        atomic_json(args.out / "qualification-audit.json", audit)
+        return 0 if audit["complete"] else 124
+    if len(results) != len(selected) or not all(row["exit_code"] == 0 for row in results.values()):
         return 2
     if args.qualification_wire:
         verify_qualification_wire(args.out)
