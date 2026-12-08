@@ -245,7 +245,7 @@ def retained_train(directory):
 
 def official_metrics(scorer, predictions, gold):
     result = subprocess.run([sys.executable, "-B", "-X", "utf8", str((scorer / "evaluate_v1.0.py").resolve()),
-                             str(predictions), str(gold)], capture_output=True)
+                             str(predictions), str(gold)], capture_output=True, timeout=180)
     if result.returncode:
         raise RuntimeError("MuSiQue official evaluator failed: " + result.stderr.decode("utf-8", errors="replace"))
     return read_json(result.stdout)

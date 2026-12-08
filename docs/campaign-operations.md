@@ -159,6 +159,13 @@ Generate a pending request on the intended clean Windows target. It provides the
 .\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase E -RunPath $newB09Run
 ```
 
+Phase C calibration and Phase F MuSiQue also support offline score replay. Use the exact approved inputs and source revision, the retained run and its independently trusted status digest. Calibration replays retained logits and bounds any missing observations. MuSiQue verifies the approved group roster against the pinned release, validates the closed inference and reruns the upstream scorer.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `
+    -Config .\operator.local.json -RunPath $musiqueRun -TrustedDigest $trustedStatusDigest -Destination $offlineReplay
+```
+
 Retain the machine-readable independent replay result and obtain a separate publication approval for the exact projection and replay digest. Use the closed report path printed by the audit, choosing `partial-report.json` for a legitimately partial study.
 
 ```powershell

@@ -338,11 +338,31 @@
       "qualification_verify_exit": 0
     },
     "sampled_guarded_simulations": {
-      "status_sha256": "a67d7f98cbe7e5b0500d952004751a5da804ac53d7e69b7a8adb3f6ba3643f00",
-      "stage_seconds": 6.891,
+      "status_sha256": "77a08d97e7860e136360e5675a989f94c7f864fac5b8883e7b4fca808e84e376",
+      "canonical_receipt_sha256": "414b0fe7d2e4750e9ab86bedc0ef9226c03b8812d854cff0a8d72d7c32cae38f",
       "shared_scenarios": 6,
       "qualification_verify_exit": 0,
+      "clean_checkout_difference": "The first clean clone reproduced all results but stored different crossed precision protocol line endings. Qualification now hashes canonical parsed protocols.",
       "full_profile_attempt": "Stage watchdog reaped the CPU process after a 480-second allowance, in the middle of the shared-family reproduction"
+    },
+    "phase_a_to_b_clean_windows": {
+      "git_revision": "2994ddf39a3eef97c5997fa2711ca4649d795b6d",
+      "installed_python_tests_passed": 363,
+      "native_ctest": "PASS",
+      "phase_a_fixture_elapsed_seconds": 337.767,
+      "phase_a_sha256": "f22be47a7ccf20b27fce4282b1cb73cfd1b3498762e9fcecc466bdc9020949d9",
+      "phase_b_sha256": "ce56147b0d3f09659be36153fe9f392152a988dc4996ff3358614b97af7c95b1",
+      "phase_b_fixture_families": 4,
+      "phase_b_denial_families": 2,
+      "protected_measurement_authorized": false
+    },
+    "current_worker_profile_attempt": {
+      "git_revision": "2994ddf39a3eef97c5997fa2711ca4649d795b6d",
+      "outcome": "95-second profile timeout concurrent with a clean build",
+      "elapsed_seconds": 94.766,
+      "remaining_job_processes": 0,
+      "execution_receipt_sha256": "b313dfee6694098bcb2fa91780552cf298f2d5014108377d4de98dbb3c7e9666",
+      "conservative_cumulative_model_job_wall_seconds": 3480.377
     }
   },
   "no_create_cloud_preview": {

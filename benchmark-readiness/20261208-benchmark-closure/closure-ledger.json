@@ -869,7 +869,7 @@
       },
       "status": "FIXTURE_ONLY",
       "evidence": {
-        "receipt_sha256": "f86e599c8670f22e1025d88523f5098ff286af69396fa74a65a981eb8c2177ce",
+        "receipt_sha256": "414b0fe7d2e4750e9ab86bedc0ef9226c03b8812d854cff0a8d72d7c32cae38f",
         "result": "The bounded launcher reproduced the existing guarded smoke and crossed precision projection, plus all six sampled shared-history scenarios with the production simulator. The full-size CPU process exceeded the original 480-second stage and was reaped."
       }
     },

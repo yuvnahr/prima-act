@@ -90,6 +90,12 @@ def test_real_pool_fixed68_completes_and_budget_keeps_paid_only():
 
 
 def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_path):
+    from types import SimpleNamespace
+
+    from prima_act.benchmarks.approved_campaign import reproduce_calibration
+    from prima_act.benchmarks.registration import wiki_exposure_commitment
+    from prima_act.benchmarks.research_reservations import WIKI_PANEL
+
     inputs = tmp_path / "prepared"
     inputs.mkdir()
     records = [source(f"doc{i:03d}", "1", f"Evidence {i}", "2022-01-01") for i in range(100)]
@@ -98,8 +104,11 @@ def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_
     write_json(inputs / "calibration.public.json", {"units": units})
     write_json(inputs / "census.json", {"hashes": {path.name: file_hash(path) for path in inputs.iterdir()}})
 
+    models = tmp_path / "models.json"
+    models.write_bytes(b"model fixture")
+
     class Worker:
-        provenance = {"fixture": True}
+        provenance = {"manifest_sha256": file_hash(models), "device": "cpu"}
 
         def prepare(self, corpus):
             assert corpus == records
@@ -114,10 +123,16 @@ def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_
 
     run = tmp_path / "run"
     out = run / "Calibration"
-    receipt = calibration(inputs, out, Worker(), count=2)
+    exposure = dict(registry_sha256="registry", journal_sha256="journal",
+                    panels={WIKI_PANEL: dict(source_sha256="dataset", frame_sha256="frame")})
+    receipt = calibration(inputs, out, Worker(), count=2, wiki_exposure=wiki_exposure_commitment(exposure))
     audited = calibration_report(out)
     assert audited["status"] == "complete/audited" and audited["planned"] == audited["observed"] == 2
     assert audited["upper95"] == receipt["upper95"] and audited["full_cohort"] is False
+    args = SimpleNamespace(prepared=inputs, models=models, device="cpu")
+    assert reproduce_calibration(out, args, exposure) == audited
+    with pytest.raises(ValueError, match="approved source, model or exposure"):
+        reproduce_calibration(out, args, exposure | {"journal_sha256": "different"})
     wrong_count = dict(receipt, harms=receipt["harms"] + 1)
     with pytest.raises(ValueError, match="calibration gate differs"):
         audit_calibration(wrong_count, out / "inputs")
@@ -485,7 +500,7 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     from types import SimpleNamespace
     from zipfile import ZipFile
 
-    from prima_act.benchmarks import musique, research_reservations
+    from prima_act.benchmarks import approved_campaign, musique, research_reservations
 
     item = dict(id="g", question="Which object?", answer="scoring-only answer", answerable=True,
                 question_decomposition=[{"answer": "scoring-only hop"}, {}],
@@ -496,9 +511,9 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     archive = root / "musique/release.zip"
     archive.parent.mkdir(parents=True)
     with ZipFile(archive, "w") as bundle:
-        bundle.writestr("data/musique_full_v1.0_train.jsonl", encode(item) + b"\n" + encode(negative) + b"\n")
-        for split in ("dev", "test"):
-            bundle.writestr(f"data/musique_full_v1.0_{split}.jsonl", "")
+        for split in ("dev", "train"):
+            bundle.writestr(f"data/musique_full_v1.0_{split}.jsonl", encode(item) + b"\n" + encode(negative) + b"\n")
+        bundle.writestr("data/musique_full_v1.0_test.jsonl", "")
     monkeypatch.setattr(research_reservations, "pinned", lambda *_: archive)
     monkeypatch.setattr(musique, "sources", lambda: {"musique/release.zip": (None, "sha256", file_hash(archive))})
     monkeypatch.setattr(musique, "MUSIQUE_SCORER", {})
@@ -528,6 +543,16 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     (out / "public-inputs.jsonl").write_bytes(b"{}\n")
     with pytest.raises(ValueError, match="public inference capture changed"):
         musique.musique_report(out)
+    out = tmp_path / "protected-shape"
+    args = SimpleNamespace(dataset_root=root, count=1, study_attestation_sha256="approval")
+    exposure = dict(registry_sha256="registry", journal_sha256="journal",
+                    panels={musique.MUSIQUE_PANEL: dict(source_sha256=file_hash(archive), frame_sha256="frame")})
+    scope = approved_campaign.inference_scope(args, exposure, musique.MUSIQUE_PANEL)
+    monkeypatch.setattr("prima_act.benchmarks.datasets.MUSIQUE_SCORER", {})
+    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, locked_ids=["g"], protected_scope=scope)
+    assert approved_campaign.reproduce_musique(out, args, exposure, ["g"])["false_abstention"] == 1
+    with pytest.raises(ValueError, match="group count"):
+        approved_campaign.reproduce_musique(out, args, exposure, ["substituted"])
 
 
 def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeypatch):

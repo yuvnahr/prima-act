@@ -14,6 +14,24 @@ def test_final_operation_cannot_override_protected_route_or_reuse_development_mo
         approved_campaign.preflight("F", "B09", (tmp_path, {}), tmp_path / "run")
 
 
+def test_offline_replay_checks_approval_before_the_capture(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    out = tmp_path / "retained"
+    name = "protected-calibration"
+    with pytest.raises(ValueError, match="trusted status digest"):
+        approved_campaign.reproduce(out, "C", name, None, None)
+    monkeypatch.setattr(approved_campaign, "operation_command", lambda *_: ([], SimpleNamespace()))
+    monkeypatch.setattr(approved_campaign, "authorize_protected", lambda _: None)
+
+    def must_not_touch_capture(*args, **kwargs):
+        pytest.fail("captured evidence was opened without the original authorization")
+
+    monkeypatch.setattr(approved_campaign, "verify", must_not_touch_capture)
+    with pytest.raises(ValueError, match="original protected approval"):
+        approved_campaign.reproduce(out, "C", name, None, "f" * 64)
+
+
 def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch):
     options = dict(worker_python="worker.exe", models="models.json", library="fixture.dll", prepared="prepared",
                    registration="registration.json", device="cuda", study_attestation="attestation.json",

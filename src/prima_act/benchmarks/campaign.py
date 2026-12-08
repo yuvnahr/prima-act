@@ -582,6 +582,7 @@ def final_plan(root, paths=None):
                                         verification=dict(phase="A", mode="verify")),
                 development_verification=dict(phase="B", mode="verify", inputs=["Phase A report", "qualification sessions"],
                                               required_operator_inputs=["native_library"]),
+                protected_offline_replay=sorted(approved_campaign.OFFLINE_REPLAY),
                 paired_release=dict(phase="H", replay_mode="reproduce", distinct_host_required=True,
                                     publication="independently approved compact exhibits"),
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
@@ -638,14 +639,28 @@ def route_receipt(out, route, variant=None, *, partial=False):
         path = folder / "receipt.json"
         row = read_json(path.read_bytes())
         files = row["historical"] | {"crossed-precision-smoke-v1.json": row["crossed"]}
+        sampled = row.get("scope") == "sampled shared-family protocol"
+
+        def protocol_pin(name):
+            raw = (project_root() / "configs" / name).read_bytes()
+            return digest(encode(read_json(raw))) if sampled else digest(raw)
+
         require(files.keys() == {"full-decision-guarded-v3-smoke.json", "shared-family-simulation-guarded-v3.json",
                                  "crossed-precision-smoke-v1.json"}
+                and (not variant or sampled)
                 and all(file_hash(folder / name) == pin["result_sha256"]
-                        and file_hash(project_root() / "configs" / name) == pin["protocol_sha256"]
+                        and protocol_pin(name) == pin["protocol_sha256"]
                         for name, pin in files.items()),
                 "frozen simulation receipt limits or output pins differ")
-        if variant:
-            require(file_hash(path) == "f86e599c8670f22e1025d88523f5098ff286af69396fa74a65a981eb8c2177ce",
+        if sampled:
+            require(files["shared-family-simulation-guarded-v3.json"]["executed_protocol_sha256"]
+                    == "ef962618b24f9973b8d53f1e406a74faecd9095ced4df89415afde1c92f6a667"
+                    and file_hash(folder / "shared-family-simulation-guarded-v3.json")
+                    == "a73afe3ceec69e0a6400f2c44a70517c33f0b7c8bab0983c0ef568c6f6c46e9e"
+                    and file_hash(folder / "crossed-precision-smoke-v1.json")
+                    == "cc344bfe640b3885211f0c279c8bdd1ae189b516799d3abfd2c8810e7209cbb5"
+                    and file_hash(folder / "full-decision-guarded-v3-smoke.json")
+                    == "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc",
                     "sampled simulation receipt differs from its known answer")
         else:
             require(all(files[name]["result_sha256"] == file_hash(
@@ -1167,6 +1182,15 @@ def main(argv=None):
                 result = verify_feasibility(project_root(), args.bundle, args.trusted_digest,
                                             args.session_path, args.session_digest, native)
             durable_json(args.destination, result)
+        elif args.profile == FINAL and args.mode == "reproduce" and args.phase in {"C", "F"}:
+            paths = config(args.config).get("final_operations", {})
+            require(args.operation in paths and args.run_path and args.destination and not args.destination.exists(),
+                    "offline operation replay requires a configured operation, run and new report destination")
+            out, destination = args.run_path.resolve(), args.destination.resolve()
+            require(not any(destination.is_relative_to(path) for path in (out, out.with_name(out.name + ".watchdog"))),
+                    "offline replay destination must be outside the captured run and watchdog")
+            result = approved_campaign.reproduce(out, args.phase, args.operation, paths[args.operation], args.trusted_digest)
+            write_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 

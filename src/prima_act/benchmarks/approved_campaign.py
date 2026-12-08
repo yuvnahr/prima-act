@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from ..wire import digest, read_json, require
-from .__main__ import authorize_protected, parse_operation, protected_operation_binding, protected_transfer
+from .__main__ import authorize_protected, inference_scope, parse_operation, protected_operation_binding, protected_transfer
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .quick_process import NS, run_owned
@@ -46,6 +46,7 @@ OPERATIONS = {
                                   confirmation=True),
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
+OFFLINE_REPLAY = {"protected-calibration", "B05-MuSiQue"}
 
 
 def bindings(value, base):
@@ -195,3 +196,72 @@ def verify(out, phase, trusted=None, *, require_watchdog=False):
                 matched.append(path)
         require(len(matched) == 1, "final operation lacks a matching terminal watchdog receipt")
     return receipt
+
+
+def reproduce_calibration(out, args, exposure):
+    from .registration import calibration_report, wiki_exposure_commitment
+
+    plan = read_json((out / "plan.json").read_bytes())
+    require(plan["data"] == {name: file_hash(args.prepared / name)
+                             for name in ("calibration.public.json", "corpus.public.json")}
+            and plan["wiki_exposure"] == wiki_exposure_commitment(exposure)
+            and plan["model"]["manifest_sha256"] == file_hash(args.models) and plan["model"]["device"] == args.device,
+            "calibration capture differs from the approved source, model or exposure")
+    return calibration_report(out)
+
+
+def reproduce_musique(out, args, exposure, locked):
+    from zipfile import ZipFile
+
+    from .datasets import MUSIQUE_SCORER, checksum
+    from .musique import MUSIQUE_PANEL, musique_report, official_metrics, paired_musique
+
+    scope = inference_scope(args, exposure, MUSIQUE_PANEL)
+    receipt = read_json((out / "receipt.json").read_bytes())
+    require(receipt["protected_scope"] == scope and receipt["groups"] == args.count and receipt["inference_sha256"],
+            "MuSiQue capture differs from the approved cohort or protected scope")
+    scorer = args.dataset_root / "musique/scorer"
+    require(all(checksum(scorer / name, "git_blob") == pin for name, pin in MUSIQUE_SCORER.items()),
+            "MuSiQue evaluator differs from the pinned upstream code")
+    gold = out / "gold-subset.jsonl"
+    approved = set(locked)
+    with ZipFile(args.dataset_root / "musique/release.zip") as archive, archive.open("data/musique_full_v1.0_dev.jsonl") as stream:
+        rows = (read_json(line) for line in stream if line.strip())
+        original = paired_musique((row for row in rows if row["id"] in approved), args.count)
+    require({row["id"] for row in original} == approved
+            and original == [read_json(line) for line in gold.read_bytes().splitlines()],
+            "MuSiQue retained gold differs from the pinned release cohort")
+    result = musique_report(out)
+    require(official_metrics(scorer, out / "predictions.jsonl", gold) == receipt["metrics"],
+            "MuSiQue official scoring differs from the retained result")
+    return dict(status="complete/audited", **result)
+
+
+def reproduce(out, phase, name, binding, trusted):
+    require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
+    spec = OPERATIONS[name]
+    _, parsed = operation_command(phase, name, binding, out)
+    authorization = authorize_protected(parsed)
+    require(authorization is not None, "offline replay requires the exact original protected approval")
+    approved, _ = authorization
+    exposure, locked = protected_transfer(parsed, authorization)
+    receipt = verify(out, phase, trusted, require_watchdog=True)
+    plan = read_json((out / "plan.json").read_bytes())
+    allowance = approved["plan"]["operations"][spec.command].get("campaign_execution", {})
+    require(receipt["operation"] == name and receipt["state"] in {"measured-awaiting-independent-audit", "interrupted"}
+            and plan["source_revision"] == approved["source_revision"] and plan["scope"] == approved["scope"]
+            and plan["purpose"] == approved["mode"] and plan["attestation_sha256"] == parsed.study_attestation_sha256
+            and (allowance.get("phase"), allowance.get("operation"), allowance.get("wall_seconds"))
+            == (phase, name, plan["wall_seconds"]), "retained run differs from the approved operation")
+    evidence = out / "evidence"
+    if name == "protected-calibration":
+        result = reproduce_calibration(evidence, parsed, exposure)
+        if receipt["exit_code"] == 0:
+            require(result["status"] == "complete/audited" and result["full_cohort"],
+                    "complete protected calibration lacks its full audited cohort")
+    else:
+        require(receipt["exit_code"] == 0, "MuSiQue independent scoring needs a closed inference capture")
+        result = reproduce_musique(evidence, parsed, exposure, locked)
+    return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
+                originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
+                mode="offline-score-replay", result=result)

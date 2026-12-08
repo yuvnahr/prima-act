@@ -30,6 +30,7 @@ def verify(out, *, qualification=False):
     for name in FROZEN:
         protocol = ROOT / "configs" / name
         parameters = read_json(protocol.read_bytes())
+        protocol_pin = digest(encode(parameters)) if qualification else file_hash(protocol)
         sampled = qualification and name == SHARED
         if sampled:
             parameters = qualification_protocol(parameters)
@@ -38,14 +39,16 @@ def verify(out, *, qualification=False):
         if not sampled:
             require(pin == file_hash(RELEASE / name), "frozen simulation output differs: " + name)
         write_json(out / name, result)
-        verified[name] = {"protocol_sha256": file_hash(protocol), "result_sha256": pin}
+        verified[name] = {"protocol_sha256": protocol_pin, "result_sha256": pin}
         if sampled:
             verified[name]["executed_protocol_sha256"] = digest(encode(parameters))
     protocol = ROOT / "configs/crossed-precision-smoke-v1.json"
-    result = project(read_json(protocol.read_bytes()))
+    parameters = read_json(protocol.read_bytes())
+    result = project(parameters)
     write_json(out / "crossed-precision-smoke-v1.json", result)
+    protocol_pin = digest(encode(parameters)) if qualification else file_hash(protocol)
     receipt = dict(schema=1, evidence_class="synthetic planning", historical=verified,
-                   crossed=dict(protocol_sha256=file_hash(protocol), result_sha256=digest(encode(result))))
+                   crossed=dict(protocol_sha256=protocol_pin, result_sha256=digest(encode(result))))
     if qualification:
         receipt["scope"] = "sampled shared-family protocol"
     write_json(out / "receipt.json", receipt)
