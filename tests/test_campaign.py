@@ -1,14 +1,15 @@
 import os
 from pathlib import Path
 from shutil import copyfile
+import subprocess
 import sys
-from time import perf_counter_ns
+from time import perf_counter_ns, sleep
 
 import pytest
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
 from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
-                                            DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
+                                            CLOUD_TARGET, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
@@ -32,7 +33,7 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
     assert no_room["overflow_routes"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
-                                          "Guarded simulations", *GATES]
+                                          "Guarded simulations", *GATES, CLOUD_TARGET]
     assert [route for group in no_room["overflow_followups"] for route in group["routes"]] == no_room["overflow_routes"]
     for group in no_room["overflow_followups"]:
         followup = qualification_plan(ROOT, tmp_path / "followup", paths, group["budget_seconds"], group["routes"])
@@ -42,7 +43,7 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
     assert plan["roster_sha256"] == roster and plan["launch_readiness"] == "PARTIAL"
     assert plan["rows"][0]["status"] == "BLOCKED"
-    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations", *GATES}
+    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations", *GATES, CLOUD_TARGET}
     campaign = final_plan(ROOT)
     assert campaign["launch_readiness"] == "BLOCKED"
     assert [phase["id"] for phase in campaign["phases"]] == list("ABCDEFGH")
@@ -330,7 +331,7 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
         usage["remaining_job_processes"] = 0
         return 0
 
-    assert qualify(0, ROOT, run, {}, 90, clock=lambda: now[0], launch=race) == EXIT_INCOMPLETE
+    assert qualify(0, ROOT, run, {}, 90, routes=["B03"], clock=lambda: now[0], launch=race) == EXIT_INCOMPLETE
     status = read_json((run / "status.json").read_bytes())
     assert status["elapsed_ns"] == NS and status["counts"]["FIXTURE_ONLY"] == 1
     assert status["decisions"]["real_route_coverage"] == "PARTIAL"
@@ -353,7 +354,7 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
 
     failed = tmp_path / "expired"
     now[0] = 0
-    assert qualify(0, ROOT, failed, {}, 90, clock=lambda: now[0], launch=expired) == EXIT_TIMEOUT
+    assert qualify(0, ROOT, failed, {}, 90, routes=["B03"], clock=lambda: now[0], launch=expired) == EXIT_TIMEOUT
     state = read_json((failed / "status.json").read_bytes())
     assert state["state"] == "interrupted" and state["counts"]["PARTIAL"] == 1
 
@@ -487,3 +488,42 @@ def test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child(tmp_pa
     receipt = read_json(path.read_bytes())
     assert receipt["state"] == "hard-deadline" and receipt["process_tree"]["remaining_job_processes"] == 0
     assert (tmp_path / receipt["log"]).read_text(encoding="utf-8").startswith("child ")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the workload runs as a detached Windows process")
+def test_detached_windows_controller_survives_launcher_exit(tmp_path):
+    run = tmp_path / "offline run café"
+    run.mkdir()
+    controller = run / "controller.py"
+    controller.write_text(
+        "from pathlib import Path\n"
+        "import sys, time\n"
+        "from prima_act.benchmarks.quick_process import run_owned\n"
+        "from prima_act.benchmarks.paired_inventory import durable_json\n"
+        "root = Path(__file__).parent\n"
+        "stop = root / 'stop.request'\n"
+        "ready = root / 'checkpoint.json'\n"
+        "usage = {}\n"
+        "work = 'from pathlib import Path; import sys, time; Path(sys.argv[1]).write_bytes(b\"retained\"); time.sleep(45)'\n"
+        "code = run_owned([sys.executable, '-c', work, str(ready)], time.perf_counter_ns() + 9_000_000_000,\n"
+        "                 root / 'worker.log', usage=usage, cancelled=stop.exists)\n"
+        "durable_json(root / 'terminal.json', dict(exit_code=code, cancelled=stop.exists(), **usage))\n",
+        encoding="utf-8",
+    )
+    launcher = ("import subprocess, sys; "
+                "subprocess.Popen([sys.executable, sys.argv[1]], creationflags=subprocess.DETACHED_PROCESS, "
+                "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)")
+    subprocess.run([sys.executable, "-c", launcher, str(controller)], check=True, timeout=5)
+    started, finished = run / "checkpoint.json", run / "terminal.json"
+    limit = perf_counter_ns() + 7 * NS
+    while not started.exists() and not finished.exists() and perf_counter_ns() < limit:
+        sleep(0.02)
+    try:
+        assert started.read_bytes() == b"retained" and not finished.exists()
+    finally:
+        (run / "stop.request").touch()
+        limit = perf_counter_ns() + 4 * NS
+        while not finished.exists() and perf_counter_ns() < limit:
+            sleep(0.02)
+    result = read_json(finished.read_bytes())
+    assert result["cancelled"] and result["exit_code"] is None and result["remaining_job_processes"] == 0

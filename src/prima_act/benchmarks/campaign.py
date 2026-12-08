@@ -41,7 +41,14 @@ from .registration import calibration_report
 QUALIFICATION = "qualification-v3"
 FINAL = "final-campaign-v1"
 LEDGER = "benchmark-readiness/20261208-benchmark-closure/closure-ledger.json"
-FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations"}
+CLOUD_TARGET = "Cloud platform qualification"
+CLOUD_FIXTURES = {
+    "test_campaign.py": ("test_detached_windows_controller_survives_launcher_exit",
+                         "test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child"),
+    "test_model_transport.py": ("test_stalled_model_callback_is_bounded_and_reaped",),
+    "test_cloud_preview.py": ("test_cloud_preview_cost_timebox_and_protected_disk",),
+}
+FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations", CLOUD_TARGET}
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_REHEARSAL = "Crossed paired-study"
@@ -143,6 +150,10 @@ def fixture_command(root, out, route, paths):
         return [python, "-m", "prima_act.benchmarks", "race", "--out", out / "B03", "--stress-offers", 2048], None
     if route == "Guarded simulations":
         return [python, root / "tools/verify_frozen_simulations.py", "--out", out / "simulations"], None
+    if route == CLOUD_TARGET:
+        cases = [f"{root / 'tests' / name}::{test}" for name, tests in CLOUD_FIXTURES.items() for test in tests]
+        return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cases,
+                "--junitxml", out / "fixture-Cloud.xml"], None
     library = paths.get("native_library")
     if not library or not library.is_file():
         return None, "synthetic paired tests require an explicit compatible native library"
@@ -269,6 +280,9 @@ def qualification_plan(root, out, paths, budget, routes=()):
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
                        allocated_seconds=(allocation(forecast(prior[route], {})) if route in prior else
                                           480 if route == "Guarded simulations" else 45))
+            if route == CLOUD_TARGET:
+                row["tested_variant"] = dict(target="local Windows fixture", workflows=["preview", "detached", "stop",
+                                                                                       "stalled callback", "worker cleanup"])
             if reason:
                 row["status"] = "BLOCKED"
         elif route == "B01":
@@ -652,6 +666,9 @@ def route_receipt(out, route, variant=None):
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
         require(len(cases) >= 2 and all(case.find("*") is None for case in cases), "scenario tests failed or were skipped")
+        if route == CLOUD_TARGET:
+            require(sorted(case.get("name") for case in cases) == sorted(test for tests in CLOUD_FIXTURES.values() for test in tests),
+                    "Windows operational fixture roster is incomplete")
     return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
 
 

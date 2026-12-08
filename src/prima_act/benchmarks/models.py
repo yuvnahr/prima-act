@@ -3,12 +3,15 @@ from collections import Counter
 import os
 from pathlib import Path
 import subprocess
+from threading import Condition, Thread
 from time import perf_counter
 
 from ..wire import encode, read_json, require
 from .data import file_hash
 
 ROLES = {"encoder", "reranker", "reader", "verifier"}
+CALLBACK_SECONDS = 300
+LARGE_INDEX_CALLBACK_SECONDS = 900
 
 
 def record_stage_resources(**row):
@@ -39,6 +42,11 @@ class Worker:
         except OSError:
             self.log.close()
             raise
+        self._condition = Condition()
+        self._pending = self._expired = None
+        self._closed = False
+        self._watchdog = Thread(target=self._watch_callback, name="prima-model-watchdog", daemon=True)
+        self._watchdog.start()
         try:
             self.provenance["runtime"] = self.call("profile")
         except BaseException:
@@ -47,10 +55,41 @@ class Worker:
         self.start_seconds = perf_counter() - start
         self.indexed = set()
 
+    def _watch_callback(self):
+        with self._condition:
+            while not self._closed:
+                if self._pending is None:
+                    self._condition.wait()
+                    continue
+                operation, deadline = self._pending
+                remaining = deadline - perf_counter()
+                if remaining > 0:
+                    self._condition.wait(remaining)
+                    continue
+                self._expired = operation
+                if self.process.poll() is None:
+                    self.process.kill()
+                return
+
     def call(self, operation, **inputs):
-        self.process.stdin.write(encode(dict(op=operation, **inputs)) + b"\n")
-        self.process.stdin.flush()
-        line = self.process.stdout.readline()
+        message = encode(dict(op=operation, **inputs)) + b"\n"
+        seconds = LARGE_INDEX_CALLBACK_SECONDS if operation == "index" and len(inputs.get("texts", ())) > 512 else CALLBACK_SECONDS
+        with self._condition:
+            if self._expired is not None:
+                raise RuntimeError("model worker is unusable after a callback timeout")
+            require(not self._closed and self._pending is None, "model callbacks require one open, serial connection")
+            self._pending = operation, perf_counter() + seconds
+            self._condition.notify()
+        try:
+            self.process.stdin.write(message)
+            self.process.stdin.flush()
+            line = self.process.stdout.readline()
+        finally:
+            with self._condition:
+                self._pending = None
+                self._condition.notify()
+                if self._expired is not None:
+                    raise TimeoutError(f"model callback {operation} exceeded its {seconds}-second response limit")
         if not line:
             raise RuntimeError(f"model worker exited during {operation}; see its stderr log")
         result = read_json(line)
@@ -94,17 +133,27 @@ class Worker:
         return self.call("entailment", premise=premise, claims=claims)
 
     def close(self):
-        self.process.stdin.close()
+        with self._condition:
+            if self._closed:
+                return
+            self._closed = True
+            self._condition.notify()
+        self._watchdog.join(timeout=1)
         try:
-            self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+            try:
+                self.process.stdin.close()
+            except BrokenPipeError:
+                pass
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=2)
         finally:
             self.process.stdout.close()
             self.log.close()
-        record_stage_resources(manifest_sha256=self.provenance["manifest_sha256"], device=self.provenance["device"],
-                               compute_ns=dict(self.compute))
+            record_stage_resources(manifest_sha256=self.provenance["manifest_sha256"], device=self.provenance["device"],
+                                   compute_ns=dict(self.compute), **({"timed_out_operation": self._expired} if self._expired else {}))
 
     def __enter__(self):
         return self
