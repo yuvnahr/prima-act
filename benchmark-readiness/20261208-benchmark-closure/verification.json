@@ -107,6 +107,7 @@
     "report_sha256": "d328bb68c760e4c19fdb512d4c605fbc271cf8c2b60a26407a33cbc03538693c",
     "offline_replay": "byte-identical",
     "qualification_verify_exit": 0,
+    "missing_seal_in_separate_copy": "refused with exit 2; original still verified with exit 0",
     "coverage_limit": "one previously exposed changing history at one timing regime",
     "hosted_workflow": "https://github.com/yuvnahr/prima-act/actions/runs/47997370140",
     "hosted_status": "passed all five jobs"
@@ -141,6 +142,14 @@
       "receipt_sha256": "4ff396777add4220ee48df466d8b79fd7249b9e2d21ddd860c125b9997db35c2",
       "qualification_verify_exit": 0,
       "host": "same physical workstation"
+    },
+    "committed_followup": {
+      "revision": "6033c88305a2e0872e50325b6901f056e332f097",
+      "qualification_elapsed_seconds": 10.879,
+      "qualification_exit": 3,
+      "qualification_verify_exit": 0,
+      "watchdog_remaining_job_processes": 0,
+      "receipts": "both matched the separately reproduced receipt bytes"
     },
     "initial_private_attempt": "refused due to Git checkout owner mismatch, retried with the exact isolated location trusted for the process"
   },

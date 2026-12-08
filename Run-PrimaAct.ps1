@@ -42,11 +42,12 @@ try {
         $watchdog = @('-B', '-m', 'prima_act.benchmarks.campaign_watchdog', '--controller', $python,
             '--run-path', [IO.Path]::GetFullPath($RunPath), '--entered-ns', "$enteredNs", '--boot-tick', "$tick",
             '--budget-seconds', "$BudgetSeconds", '--')
-        $campaignArguments = $arguments[3..($arguments.Count - 1)]
-        & $python @watchdog @campaignArguments
-    } else {
-        & $python @arguments
+        $arguments = $watchdog + $arguments[3..($arguments.Count - 1)]
     }
+    # Preserve the controller's exit code when Windows PowerShell captures native stderr.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $python @arguments
     $code = $LASTEXITCODE
 } finally {
     $env:PYTHONPATH = $old

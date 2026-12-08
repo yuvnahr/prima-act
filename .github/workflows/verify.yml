@@ -96,6 +96,10 @@ jobs:
           $short = Join-Path $root 'short qualification'
           .\Run-PrimaAct.ps1 -Mode Run -RunPath $short -BudgetSeconds 60 -ControllerPython $controller
           if ($LASTEXITCODE -ne 3) { throw "Unexpected short qualification exit $LASTEXITCODE." }
+          $invalid = .\Run-PrimaAct.ps1 -Mode Verify -RunPath (Join-Path $root 'missing-run') -ControllerPython $controller 2>&1
+          if ($LASTEXITCODE -ne 2 -or "$invalid" -notmatch 'an existing qualification run is required') {
+            throw "Invalid qualification must preserve exit 2 and its diagnostic when stderr is captured."
+          }
           .\Run-PrimaAct.ps1 -Mode Verify -RunPath $short -ControllerPython $controller > $null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $watchdog = Get-ChildItem -LiteralPath "$short.watchdog" -Filter '*.json' | Select-Object -First 1
