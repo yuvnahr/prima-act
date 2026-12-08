@@ -20,7 +20,7 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 .\Run-PrimaAct.ps1 -Mode Verify -RunPath $fixtureRun
 ```
 
-`plan.json` lists the roster and exact admitted commands. `status.json` keeps outcomes and receipts. Exit 3 indicates an incomplete qualification, 2 invalid inputs, 1 a failed stage and 124 timeout or cancellation. Request stop using `-Mode Stop -RunPath $fixtureRun` from another terminal during a live qualification. Budget above 900 seconds requires the `-EnableFiveHour` switch and explicit owner authorization. The current qualification profile still reports incomplete real-route coverage.
+`plan.json` lists the roster and exact admitted commands, with short whole workloads ahead of representative samples and longer stages. Check `short_conflict` before launching. Each `overflow_followups` entry gives disjoint `-Route` values and the `-BudgetSeconds` needed to admit them with a finalization reserve. Unavailable routes stay visible separately from budget overflow. `status.json` keeps outcomes and receipts. Exit 3 indicates an incomplete qualification, 2 invalid inputs, 1 a failed stage and 124 timeout or cancellation. Request stop using `-Mode Stop -RunPath $fixtureRun` from another terminal during a live qualification. Budget above 900 seconds requires the `-EnableFiveHour` switch and explicit owner authorization. The current qualification profile still reports incomplete real-route coverage.
 
 `-Mode Verify` checks the entire roster against the launch plan, reconciles the counts and verifies each completed route's evidence. Pass `-TrustedDigest` with the independently retained SHA-256 of `status.json` when verifying a copied qualification run.
 

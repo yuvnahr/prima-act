@@ -33,6 +33,12 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
     assert no_room["overflow_routes"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
                                           "Guarded simulations", *GATES]
+    assert [route for group in no_room["overflow_followups"] for route in group["routes"]] == no_room["overflow_routes"]
+    for group in no_room["overflow_followups"]:
+        followup = qualification_plan(ROOT, tmp_path / "followup", paths, group["budget_seconds"], group["routes"])
+        assert not followup["overflow_routes"]
+    enough = qualification_plan(ROOT, tmp_path / "run", paths, 18000)
+    assert enough["execution_order"][:2] == ["B00", "B01"]
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
     assert plan["roster_sha256"] == roster and plan["launch_readiness"] == "PARTIAL"
     assert plan["rows"][0]["status"] == "BLOCKED"
@@ -56,10 +62,12 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
     assert paired["command"][paired["command"].index("--seconds") + 1] == "900"
     assert paired["tested_variant"] == {"edit": "changing", "histories": 1, "load_levels": 1, "deadline_levels": 1}
     assert plan["launch_readiness"] == "PARTIAL"
-    short = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 900)
+    short = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 900, [paired["route"]])
     paired, = (row for row in short["rows"] if row["route"] == "Crossed paired-study")
     assert paired["status"] == "NOT_RUN" and paired["allocated_seconds"] == 765
     assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
+    conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 690)
+    assert conflict["short_conflict"] and paired["route"] in conflict["overflow_routes"]
 
 
 def test_historical_replay_uses_the_pinned_release_and_reports_only_local_variants(tmp_path):
@@ -176,8 +184,8 @@ def test_short_followup_selects_only_named_routes_and_preserves_original_roster(
     assert plan["requested_followup_routes"] == ["B00", "B01"]
     assert len(plan["rows"]) == 45 and [row["route"] for row in plan["rows"] if row.get("command")] == ["B00"]
     assert next(row for row in plan["rows"] if row["route"] == "B03")["status"] == "NOT_RUN"
-    with pytest.raises(ValueError, match="must use a short budget"):
-        qualification_plan(ROOT, tmp_path, probe_wheels, 18000, ["B03"])
+    with pytest.raises(ValueError, match="exceeds five hours"):
+        qualification_plan(ROOT, tmp_path, probe_wheels, 18001, ["B03"])
     with pytest.raises(ValueError, match="unique names"):
         qualification_plan(ROOT, tmp_path, probe_wheels, 900, ["B03", "B03"])
 

@@ -218,7 +218,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
     selected = set(routes)
     require(len(selected) == len(routes) and selected <= {row["route"] for row in rows},
             "follow-up routes must be unique names from the qualification inventory")
-    require(not selected or budget <= 900, "a targeted follow-up must use a short budget")
+    require(not selected or budget <= 18000, "a targeted follow-up exceeds five hours")
     if "B01" in selected:
         selected.add("B00")
     reserve = min(600, max(2, budget // 10))
@@ -321,23 +321,52 @@ def qualification_plan(root, out, paths, budget, routes=()):
                            provisional_minimum_seconds=allocation(estimate), minimum_unit=estimate["unit"])
         work.append(row)
     eligible = [row for row in work if row.get("command")]
+    short = [row for row in eligible if row["allocated_seconds"] < 900 and
+             (row["route"] in FIXTURES | GATES.keys() or
+              CERTIFICATE_ROUTES.get(row["route"]) not in {None, "stress"})]
+    ordered = short + [row for row in eligible if row not in short]
     required = sum(row["allocated_seconds"] for row in eligible)
-    fit = budget - reserve >= required
     remaining = budget - reserve
+    short_conflict = sum(row["allocated_seconds"] for row in short) > remaining
     overflow = []
-    for row in eligible:
+    for row in ordered:
         charge = row["allocated_seconds"]
-        if charge > remaining:
-            row.update(status="OMITTED_BUDGET", reason="complete workload exceeds this session's available wall")
-            overflow.append(row["route"])
+        if charge > remaining or (short_conflict and row not in short):
+            reason = ("whole short workloads already exceed this session's available wall" if short_conflict and row not in short
+                      else "complete workload exceeds this session's available wall")
+            row.update(status="OMITTED_BUDGET", reason=reason)
+            overflow.append(row)
         else:
             remaining -= charge
+    followups = []
+    unplaceable = []
+    for row in overflow:
+        charge = ceil(row["allocated_seconds"])
+        if charge > 17400:
+            unplaceable.append(row["route"])
+            continue
+        usable = 810 if charge <= 810 else 17400
+        if (not followups or followups[-1]["usable_seconds"] != usable
+                or followups[-1]["allocated_seconds"] + charge > usable):
+            followups.append(dict(usable_seconds=usable, allocated_seconds=0, routes=[]))
+        followups[-1]["routes"].append(row["route"])
+        followups[-1]["allocated_seconds"] += charge
+    for group in followups:
+        charge = group["allocated_seconds"]
+        group.pop("usable_seconds")
+        group["budget_seconds"] = charge + min(600, max(2, (charge - 1) // 9))
+    execution_order = [row["route"] for row in ordered if row["status"] == "NOT_RUN"]
+    if "B00" in execution_order and any(row.get("depends_on") == "B00" for row in work):
+        execution_order.insert(execution_order.index("B00") + 1, "B01")
     disk = paths.get("minimum_output_free_bytes")
     free = disk_usage(next(path for path in (out.resolve(), *out.resolve().parents) if path.is_dir())).free if disk else None
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
                 requested_followup_routes=sorted(selected),
-                finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=not fit,
-                overflow_routes=overflow, minimum_additional_executable_seconds=max(0, required + reserve - budget),
+                finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=short_conflict,
+                short_priority_routes=[row["route"] for row in short], execution_order=execution_order,
+                overflow_routes=[row["route"] for row in overflow], overflow_followups=followups,
+                overflow_unplaceable=unplaceable,
+                minimum_additional_executable_seconds=sum(row["allocated_seconds"] for row in overflow),
                 minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
                 launch_readiness="BLOCKED" if disk and free < disk else "PARTIAL")
 
@@ -681,7 +710,9 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                                                     launch_readiness="PARTIAL")))
 
         checkpoint("running")
-        for index, row in enumerate(rows):
+        positions = {row["route"]: index for index, row in enumerate(rows)}
+        for route in plan["execution_order"]:
+            index, row = positions[route], stages[route]
             if (out / "stop.request").exists() or clock() >= stop:
                 code = EXIT_TIMEOUT
                 break
@@ -761,7 +792,7 @@ def main(argv=None):
         require(args.budget_seconds > 0 and (args.profile == FINAL or args.budget_seconds <= FIVE_HOURS),
                 "qualification wall budget must be from 1 to 18,000 seconds")
         require(not args.route or args.profile == QUALIFICATION and args.mode in {"plan", "run"},
-                "targeted routes are only available for short qualification plans and runs")
+                "targeted routes are only available for qualification plans and runs")
         require(not args.operation or args.profile == FINAL and args.phase in {"C", "E", "F", "G"},
                 "protected operation selection requires a final campaign phase")
         require(not (args.session_path or args.session_digest) or args.mode == "merge",
