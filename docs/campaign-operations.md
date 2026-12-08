@@ -1,13 +1,17 @@
 # Qualification and campaign operations
 
-Use the pinned Windows controller from the [collaborator setup](windows-collaborator.md). Copy `configs/operator-qualification.example.json` to the ignored `operator.local.json` at the checkout root and set `wheelhouse` and `native_library` from the setup receipt. Paths resolve relative to the operator config and can be absolute.
+Use the pinned Windows controller from the [collaborator setup](windows-collaborator.md). Generate the ignored `operator.local.json` from the ready setup receipt at the same checkout. The generator verifies the locked controller wheelhouse and loads the target native DLL before writing. Paths may point to a separate volume and resolve relative to the operator config when they are not absolute.
 
 ```powershell
-Copy-Item -LiteralPath .\configs\operator-qualification.example.json -Destination .\operator.local.json
+$env:PYTHONPATH = (Resolve-Path src).Path
+& $controller tools/configure_campaign.py --setup-receipt $setupReceipt --out .\operator.local.json
+& $controller tools/configure_campaign.py --schema
 .\Run-PrimaAct.ps1 -Mode Inventory -Config .\operator.local.json
 .\Run-PrimaAct.ps1 -Mode Plan -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 18000
 .\Run-PrimaAct.ps1 -Mode Plan -Profile final-campaign-v1 -Config .\operator.local.json
 ```
+
+For an existing Windows workstation, supply `--wheelhouse` and `--library` in place of `--setup-receipt`. The generated file configures the offline fixture gate. Add the approved private input groups for the routes needed, using `configs/operator-qualification.example.json` as an example. Set `--minimum-output-free-bytes` to the workload's verified storage requirement when generating a target campaign config.
 
 The [closure ledger](../benchmark-readiness/20261208-benchmark-closure/closure-ledger.json) lists the Appendix A route families, variants, review findings and inherited tasks. The qualification runner executes offline B00/B01/B03 and the synthetic registration and interrupted paired-study checks. Add a `paired_rehearsal` object with `development`, `profile`, `worker_python`, `models` and `library` to bind the real local CUDA sample. It uses the same paired grid, Windows process supervisor, completion inventory and offline scoring as the primary campaign on one pinned previously exposed changing history. It covers one timing regime. The plan retains remaining production adapters, protected routes and independent measurements and reports overflow. Full-route time remains unavailable until comparable routes have been priced on the target host.
 

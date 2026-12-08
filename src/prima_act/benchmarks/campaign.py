@@ -78,6 +78,11 @@ BEIR_WIRE_PATHS = {"data", "historical_worker", "model_check", "models", "worker
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
                 "exposure_registry", "development_use_journal", "execution_anchor"}
 PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
+OPERATOR_PATHS = {"wheelhouse", "native_library", "versionqa_data", "matched_replay", "packing_replay", "stress_replay", "build_source"}
+OPERATOR_GROUPS = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
+                   "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
+                   "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"},
+                   "beir_replay": {"data", "source"}, "musique_replay": {"source", "scorer"}}
 PHASES = {
     "A": ("Reproduce the qualified build", ()),
     "B": ("Development and feasibility", ("A",)),
@@ -107,10 +112,8 @@ def config(path):
         return {}
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
-            and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
-                              "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "beir_replay", "beir_sweep", "musique_replay", "matched_replay", "packing_replay", "stress_replay",
-                              "certificate_stress_indices", "build_source", "final_operations"},
+            and raw.keys() <= OPERATOR_PATHS | OPERATOR_GROUPS.keys() |
+            {"schema", "paired", "minimum_output_free_bytes", "beir_sweep", "certificate_stress_indices", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -128,12 +131,8 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire",
-                     "beir_spots", "beir_replay", "musique_replay"}:
-            fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
-                      "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
-                      "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"},
-                      "beir_replay": {"data", "source"}, "musique_replay": {"source", "scorer"}}[key]
+        elif key in OPERATOR_GROUPS:
+            fields = OPERATOR_GROUPS[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}

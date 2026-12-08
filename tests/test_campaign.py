@@ -52,6 +52,19 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
         (row["route"], row["source_entry"], row["coverage"]) for row in plan["rows"]]
 
 
+def test_operator_schema_matches_registered_input_groups():
+    from runpy import run_path
+    from prima_act.benchmarks import approved_campaign, campaign
+
+    spec = run_path(str(ROOT / "tools/configure_campaign.py"))["schema"]()
+    properties = spec["properties"]
+    assert spec["required"] == ["schema"] and not spec["additionalProperties"]
+    assert campaign.OPERATOR_PATHS | campaign.OPERATOR_GROUPS.keys() <= properties.keys()
+    for name, fields in campaign.OPERATOR_GROUPS.items():
+        assert set(properties[name]["required"]) == set(properties[name]["properties"]) == fields
+    assert set(properties["final_operations"]["properties"]) == approved_campaign.OPERATIONS.keys()
+
+
 def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
     from prima_act.benchmarks import campaign

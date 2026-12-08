@@ -299,6 +299,23 @@
     "run_directory_created": false,
     "launch_readiness": "PARTIAL"
   },
+  "additional_local_qualification": {
+    "equal_cap_packing": {"revision": "a2403946a4c9c851f4f863abc3fba9849692ff29", "status_sha256": "49fb716fdcfe990f02b7b45d79684fa67284867de39416bec962e86c1c2c717a", "controls": 3, "offers": 6, "qualification_verify_exit": 0},
+    "certificate_stress": {"revision": "a47b50404a7d13d69d82ad3c67c642cef4ff4a4f", "status_sha256": "4d2c8814cb629db6d5e5af0d37b739f03448c9d6106973c4115b122d3bb83115", "historical_index": 2, "arms": 4, "offers": 12, "qualification_verify_exit": 0},
+    "local_windows_lifecycle": {"revision": "cb176dee7aebb2d15ec3400f7b12da3133885188", "status_sha256": "bccc300d1763d5758b021220064959125fffc1a270d5ee061853db60c5305f73", "test_cases": 4, "remaining_job_processes": 0, "qualification_verify_exit": 0},
+    "beir_sweep": {
+      "revision": "bc0e3c6086c81fcb6756b20b662366b48cc8d894",
+      "partial_audit_sha256": "53401798de8132b47e2c570427b61b307ec0268f1899d8cfba8b4b233bc36d8b",
+      "original_qualification": "PARTIAL",
+      "original_retained_projected": 5,
+      "original_retained_timed": 3,
+      "original_comparator_replay_mismatches": 0,
+      "successor_plan_projected": 54,
+      "successor_plan_timed": 27,
+      "successor_group_allowance_seconds": 16090,
+      "successor_model_worker_started": false
+    }
+  },
   "no_create_cloud_preview": "synthetic calculator and command preview passed, no cloud API calls",
   "five_hour_qualification": "NOT RUN",
   "protected_measurement": "NOT RUN"

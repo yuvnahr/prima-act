@@ -213,6 +213,7 @@ try {
     }
     Invoke-Required $controller @('-B', '-c',
         'import sys; from prima_act.native import Native; assert Native(sys.argv[1]).lib.prima_confirm_lazy_v2', $Library)
+    $receipt.native_library = $Library
     if (-not $InputKit -and -not $Prepared -and (Test-Path -LiteralPath (Join-Path $root 'bootstrap-inputs/manifest.json'))) {
         $InputKit = 'bootstrap-inputs'
     }

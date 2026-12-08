@@ -608,8 +608,11 @@
           "edits-8-deadline-2-load-1.2"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "a47b50404a7d13d69d82ad3c67c642cef4ff4a4f",
+        "result": "The real launcher independently replayed the frozen edit-active level 2 from four arms and twelve exposed offers. All six levels can be planned, launched individually and merged without overlap. Fresh full-grid completion remains unmeasured."
+      }
     },
     {
       "appendix_id": 27,
@@ -790,8 +793,11 @@
           "release"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "a2403946a4c9c851f4f863abc3fba9849692ff29",
+        "result": "The real launcher independently reproduced the original equal-cap comparison, all six offers across three packers and the sufficient-context diagnostic. Scope is one exposed pair with paragraph-level support attribution."
+      }
     },
     {
       "appendix_id": 34,
@@ -838,8 +844,11 @@
           "counterbalanced-successor"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "PARTIAL",
+      "evidence": {
+        "revision": "bc0e3c6086c81fcb6756b20b662366b48cc8d894",
+        "result": "Independently checked five retained projected and three timed query captures from the interrupted original sweep. No corpus had completed scoring. The bounded successor preserves the complete frozen 54/27 roster and supports disjoint corpus partitions."
+      }
     },
     {
       "appendix_id": 36,
@@ -1049,8 +1058,11 @@
           "teardown"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {
+        "revision": "cb176dee7aebb2d15ec3400f7b12da3133885188",
+        "result": "The actual Windows launcher verified detached parent exit, Unicode path checkpoint, cancellation, silent callback timeout, provider preview and zero remaining workers using local fixtures. An authorized VM lifecycle rehearsal is pending."
+      }
     },
     {
       "appendix_id": 45,
