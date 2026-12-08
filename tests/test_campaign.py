@@ -10,7 +10,8 @@ from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
 from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
-                                            coverage, final_plan, qualification_plan, qualify, route_receipt)
+                                            coverage, final_plan, merge_qualification, qualification_plan, qualify,
+                                            route_receipt, verify_qualification)
 from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.paired_inventory import durable_json
@@ -172,6 +173,36 @@ def test_short_followup_selects_only_named_routes_and_preserves_original_roster(
         qualification_plan(ROOT, tmp_path, probe_wheels, 900, ["B03", "B03"])
 
 
+def test_merge_rejects_overlap_and_source_changes_without_promoting_samples(tmp_path, monkeypatch):
+    identities = dict(revision="revision", tree="tree", host_sha256="host", controller_sha256="python")
+    terminal = {}
+    for name, route, status in (("one", "B03", "FIXTURE_ONLY"), ("two", VERSIONQA, "REAL_AUDITED_SAMPLE")):
+        out = tmp_path / name
+        out.mkdir()
+        plan = out / "plan.json"
+        write_json(plan, dict(merge_identity=identities, roster_sha256="roster"))
+        watchdog = out.with_name(out.name + ".watchdog")
+        watchdog.mkdir()
+        write_json(watchdog / "execution.json", dict(state="exited", exit_code=3, budget_seconds=60, elapsed_ns=2 * NS,
+                                                       process_tree={"remaining_job_processes": 0}))
+        terminal[out] = dict(state="incomplete", elapsed_ns=NS, budget_seconds=60, plan_sha256=file_hash(plan),
+                             counts={status: 1}, rows=[dict(route=route, status=status, receipt_sha256="receipt")])
+    monkeypatch.setattr("prima_act.benchmarks.campaign.verify_qualification", lambda root, out, pin: terminal[out])
+    paths, pins = list(terminal), ["a" * 64, "b" * 64]
+    merged = merge_qualification(ROOT, paths, pins)
+    assert merged["merged_evidence"][VERSIONQA]["status"] == "REAL_AUDITED_SAMPLE"
+    assert len(merged["without_verified_variant_parity"]) == 45
+    extra = terminal[paths[1]]
+    extra["rows"] = terminal[paths[0]]["rows"]
+    with pytest.raises(ValueError, match="overlap on completed route"):
+        merge_qualification(ROOT, paths, pins)
+    plan = paths[1] / "plan.json"
+    durable_json(plan, dict(merge_identity=identities | {"host_sha256": "other"}, roster_sha256="roster"))
+    extra["plan_sha256"] = file_hash(plan)
+    with pytest.raises(ValueError, match="differ in source, platform"):
+        merge_qualification(ROOT, paths, pins)
+
+
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):
     now = [0]
     run = tmp_path / "qualified"
@@ -189,6 +220,16 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
     assert status["elapsed_ns"] == NS and status["counts"]["FIXTURE_ONLY"] == 1
     assert status["decisions"]["real_route_coverage"] == "PARTIAL"
     assert status["parity"]["required_route_families"] == len(status["parity"]["without_verified_variant_parity"]) == 45
+    status_file = run / "status.json"
+    pin = file_hash(status_file)
+    assert verify_qualification(ROOT, run, pin) == status
+    status["rows"].pop()
+    status["counts"]["NOT_RUN"] -= 1
+    durable_json(status_file, status)
+    with pytest.raises(ValueError, match="trusted digest"):
+        verify_qualification(ROOT, run, pin)
+    with pytest.raises(ValueError, match="terminal roster"):
+        verify_qualification(ROOT, run)
 
     def expired(_argv, deadline, _log, *, usage, **kwargs):
         now[0] = deadline

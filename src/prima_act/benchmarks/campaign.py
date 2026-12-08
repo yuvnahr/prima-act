@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+from platform import node
 from shutil import disk_usage
 import subprocess
 import sys
@@ -13,11 +14,12 @@ from xml.etree.ElementTree import ParseError
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
-from .data import file_hash
+from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
 from .protected_admission import GATES, verify as verify_gate
+from .quick_inputs import hardware
 from .quick_plan import V2, V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 from .registration import calibration_report
@@ -405,13 +407,127 @@ def route_receipt(out, route):
     return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
 
 
+def receipt_status(route):
+    if route in GATES:
+        return "NEGATIVE_GATE_ONLY"
+    if route in REAL_SAMPLES:
+        return "REAL_AUDITED_SAMPLE"
+    if route == DEVELOPMENT:
+        return "REAL_AUDITED_FULL"
+    if route in FIXTURES:
+        return "FIXTURE_ONLY"
+    return None
+
+
+def verify_qualification(root, out, trusted_status_sha256=None):
+    raw = (out / "status.json").read_bytes()
+    require(trusted_status_sha256 is None or digest(raw) == trusted_status_sha256,
+            "qualification status differs from its trusted digest")
+    result = read_json(raw)
+    plan_raw = (out / "plan.json").read_bytes()
+    require(result.get("plan_sha256", digest(plan_raw)) == digest(plan_raw), "qualification plan changed after launch")
+    plan = read_json(plan_raw)
+    rows = result["rows"]
+    required, _ = coverage(root)
+    require(result["profile"] == plan["profile"] == QUALIFICATION and result["budget_seconds"] == plan["budget_seconds"]
+            and [row["route"] for row in rows] == [row["route"] for row in plan["rows"]]
+            == [row["route"] for row in required]
+            and result["counts"] == dict(Counter(row["status"] for row in rows)),
+            "qualification terminal roster or counts differ from the plan")
+    parity = result["parity"]
+    require(parity["required_route_families"] == len(rows)
+            and parity["real_audited_route_families"] == sum(row["status"] in {"REAL_AUDITED_FULL", "REAL_AUDITED_SAMPLE"} for row in rows)
+            and parity["without_verified_variant_parity"] == [row["route"] for row in rows if row["status"] != "REAL_AUDITED_FULL"],
+            "qualification coverage summary disagrees with the terminal roster")
+    for row, planned in zip(rows, plan["rows"], strict=True):
+        route = row["route"]
+        keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class")
+        require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
+        if row["status"] not in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
+            continue
+        require(row["status"] == receipt_status(route), f"qualification evidence class is invalid: {route}")
+        name, pin = row["receipt"], row["receipt_sha256"]
+        receipt = (out / name).resolve()
+        require(receipt.is_relative_to(out.resolve()) and file_hash(receipt) == pin, "qualification receipt changed")
+        require(route_receipt(out, "B00" if route == "B01" else route) == {"receipt": name, "receipt_sha256": pin},
+                "qualification route verification disagrees with its receipt")
+    return result
+
+
+def merge_identity(root):
+    if os.name != "nt":
+        return None
+    try:
+        revision, tree = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=root,
+                                                 text=True, stderr=subprocess.DEVNULL, timeout=10).splitlines()
+        if subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=root, timeout=10):
+            return None
+        host = hardware()
+        host.pop("ram_available_bytes")
+        for gpu in host["gpu"]:
+            gpu.pop("free_mib")
+        return dict(revision=revision, tree=tree, host_sha256=digest(encode([node(), host])),
+                    controller_sha256=file_hash(sys.executable))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def merge_qualification(root, runs, pins):
+    require(len(runs) == len(pins) >= 2 and len(set(pins)) == len(pins),
+            "qualification merge requires distinct sessions and their independently retained status digests")
+    identity = None
+    sessions, accepted = [], {}
+    for run, pin in zip(runs, pins, strict=True):
+        out = run.resolve()
+        status = verify_qualification(root, out, pin)
+        plan_raw = (out / "plan.json").read_bytes()
+        require(status["state"] in {"incomplete", "failed", "interrupted"}
+                and type(status["elapsed_ns"]) is int and 0 <= status["elapsed_ns"] <= status["budget_seconds"] * NS
+                and status.get("plan_sha256") == digest(plan_raw), "qualification merge needs a terminal, wall-bounded pinned plan")
+        exit_code = {"incomplete": EXIT_INCOMPLETE, "failed": EXIT_FAILED, "interrupted": EXIT_TIMEOUT}[status["state"]]
+        watchdog = []
+        for path in out.with_name(out.name + ".watchdog").glob("*.json"):
+            raw = path.read_bytes()
+            terminal = read_json(raw)
+            if (terminal["state"] == "exited" and terminal["exit_code"] == exit_code
+                    and terminal["budget_seconds"] == status["budget_seconds"]
+                    and status["elapsed_ns"] <= terminal["elapsed_ns"] <= status["budget_seconds"] * NS
+                    and terminal["process_tree"]["remaining_job_processes"] == 0):
+                watchdog.append(digest(raw))
+        require(len(watchdog) == 1, "qualification merge requires one matching watchdog receipt with verified cleanup")
+        plan = read_json(plan_raw)
+        provenance = plan.get("merge_identity")
+        require(provenance is not None, "qualification session lacks clean source and host provenance")
+        session_identity = dict(provenance, roster_sha256=plan["roster_sha256"])
+        if identity is None:
+            identity = session_identity
+        require(identity == session_identity, "qualification sessions differ in source, platform, controller or roster")
+        sessions.append(dict(status_sha256=pin, state=status["state"], elapsed_ns=status["elapsed_ns"],
+                             budget_seconds=status["budget_seconds"], counts=status["counts"], watchdog_sha256=watchdog[0]))
+        for row in status["rows"]:
+            route, outcome = row["route"], row["status"]
+            if outcome != receipt_status(route):
+                continue
+            require(route not in accepted, f"qualification sessions overlap on completed route: {route}")
+            accepted[route] = dict(status=outcome, session_sha256=pin, receipt_sha256=row["receipt_sha256"],
+                                   tested_variant=row.get("tested_variant"))
+    roster, _ = coverage(root)
+    return dict(schema=1, profile=QUALIFICATION, source_and_platform=identity, sessions=sessions,
+                merged_evidence=accepted, required_route_families=len(roster),
+                without_verified_variant_parity=[row["route"] for row in roster
+                                                 if accepted.get(row["route"], {}).get("status") != "REAL_AUDITED_FULL"],
+                qualification_launch_readiness="PARTIAL")
+
+
 def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned):
     deadline = entered + budget * NS
     plan = qualification_plan(root, out, paths, budget, routes)
     require(plan["launch_readiness"] != "BLOCKED", "output volume lacks the configured qualification disk headroom")
+    plan["merge_identity"] = merge_identity(root)
     out.mkdir(parents=True)
     with study_lock(out):
         durable_json(out / "plan.json", plan)
+        plan_sha256 = file_hash(out / "plan.json")
         stop = deadline - plan["finalization_reserve_seconds"] * NS
         status = out / "status.json"
         rows = plan["rows"]
@@ -421,6 +537,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
         def checkpoint(state):
             observed = sum(row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"} for row in rows)
             durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
+                                     plan_sha256=plan_sha256,
                                      elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
                                      requested_followup_routes=plan["requested_followup_routes"],
                                      parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
@@ -470,10 +587,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                         if code != EXIT_TIMEOUT:
                             code = EXIT_FAILED
                     else:
-                        evidence = ("NEGATIVE_GATE_ONLY" if route in GATES else
-                                    "REAL_AUDITED_SAMPLE" if route in REAL_SAMPLES else
-                                    "REAL_AUDITED_FULL" if route == DEVELOPMENT else "FIXTURE_ONLY")
-                        row.update(**route_receipt(out, route), status=evidence)
+                        row.update(**route_receipt(out, route), status=receipt_status(route))
                 except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
@@ -490,7 +604,7 @@ def main(argv=None):
     entered = perf_counter_ns()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("inventory", "plan", "run", "status", "stop", "verify", "resume",
-                                          "initializeanchor", "closeandscore", "export", "reproduce"))
+                                          "initializeanchor", "closeandscore", "export", "reproduce", "merge"))
     parser.add_argument("--profile", choices=(QUALIFICATION, FINAL), default=QUALIFICATION)
     parser.add_argument("--config", type=Path)
     parser.add_argument("--run-path", type=Path)
@@ -502,6 +616,8 @@ def main(argv=None):
     parser.add_argument("--budget-seconds", type=int, default=FIVE_HOURS)
     parser.add_argument("--enable-five-hour", action="store_true")
     parser.add_argument("--route", action="append", default=[])
+    parser.add_argument("--session-path", type=Path, action="append", default=[])
+    parser.add_argument("--session-digest", action="append", default=[])
     parser.add_argument("--entered-ns", type=int)
     parser.add_argument("--boot-tick", type=int)
     args = parser.parse_args(argv)
@@ -510,7 +626,13 @@ def main(argv=None):
                 "qualification wall budget must be from 1 to 18,000 seconds")
         require(not args.route or args.profile == QUALIFICATION and args.mode in {"plan", "run"},
                 "targeted routes are only available for short qualification plans and runs")
-        if args.profile == FINAL and args.mode == "reproduce":
+        require(not (args.session_path or args.session_digest) or args.mode == "merge",
+                "session paths and digests are only accepted by qualification merge")
+        if args.mode == "merge":
+            require(args.profile == QUALIFICATION and args.destination, "qualification merge requires a new report destination")
+            result = merge_qualification(project_root(), args.session_path, args.session_digest)
+            write_json(args.destination, result)
+        elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 
             pins = config(args.config).get("paired", {})
@@ -527,21 +649,14 @@ def main(argv=None):
             result = dict(state="stop-requested")
         elif args.mode in {"status", "stop", "verify"}:
             require(args.run_path and (args.run_path / "status.json").is_file(), "an existing qualification run is required")
-            result = read_json((args.run_path / "status.json").read_bytes())
-            if args.mode == "stop":
-                require(result["state"] == "running", "qualification run is no longer running")
-                (args.run_path / "stop.request").touch(exist_ok=True)
-                result = dict(state="stop-requested")
             if args.mode == "verify":
-                for row in result["rows"]:
-                    if row["status"] in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
-                        name, pin = row["receipt"], row["receipt_sha256"]
-                        receipt = (args.run_path / name).resolve()
-                        require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
-                                "qualification receipt changed")
-                        if row["route"] in GATES or row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"}:
-                            require(route_receipt(args.run_path.resolve(), row["route"]) == {"receipt": name, "receipt_sha256": pin},
-                                    "qualification route verification disagrees with its receipt")
+                result = verify_qualification(project_root(), args.run_path.resolve(), args.trusted_digest)
+            else:
+                result = read_json((args.run_path / "status.json").read_bytes())
+                if args.mode == "stop":
+                    require(result["state"] == "running", "qualification run is no longer running")
+                    (args.run_path / "stop.request").touch(exist_ok=True)
+                    result = dict(state="stop-requested")
         else:
             root, paths = project_root(), config(args.config)
             out = (args.run_path or root / "runs/qualification-preview").resolve()

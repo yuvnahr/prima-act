@@ -22,6 +22,8 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 
 `plan.json` lists the roster and exact admitted commands. `status.json` keeps outcomes and receipts. Exit 3 indicates an incomplete qualification, 2 invalid inputs, 1 a failed stage and 124 timeout or cancellation. Request stop using `-Mode Stop -RunPath $fixtureRun` from another terminal during a live qualification. Budget above 900 seconds requires the `-EnableFiveHour` switch and explicit owner authorization. The current qualification profile still reports incomplete real-route coverage.
 
+`-Mode Verify` checks the entire roster against the launch plan, reconciles the counts and verifies each completed route's evidence. Pass `-TrustedDigest` with the independently retained SHA-256 of `status.json` when verifying a copied qualification run.
+
 The timed entry point also owns the entire Windows controller process tree. It records the controller log, elapsed wall, exit and observed cleanup in a sibling `<run>.watchdog` directory. Use that receipt when `status.json` has an unfinished stage or is absent after a hard stop. For paired recovery, supply the independently retained checkpoint before allocating more time.
 
 To verify the local CUDA route configuration without starting inference, first capture the worker profile as described in [crossed registration](paired-registration.md). Use the complete previously exposed input from the `final-development-v1` profile and confirm the planned nine-cell sample.
@@ -42,6 +44,13 @@ Use a new output folder for a short follow-up on named routes from `Inventory`. 
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Run -Config .\operator.local.json -BudgetSeconds 600 `
     -RunPath .\runs\offline-followup -Route 'VersionQA mapping', 'Private evidence replay'
+```
+
+Run separate sessions from the same clean checkout and Windows host when you intend to combine the coverage. Retain each terminal `status.json` digest independently and keep its sibling watchdog directory. The merge checks those digests, verifies cleanup for each session and rejects overlapping completed routes. It keeps the original session verdicts and the distinction between samples and complete workloads.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Merge -SessionPath $runOne,$runTwo -SessionDigest $trustedOne,$trustedTwo `
+    -Destination .\runs\qualification-coverage.json
 ```
 
 The dedicated CUDA diagnostic uses a separate `dedicated_development` object with `development`, `worker_python`, `models`, `library` and the committed `execution_manifest` given by the [diagnostic runbook](final-benchmark-runbook.md). Its production command needs the entire 3,450-second allowance. The qualification planner reserves 15 more seconds for the adapter and omits the diagnostic when the complete block cannot fit. Use the separate nine-policy sample for short local checks.

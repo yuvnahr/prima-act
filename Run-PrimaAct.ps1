@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Inventory', 'Plan', 'Run', 'Status', 'Stop', 'Verify', 'Resume',
-        'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce')][string]$Mode,
+        'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce', 'Merge')][string]$Mode,
     [ValidateSet('qualification-v3', 'final-campaign-v1')][string]$Profile = 'qualification-v3',
     [string]$Config,
     [string]$RunPath,
@@ -12,6 +12,8 @@ param(
     [ValidateRange(1, 9223372036854775807)][long]$StorageBytes = 2147483648,
     [string]$ControllerPython,
     [string[]]$Route,
+    [string[]]$SessionPath,
+    [string[]]$SessionDigest,
     [ValidateRange(1, 2147483647)][int]$BudgetSeconds = 18000,
     [switch]$EnableFiveHour
 )
@@ -35,6 +37,8 @@ if ($Bundle) { $arguments += @('--bundle', [IO.Path]::GetFullPath($Bundle)) }
 if ($TrustedDigest) { $arguments += @('--trusted-digest', $TrustedDigest) }
 if ($EnableFiveHour) { $arguments += '--enable-five-hour' }
 foreach ($name in $Route) { $arguments += @('--route', $name) }
+foreach ($name in $SessionPath) { $arguments += @('--session-path', [IO.Path]::GetFullPath($name)) }
+foreach ($sha in $SessionDigest) { $arguments += @('--session-digest', $sha) }
 $old = $env:PYTHONPATH
 try {
     $env:PYTHONPATH = Join-Path $root 'src'

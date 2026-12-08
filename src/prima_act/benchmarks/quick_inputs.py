@@ -47,7 +47,7 @@ def hardware():
     gpus = []
     if path := shutil.which("nvidia-smi"):
         result = subprocess.run([path, "--query-gpu=name,memory.total,memory.free,compute_cap,driver_version",
-                                 "--format=csv,noheader,nounits"], capture_output=True, text=True)
+                                 "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
         if result.returncode == 0:
             for line in result.stdout.splitlines():
                 name, total, free, capability, driver = (part.strip() for part in line.split(","))
