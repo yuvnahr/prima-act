@@ -29,12 +29,16 @@ CERTIFICATES = {
                     "0111e8c6d78436575d16726d2c487af807783500efffe1c2016044e660721782"),
         "drift": ("19cb1c1d92483be81866696f654c6896edaf49b4c05f88b9894156a00d9e7bb3",
                   "37bad4595b354b7f9570145d03b09ef4db377ad62be5c7e9a43fb73d6c4340b6"),
+        "stress": ("4652bc0d75024fd48958e55dff474dffcddd7b583bcf642aa3279f1d655f2242",
+                   "1d2c7d443bb5525f31f8731c93312f5aa5c6a12843c3e68f08edeed3174cddc6"),
         "policies": ("89d4764dbe81e600268ad5a7d8226efee436800fad420ed1943a928b6d90669b",
                      "38d34523983ecbbdccf0acaa3fe2bb97edd9ec649be47964f31e9c122d3074aa"),
         "corpus": ("efb8f2386d8e7d51cea07930e720f941bedfdca1b613b1014b328ffa0ff4cac2",
                    "12f69974400a7887873236009b02ce26f840d426d986911e1280c1720d5fbb35"),
     }.items()
 }
+STRESS = f"{PANEL}-stress"
+STRESS_EXECUTION_PIN = "7e81744ca0ca91669053f69179b7cf0ddf50ad8c1a82ab883e25bba97f41ad24"
 PINS = {
     **CERTIFICATES,
     "B02": ("b383566d8e832f65f6a9ee61052c3bc2731d864fcbc33797e102167a8fcadb19",
@@ -51,6 +55,7 @@ PINS = {
 VARIANTS = {
     **{card: dict(certificate_unit=card.removeprefix(f"{PANEL}-"), profile="development-v2", scope="historical replay")
        for card in CERTIFICATES},
+    STRESS: dict(stress_indices=[2], edits=4, deadline_multiple=1, load=0.7, scope="historical replay"),
     "B02": dict(histories=3, audited_blocks=21, recorded_offers=63,
                 policies=["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"], scope="historical replay"),
     "B07": dict(histories=4, arms=["B", "C"], scope="exposed-development"),
@@ -88,13 +93,22 @@ def audit(root, card):
     require(receipt["purpose"] == PURPOSE and receipt["model"]["device"] == "cuda", "expected an exposed CUDA run")
     if card in CERTIFICATES:
         result = regenerate(directory, corpus, labels)
-        require(receipt["comparison"] == VARIANTS[card]["certificate_unit"]
+        require(receipt["comparison"] == card.removeprefix(f"{PANEL}-")
                 and all(row["status"] == "complete/audited" for row in result["cells"])
                 and receipt["integrity"] == result["integrity"]
                 and receipt["offered"] == sum(row["planned"] for row in result["cells"]),
                 "historical certificate matrix or integrity differs from offline replay")
+        resource = {}
+        if card == STRESS:
+            execution = directory / "extension-execution.json"
+            require(file_hash(execution) == STRESS_EXECUTION_PIN, "historical stress requires its exact execution receipt")
+            stage = read(execution)["stages"]["stress"]
+            require(len(grid) == 4 and receipt["offered"] == 12 and stage["exit_code"] == stage["remaining_job_processes"] == 0
+                    and 0 < stage["elapsed_ns"] <= stage["cap_seconds"] * 10**9,
+                    "historical stress matrix or cleanup differs")
+            resource = dict(historical_runtime_ns=stage["elapsed_ns"], historical_execution_sha256=STRESS_EXECUTION_PIN)
         return dict(card=card, purpose=PURPOSE, cells=len(grid), offers=receipt["offered"], integrity=result["integrity"],
-                    tested_variant=VARIANTS[card], grid_sha256=PINS[card][1], historical_receipt_sha256=PINS[card][0])
+                    tested_variant=VARIANTS[card], grid_sha256=PINS[card][1], historical_receipt_sha256=PINS[card][0], **resource)
     cells = []
     for spec in grid:
         path = directory / spec["key"]
@@ -125,10 +139,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("card", choices=tuple(PINS))
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--stress-capture", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     card, root = args.card, args.out
-    source = args.source / card
+    require((args.stress_capture is not None) == (card == STRESS), "stress replay needs its separately pinned capture")
+    source = args.stress_capture / "stress" if args.stress_capture else args.source / card
     plan = "pilot-plan.json" if card == "B02" else "grid.json"
     require(file_hash(source / plan) == PINS[card][1], "grid differs from its source pin")
     files = [f"{card}/{name}" for name in (plan, "quick-receipt.json")]
@@ -148,7 +164,10 @@ def main():
     for name in files:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        copyfile(args.source / name, target)
+        original = source / Path(name).relative_to(card) if name.startswith(f"{card}/") else args.source / name
+        copyfile(original, target)
+    if args.stress_capture:
+        copyfile(args.stress_capture / "execution.json", root / card / "extension-execution.json")
     seal(root, "qualification-replay.json", audit(root, card))
 
 

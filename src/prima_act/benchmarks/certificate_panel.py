@@ -410,14 +410,14 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
                 offered=sum(row["planned"] for row in result["cells"]), integrity=result["integrity"])
 
 
-def qualification_audit(directory, unit, model):
+def qualification_audit(directory, unit, model, *, stress_index=2):
     records = read(directory / "inputs/corpus.public.json")
     labels = wiki_labels(directory / "inputs/development.truth.json")
     grid = read(directory / "grid.json")
     blocks = {
         "core": ("00", "01", "02"), "gate": ("safe", "impact", "tie", "authority", "fresh-safe"),
         "depth": ("tail",), "admission": ("00",), "refresh": ("safe",), "drift": ("00",),
-        "stress": ("02",), "policies": ("00",), "corpus": ("size100", f"size{len(records)}"),
+        "stress": (f"{stress_index:02d}",), "policies": ("00",), "corpus": ("size100", f"size{len(records)}"),
     }[unit]
     table = read(directory / "admission.json")["table"] if unit == "admission" else None
     options = set(arms_for(unit, "full100", table, v2=True))

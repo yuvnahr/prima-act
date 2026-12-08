@@ -184,7 +184,13 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     assert depth in small["overflow_routes"] and small["overflow_followups"][0]["routes"] == [depth]
     stress = "certificate-dev-v1-stress"
     row, = (row for row in rows.values() if row["route"] == stress)
-    assert row["status"] == "OMITTED_BUDGET" and row["tested_variant"]["stress_index"] == 2
+    assert row["status"] == "OMITTED_BUDGET" and row["tested_variant"]["stress_indices"] == [2]
+    assert len(row["stress_level_plan"]) == 6
+    full = qualification_plan(root, tmp_path, paths | {"certificate_stress_indices": list(range(6))}, 18000, [stress])
+    row, = (row for row in full["rows"] if row["route"] == stress)
+    assert row["status"] == "NOT_RUN" and row["command"][3] == "prima_act.benchmarks.certificate_stress"
+    assert row["allocated_seconds"] == sum(level["stage_seconds"] + 15 for level in row["stress_level_plan"])
+    assert [row["command"][i + 1] for i, value in enumerate(row["command"]) if value == "--index"] == list("012345")
     inputs["models"].write_bytes(b"changed model")
     rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
     assert rows["B02"]["status"] == rows["Calibration"]["status"] == "BLOCKED"
@@ -221,6 +227,43 @@ def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
         route_receipt(tmp_path, BEIR_WIRE)
 
 
+def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path, monkeypatch):
+    from prima_act.benchmarks import certificate_stress
+
+    schedule = ROOT / CERTIFICATE_REFERENCE
+    out = tmp_path / "stress"
+    model_check = tmp_path / "check"
+    model_check.write_bytes(b"callback fixture")
+    ticks = iter((0, NS, 2 * NS, 3 * NS))
+    monkeypatch.setattr(certificate_stress, "perf_counter_ns", lambda: next(ticks))
+    argv = ["stress", "--out", str(out), "--historical-schedule", str(schedule), "--model-check", str(model_check),
+            "--model-check-sha256", file_hash(model_check), "--development-sha256", "manifest", "--index", "0", "--index", "2"]
+    for name in ("development", "library", "models", "worker-python", "embedding-cache"):
+        path = tmp_path / name
+        path.touch()
+        argv.extend(("--" + name, str(path)))
+    monkeypatch.setattr(sys, "argv", argv)
+
+    def launch(command, deadline, _log, *, usage):
+        index = int(command[command.index("--index") + 1])
+        assert command[3:5] == ["prima_act.benchmarks.quick_work", "certificate-dev-v1"]
+        start = 0 if index == 0 else 2 * NS
+        assert deadline == start + certificate_stress.levels(schedule)[index]["stage_seconds"] * NS
+        usage["remaining_job_processes"] = 0
+        if index == 2:
+            return None
+        target = Path(command[command.index("--out") + 1])
+        target.mkdir()
+        write_json(target / "quick-receipt.json", {"fixture": True})
+        return 0
+
+    monkeypatch.setattr(certificate_stress, "run_owned", launch)
+    assert certificate_stress.main() == 124
+    result = read_json((out / "stress-execution.json").read_bytes())
+    assert [row["exit_code"] for row in result["completed"]] == [0, None]
+    assert result["completed"][0]["quick_receipt_sha256"] == file_hash(out / "level-00/quick-receipt.json")
+
+
 def test_short_followup_selects_only_named_routes_and_preserves_original_roster(tmp_path):
     probe_wheels = {"wheelhouse": tmp_path}
     plan = qualification_plan(ROOT, tmp_path, probe_wheels, 900, ["B01"])
@@ -254,6 +297,18 @@ def test_merge_rejects_overlap_and_source_changes_without_promoting_samples(tmp_
     assert len(merged["without_verified_variant_parity"]) == 45
     extra = terminal[paths[1]]
     extra["rows"] = terminal[paths[0]]["rows"]
+    with pytest.raises(ValueError, match="overlap on completed route"):
+        merge_qualification(ROOT, paths, pins)
+    stress = "certificate-dev-v1-stress"
+    for run, indices in zip(paths, ([0, 2, 4], [1, 3, 5]), strict=True):
+        terminal[run]["rows"] = [dict(route=stress, status="REAL_AUDITED_SAMPLE", receipt_sha256="receipt",
+                                      tested_variant=dict(stress_indices=indices, model_check_sha256="same-model",
+                                                          engine_assets_sha256={"library": "same-library"}))]
+    merged = merge_qualification(ROOT, paths, pins)
+    assert merged["merged_evidence"][stress]["cross_session_variant_parity"]
+    assert merged["merged_evidence"][stress]["status"] == "REAL_AUDITED_SAMPLE"
+    assert stress not in merged["without_verified_variant_parity"]
+    terminal[paths[1]]["rows"][0]["tested_variant"]["stress_indices"] = [0, 3, 5]
     with pytest.raises(ValueError, match="overlap on completed route"):
         merge_qualification(ROOT, paths, pins)
     plan = paths[1] / "plan.json"

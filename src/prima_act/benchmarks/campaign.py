@@ -22,6 +22,7 @@ from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
 from .certificate import PANEL
 from .certificate_panel import UNITS as CERTIFICATE_UNITS, qualification_audit as certificate_audit
+from .certificate_stress import checked_indices, levels as stress_levels, verify as verify_stress
 from .components import audit_controlled_correction
 from .data import file_hash, write_json
 from .musique import QUALIFICATION_TRAIN_PIN, qualification_replay as musique_replay
@@ -31,9 +32,9 @@ from .pilot_audit import audit_pilot
 from .protected_admission import GATES, verify as verify_gate
 from .quick_inputs import hardware
 from .quick_panels import BEIR_SPOTS
-from .quick_plan import V2, V2_STAGES, allocation, forecast
+from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
-from .secondary_replay import PINS as MATCHED_REPLAYS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
+from .secondary_replay import PINS as MATCHED_REPLAYS, STRESS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
 from .registration import calibration_report
 
 
@@ -59,6 +60,7 @@ RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
+ALL_STRESS_INDICES = list(range(len(V2_STRESS_LEVELS)))
 REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
                 *CERTIFICATE_ROUTES, MUSIQUE, PACKING, *MATCHED_REPLAYS}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
@@ -99,8 +101,8 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "packing_replay",
-                              "build_source", "final_operations"},
+                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "packing_replay", "stress_replay",
+                              "certificate_stress_indices", "build_source", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -122,6 +124,8 @@ def config(path):
         elif key == "minimum_output_free_bytes":
             require(type(value) is int and value > 0, "qualification disk headroom must be positive integer bytes")
             paths[key] = value
+        elif key == "certificate_stress_indices":
+            paths[key] = checked_indices(value)
         elif key != "schema":
             require(type(value) is str and value.strip(), f"invalid configured {key} path")
             paths[key] = (path.resolve().parent / value).resolve()
@@ -175,7 +179,7 @@ def packing_command(root, source):
                           "--execution-plan", plan, "--published-observations", observations]))
 
 
-def development_sample(root, out, route, inputs, seconds):
+def development_sample(root, out, route, inputs, seconds, *, stress_indices=()):
     required = {**inputs, "development": inputs["development"] / "manifest.json"}
     missing = sorted(key for key, path in required.items() if not path.is_file())
     if missing:
@@ -190,14 +194,21 @@ def development_sample(root, out, route, inputs, seconds):
             or model_check["model"].get("worker_sha256") != file_hash(root / "tools/model_worker.py")):
         return None, "development partition or model callback receipt differs from the pinned CUDA inputs"
     unit = CERTIFICATE_ROUTES.get(route)
-    command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", PANEL if unit else route, "--out", out / route,
-               "--device", "cuda", "--profile", V2, "--stage-seconds", seconds,
-               "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
-    if unit:
+    common = ["--out", out / route, "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
+    command = [sys.executable, "-B", "-m"]
+    if stress_indices:
+        command.extend(("prima_act.benchmarks.certificate_stress", *common,
+                        "--historical-schedule", root / CERTIFICATE_REFERENCE, "--embedding-cache", out / ".certificate-embeddings"))
+        for index in stress_indices:
+            command.extend(("--index", index))
+    else:
+        command.extend(("prima_act.benchmarks.quick_work", PANEL if unit else route, *common,
+                        "--device", "cuda", "--profile", V2, "--stage-seconds", seconds))
+    if unit and not stress_indices:
         command.extend(("--certificate-unit", unit, "--historical-schedule", root / CERTIFICATE_REFERENCE,
                         "--embedding-cache", out / ".certificate-embeddings",
-                        "--index", 2 if unit == "stress" else 0))
-    else:
+                        "--index", 0))
+    elif not unit:
         command.extend(("--count", DEVELOPMENT_SAMPLES[route]))
     for key, path in sorted(inputs.items()):
         command.extend(("--" + key.replace("_", "-"), path))
@@ -209,10 +220,6 @@ def certificate_allocation(root, route):
     if unit == "depth":
         # Four arms at the largest observed cell wall, plus cold setup and headroom.
         return ceil((4 * 162.140 + 100) * 1.2 + 25)
-    if unit == "stress":
-        historical = read_json((root / CERTIFICATE_REFERENCE).read_bytes())["stress"]
-        require(historical["index"] == 2, "qualification stress roster differs from the pinned representative")
-        return historical["cap_seconds"]
     raw = (root / CERTIFICATE_TIMINGS).read_bytes()
     require(digest(raw) == CERTIFICATE_TIMINGS_PIN, "historical certificate timing evidence changed")
     timing, = (row for row in read_json(raw)["stages"] if row["id"] == route)
@@ -280,15 +287,25 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        allocated_seconds=seconds, evidence_class="previously exposed WikiFactDiff CUDA development",
                        tested_variant=variants | {"histories": DEVELOPMENT_SAMPLES[route]})
         elif route in CERTIFICATE_ROUTES and (inputs := paths.get("development_samples")):
-            seconds = certificate_allocation(root, route)
-            command, reason = development_sample(root, out, route, inputs, seconds)
             unit = CERTIFICATE_ROUTES[route]
+            indices = checked_indices(paths.get("certificate_stress_indices", [2])) if unit == "stress" else []
+            available = stress_levels(root / CERTIFICATE_REFERENCE) if indices else []
+            seconds = sum(available[i]["stage_seconds"] + 15 for i in indices) if indices else certificate_allocation(root, route)
+            command, reason = development_sample(root, out, route, inputs, seconds, stress_indices=indices)
+            variants = {"certificate_unit": unit, "profile": V2}
+            if indices:
+                variants.update(stress_indices=indices)
+                if command:
+                    variants.update(model_check_sha256=file_hash(inputs["model_check"]),
+                                    engine_assets_sha256={name: file_hash(inputs[name]) for name in ("library", "worker_python")})
+                row["stress_level_plan"] = [level | dict(selection="requested" if level["index"] in indices else "unrequested",
+                                                         separate_budget_seconds=level["stage_seconds"] + 15
+                                                         + (level["stage_seconds"] + 14) // 9) for level in available]
             row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
                        allocated_seconds=seconds, evidence_class="previously exposed matched CUDA certificate development",
                        timing_source=("local GTX 1650 partial runs; four-cell conservative allowance, completion unmeasured"
                                       if unit == "depth" else "historical Windows GTX 1650 timing with margin; current runtime unmeasured"),
-                       tested_variant=({"stress_index": 2, "edits": 4, "deadline_multiple": 1, "load": 0.7}
-                                       if unit == "stress" else {"certificate_unit": unit, "profile": V2}))
+                       tested_variant=variants)
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
             seconds = 750 if budget <= 900 else 900
@@ -353,10 +370,13 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        tested_variant=dict(packers=["rank-only-v1", "legacy", "source-balanced-v1"], groups=1, offers=6,
                                            diagnostic="paragraph-support attribution and offline sufficient-context reader"))
         elif route in MATCHED_REPLAYS and (historical := paths.get("matched_replay")):
-            receipt = historical / route / "quick-receipt.json"
-            ready = receipt.is_file() and file_hash(receipt) == MATCHED_REPLAYS[route][0]
+            capture = paths.get("stress_replay") if route == STRESS else None
+            receipt = (capture / "stress" if capture else historical / route) / "quick-receipt.json"
+            ready = (route != STRESS or capture is not None) and receipt.is_file() and file_hash(receipt) == MATCHED_REPLAYS[route][0]
             command = [sys.executable, "-B", "-m", "prima_act.benchmarks.secondary_replay", route,
                        "--source", historical, "--out", out / route]
+            if capture:
+                command.extend(("--stress-capture", capture))
             row.update(command=list(map(str, command)) if ready else None, allocated_seconds=45,
                        status="NOT_RUN" if ready else "BLOCKED", reason=None if ready else "pinned development evidence unavailable",
                        evidence_class="offline replay of authentic matched CUDA development controls",
@@ -496,7 +516,7 @@ def paired_command(paths, args):
     return command
 
 
-def route_receipt(out, route):
+def route_receipt(out, route, variant=None):
     from xml.etree import ElementTree
 
     if route == "B00":
@@ -564,6 +584,8 @@ def route_receipt(out, route):
         path = out / route / "qualification-replay.json"
         require(matched_replay(out / route, route) == read_json(path.read_bytes()),
                 "matched qualification replay differs from its retained receipt")
+    elif route == STRESS and (out / route / "stress-execution.json").is_file():
+        path = verify_stress(out / route, project_root() / CERTIFICATE_REFERENCE, variant)
     elif route in CERTIFICATE_ROUTES:
         folder = out / route
         path = folder / "quick-receipt.json"
@@ -633,9 +655,11 @@ def route_receipt(out, route):
     return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
 
 
-def receipt_status(route):
+def receipt_status(route, variant=None):
     if route in GATES:
         return "NEGATIVE_GATE_ONLY"
+    if route == STRESS and variant and variant.get("model_check_sha256") and variant.get("stress_indices") == ALL_STRESS_INDICES:
+        return "REAL_AUDITED_FULL"
     if route in REAL_SAMPLES:
         return "REAL_AUDITED_SAMPLE"
     if route == DEVELOPMENT:
@@ -667,15 +691,16 @@ def verify_qualification(root, out, trusted_status_sha256=None):
             "qualification coverage summary disagrees with the terminal roster")
     for row, planned in zip(rows, plan["rows"], strict=True):
         route = row["route"]
-        keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class")
+        keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
+                "stress_level_plan")
         require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
         if row["status"] not in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
             continue
-        require(row["status"] == receipt_status(route), f"qualification evidence class is invalid: {route}")
+        require(row["status"] == receipt_status(route, row.get("tested_variant")), f"qualification evidence class is invalid: {route}")
         name, pin = row["receipt"], row["receipt_sha256"]
         receipt = (out / name).resolve()
         require(receipt.is_relative_to(out.resolve()) and file_hash(receipt) == pin, "qualification receipt changed")
-        require(route_receipt(out, "B00" if route == "B01" else route) == {"receipt": name, "receipt_sha256": pin},
+        require(route_receipt(out, "B00" if route == "B01" else route, row.get("tested_variant")) == {"receipt": name, "receipt_sha256": pin},
                 "qualification route verification disagrees with its receipt")
     return result
 
@@ -740,16 +765,28 @@ def merge_qualification(root, runs, pins):
                              budget_seconds=status["budget_seconds"], counts=status["counts"], watchdog_sha256=watchdog[0]))
         for row in status["rows"]:
             route, outcome = row["route"], row["status"]
-            if outcome != receipt_status(route):
+            if outcome != receipt_status(route, row.get("tested_variant")):
                 continue
-            require(route not in accepted, f"qualification sessions overlap on completed route: {route}")
-            accepted[route] = dict(status=outcome, session_sha256=pin, receipt_sha256=row["receipt_sha256"],
-                                   tested_variant=row.get("tested_variant"))
+            evidence = dict(status=outcome, session_sha256=pin, receipt_sha256=row["receipt_sha256"],
+                            tested_variant=row.get("tested_variant"))
+            if route not in accepted:
+                accepted[route] = evidence
+                continue
+            prior = accepted[route]
+            first, added = prior["tested_variant"] or {}, evidence["tested_variant"] or {}
+            require(route == STRESS and first.get("model_check_sha256") and
+                    all(first.get(key) == added.get(key) for key in ("model_check_sha256", "engine_assets_sha256"))
+                    and not set(first["stress_indices"]).intersection(added["stress_indices"]),
+                    f"qualification sessions overlap on completed route or have different runtime: {route}")
+            combined = sorted(first["stress_indices"] + added["stress_indices"])
+            accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_variant_parity=combined == ALL_STRESS_INDICES,
+                                   tested_variant=first | {"stress_indices": combined}, parts=[*prior.get("parts", [prior]), evidence])
     roster, _ = coverage(root)
     return dict(schema=1, profile=QUALIFICATION, source_and_platform=identity, sessions=sessions,
                 merged_evidence=accepted, required_route_families=len(roster),
                 without_verified_variant_parity=[row["route"] for row in roster
-                                                 if accepted.get(row["route"], {}).get("status") != "REAL_AUDITED_FULL"],
+                                                 if accepted.get(row["route"], {}).get("status") != "REAL_AUDITED_FULL"
+                                                 and not accepted.get(row["route"], {}).get("cross_session_variant_parity")],
                 qualification_launch_readiness="PARTIAL")
 
 
@@ -871,7 +908,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                                     env=env, usage=usage, cancelled=lambda: (out / "stop.request").exists())
                     row.update(exit_code=result, resources=usage)
                     require(usage.get("remaining_job_processes") == 0, "could not verify stage process cleanup")
-                    if result is None:
+                    if result is None or result == EXIT_TIMEOUT:
                         row.update(status="PARTIAL", reason="stage deadline or operator stop")
                         code = EXIT_TIMEOUT
                     elif result != 0:
@@ -879,7 +916,8 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                         if code != EXIT_TIMEOUT:
                             code = EXIT_FAILED
                     else:
-                        row.update(**route_receipt(out, route), status=receipt_status(route))
+                        variant = row.get("tested_variant")
+                        row.update(**route_receipt(out, route, variant), status=receipt_status(route, variant))
                 except (OSError, ValueError, KeyError, ParseError, subprocess.SubprocessError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
