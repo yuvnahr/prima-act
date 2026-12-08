@@ -103,8 +103,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--storage-inventory", type=Path)
+    parser.add_argument("--storage-inventory-sha256")
     args = parser.parse_args()
-    result = preview(read_json(args.config.read_bytes()))
+    config = read_json(args.config.read_bytes())
+    require(bool(args.storage_inventory) == bool(args.storage_inventory_sha256), "provide the measured inventory and its independently retained digest")
+    pin = None
+    if args.storage_inventory:
+        raw = args.storage_inventory.read_bytes()
+        pin = digest(raw)
+        inventory = read_json(raw)
+        require(pin == args.storage_inventory_sha256 and inventory["kind"] == "measured-storage-inventory"
+                and type(inventory["schema"]) is int and inventory["schema"] == 1, "measured storage evidence changed")
+        config["storage"] = inventory["storage"]
+    result = preview(config)
+    if pin:
+        result["storage_inventory_sha256"] = pin
     with args.out.open("xb") as stream:
         stream.write(encode(result) + b"\n")
 

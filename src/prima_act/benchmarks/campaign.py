@@ -42,13 +42,36 @@ QUALIFICATION = "qualification-v3"
 FINAL = "final-campaign-v1"
 LEDGER = "benchmark-readiness/20261208-benchmark-closure/closure-ledger.json"
 CLOUD_TARGET = "Cloud platform qualification"
-CLOUD_FIXTURES = {
-    "test_campaign.py": ("test_detached_windows_controller_survives_launcher_exit",
-                         "test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child"),
-    "test_model_transport.py": ("test_stalled_model_callback_is_bounded_and_reaped",),
-    "test_cloud_preview.py": ("test_cloud_preview_cost_timebox_and_protected_disk",),
+CUSTODY = "Exposure reconciliation"
+REVIEW = "Natural and B06 reviewer pipeline"
+PUBLICATION = "Publication archive and exhibits"
+OPERATIONAL_FIXTURES = {
+    CLOUD_TARGET: {
+        "test_campaign.py": ("test_detached_windows_controller_survives_launcher_exit",
+                             "test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child"),
+        "test_model_transport.py": ("test_stalled_model_callback_is_bounded_and_reaped",),
+        "test_cloud_preview.py": ("test_cloud_preview_cost_timebox_and_protected_disk",),
+    },
+    CUSTODY: {
+        "test_paired_study.py": ("test_paired_exposure_rejects_renamed_sibling_partial_family_and_stale_journal",),
+        "test_research_evidence.py": ("test_prelock_development_reservation_checks_authentic_family_before_use",
+                                      "test_observed_packet_exposure_is_journaled_without_claiming_approval"),
+        "test_research_assurance.py": ("test_transfer_freeze_cannot_omit_all_exposure_inputs",),
+    },
+    REVIEW: {
+        "test_research_evidence.py": ("test_correction_v2_preserves_occurrences_and_authenticates_adjudication",
+                                      "test_natural_review_handout_omits_unassigned_cases_and_provisional_answers",
+                                      "test_two_reviewers_must_use_snapshot_matched_support"),
+        "test_research_assurance.py": ("test_reviewed_correction_requires_a_separate_import_pin_before_worker",),
+    },
+    PUBLICATION: {
+        "test_paired_archive.py": ("test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_approval",),
+        "test_research_evidence.py": ("test_raw_archive_import_rejects_traversal_and_checks_digest",
+                                      "test_private_diagnostic_archive_validates_before_publishing"),
+        "test_final_power.py": ("test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data",),
+    },
 }
-FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations", CLOUD_TARGET}
+FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations", *OPERATIONAL_FIXTURES}
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_REHEARSAL = "Crossed paired-study"
@@ -162,10 +185,10 @@ def fixture_command(root, out, route, paths):
         return [python, "-m", "prima_act.benchmarks", "race", "--out", out / "B03", "--stress-offers", 2048], None
     if route == "Guarded simulations":
         return [python, root / "tools/verify_frozen_simulations.py", "--out", out / "simulations"], None
-    if route == CLOUD_TARGET:
-        cases = [f"{root / 'tests' / name}::{test}" for name, tests in CLOUD_FIXTURES.items() for test in tests]
+    if route in OPERATIONAL_FIXTURES:
+        cases = [f"{root / 'tests' / name}::{test}" for name, tests in OPERATIONAL_FIXTURES[route].items() for test in tests]
         return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cases,
-                "--junitxml", out / "fixture-Cloud.xml"], None
+                "--junitxml", out / f"fixture-{route.split()[0]}.xml"], None
     library = paths.get("native_library")
     if not library or not library.is_file():
         return None, "synthetic paired tests require an explicit compatible native library"
@@ -328,6 +351,9 @@ def qualification_plan(root, out, paths, budget, routes=()):
             if route == CLOUD_TARGET:
                 row["tested_variant"] = dict(target="local Windows fixture", workflows=["preview", "detached", "stop",
                                                                                        "stalled callback", "worker cleanup"])
+            elif route in OPERATIONAL_FIXTURES:
+                row["tested_variant"] = dict(scope="synthetic operational fixture",
+                                             cases=[test for tests in OPERATIONAL_FIXTURES[route].values() for test in tests])
             if reason:
                 row["status"] = "BLOCKED"
         elif route == "B01":
@@ -753,9 +779,10 @@ def route_receipt(out, route, variant=None, *, partial=False):
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
         require(len(cases) >= 2 and all(case.find("*") is None for case in cases), "scenario tests failed or were skipped")
-        if route == CLOUD_TARGET:
-            require(sorted(case.get("name") for case in cases) == sorted(test for tests in CLOUD_FIXTURES.values() for test in tests),
-                    "Windows operational fixture roster is incomplete")
+        if route in OPERATIONAL_FIXTURES:
+            require(sorted(case.get("name") for case in cases)
+                    == sorted(test for tests in OPERATIONAL_FIXTURES[route].values() for test in tests),
+                    "operational fixture roster is incomplete")
     return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
 
 

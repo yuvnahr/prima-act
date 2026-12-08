@@ -9,9 +9,9 @@ import pytest
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
 from prima_act.benchmarks.campaign import (BEIR_SWEEP, BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
-                                            CLOUD_TARGET, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
+                                            CLOUD_TARGET, CUSTODY, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
-                                            PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
+                                            PRIVATE_REPLAY, PUBLICATION, RELEASE_PIN, REVIEW, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
                                             reproduce_build, route_receipt, verify_qualification)
 from prima_act.benchmarks.quick_panels import BEIR_SWEEP_OFFERS
@@ -34,7 +34,7 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
     assert no_room["overflow_routes"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
-                                          "Guarded simulations", *GATES, CLOUD_TARGET]
+                                          "Guarded simulations", CUSTODY, REVIEW, *GATES, CLOUD_TARGET, PUBLICATION]
     assert [route for group in no_room["overflow_followups"] for route in group["routes"]] == no_room["overflow_routes"]
     for group in no_room["overflow_followups"]:
         followup = qualification_plan(ROOT, tmp_path / "followup", paths, group["budget_seconds"], group["routes"])
@@ -44,7 +44,8 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
     assert plan["roster_sha256"] == roster and plan["launch_readiness"] == "PARTIAL"
     assert plan["rows"][0]["status"] == "BLOCKED"
-    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations", *GATES, CLOUD_TARGET}
+    assert {row["route"] for row in plan["rows"] if row.get("command")} == {
+        "B03", "Guarded simulations", CUSTODY, REVIEW, *GATES, CLOUD_TARGET, PUBLICATION}
     campaign = final_plan(ROOT)
     assert campaign["launch_readiness"] == "BLOCKED"
     assert [phase["id"] for phase in campaign["phases"]] == list("ABCDEFGH")

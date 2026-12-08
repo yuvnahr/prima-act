@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "boot_gib": 80,
+  "data_gib": 256,
+  "temporary_peak_bytes": 6442450944,
+  "planned_cells": 500,
+  "attempts_per_cell": 2,
+  "backup_copies": 1,
+  "headroom_bytes": 10737418240,
+  "roots": {
+    "unique_asset_bytes": {"model_bundle": "../datasets/models"},
+    "expanded_asset_bytes": {"exposed_development": "../runs/prepared-development"},
+    "build_environment_bytes": {"controller": "../.venv", "worker": "../.model-venv", "wheelhouse": "../runs/controller-wheels"},
+    "index_bytes": {"beir": "../datasets/beir/index"},
+    "archive_and_export_bytes": {"restricted_example": "../runs/private-return.zip"}
+  },
+  "trace_samples": {"audited_cell": "../runs/example-audited-cell"}
+}

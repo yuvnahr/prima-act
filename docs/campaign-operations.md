@@ -50,6 +50,8 @@ On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal
 
 The protected admission checks call the real CLI for calibration, historical confirmation and the nine transfer panels with no approval or input assets. `NEGATIVE_GATE_ONLY` records the authorization denial. The same row records whether inference is outside the approved scope.
 
+The operational fixture routes `Exposure reconciliation`, `Natural and B06 reviewer pipeline` and `Publication archive and exhibits` each run a fixed four-case test roster. They check identity substitution, masked review and adjudication, and archive and publication boundaries. Their receipts have fixture scope. Human labels, actual campaign publication and independent host replay retain their own gates.
+
 Set `versionqa_data` to the directory containing both pinned VersionQA source trees. Set the optional `private_replay` object to the trusted original ZIP at `archive` and the exposed development directory at `development`. Qualification runs the pinned release verifier. Receipts cover source reconstruction for both domains and same-host verification of the two restricted projections. Independent host replay and the remaining semantic reviews require their own evidence.
 
 Use a new output folder for a short follow-up on named routes from `Inventory`. The status still preserves all 45 rows and the follow-up verdict stays separate.
@@ -163,6 +165,15 @@ Copy `configs/cloud-preview.example.json` to a private path. Replace illustrativ
 ```powershell
 $env:PYTHONPATH = (Resolve-Path src).Path
 & .\.venv\Scripts\python.exe tools/cloud_preview.py --config .\runs\cloud.local.json --out .\runs\cloud-preview.json
+```
+
+To size persistent storage from local evidence, make a private copy of `configs/cloud-storage.example.json`. Provide disjoint materialized roots, audited cell directories and the proposed cell and retry counts. The inventory records file counts and byte lengths, sizes traces at 150% of the largest observed cell and keeps archive and backup allocations visible. Temporary-space requirements and the planned counts come from the operator configuration.
+
+```powershell
+& $controller tools/cloud_storage.py --config $storageConfig --out $storageInventory
+$storageDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $storageInventory).Hash.ToLowerInvariant()
+& $controller tools/cloud_preview.py --config $cloudConfig --storage-inventory $storageInventory `
+    --storage-inventory-sha256 $storageDigest --out $previewPath
 ```
 
 The preview gives argv vectors for quota, image and machine inspection, candidate creation and scoped stop. Check capacity and quota in the chosen project. Windows Server 2022 and 2025 currently support G2 L4. Google documents driver R580 or later for G2. Check the exact image and driver against the pinned worker when qualifying that host. [Windows image compatibility](https://docs.cloud.google.com/compute/docs/images/os-details) · [GPU driver guide](https://docs.cloud.google.com/compute/docs/gpus/install-drivers-gpu)

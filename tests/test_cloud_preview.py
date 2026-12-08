@@ -32,3 +32,21 @@ def test_cloud_preview_cost_timebox_and_protected_disk():
     over["seconds"]["idle"] += 1
     with pytest.raises(ValueError, match="authorized VM timebox"):
         preview(over)
+
+
+def test_measured_storage_keeps_backup_and_trace_headroom(tmp_path):
+    tool = run_path(str(ROOT / "tools/cloud_storage.py"))
+    inventory = {name: {} for name in tool["MATERIAL"]}
+    inventory["unique_asset_bytes"]["weights"] = "model.bin"
+    inventory["archive_and_export_bytes"]["return"] = "result.zip"
+    (tmp_path / "model.bin").write_bytes(b"m" * 125)
+    (tmp_path / "result.zip").write_bytes(b"z" * 90)
+    (tmp_path / "cell.json").write_bytes(b"r" * 11)
+    config = dict(schema=1, roots=inventory, trace_samples={"offer": "cell.json"}, boot_gib=20, data_gib=10,
+                  temporary_peak_bytes=50, planned_cells=6, attempts_per_cell=2, backup_copies=2, headroom_bytes=100)
+    measured = tool["measure"](config, tmp_path)
+    assert measured["storage"]["unique_asset_bytes"] == 125 and measured["storage"]["backup_bytes"] == 180
+    assert measured["storage"]["trace_bytes_per_cell"] == 17
+    inventory["index_bytes"]["overlap"] = "model.bin"
+    with pytest.raises(ValueError, match="roots overlap"):
+        tool["measure"](config, tmp_path)
