@@ -97,6 +97,33 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monke
     assert row["status"] == "BLOCKED" and row["command"] is None and "production preflight" in row["reason"]
 
 
+def test_feasibility_binds_the_build_and_each_development_session(tmp_path, monkeypatch):
+    from prima_act.benchmarks import campaign
+
+    identity = dict(revision="candidate", tree="tree", host_sha256="host", controller_sha256="controller")
+    library = tmp_path / "native.dll"
+    library.write_bytes(b"fixture")
+    pin = file_hash(library)
+    build, runs = tmp_path / "build.json", [tmp_path / name for name in ("first", "second")]
+    write_json(build, dict(schema=1, phase="A", state="local-build-reproduced", source_and_platform=identity,
+                          compact_release_sha256=campaign.RELEASE_PIN, native_library_sha256=pin))
+    for run in runs:
+        run.mkdir()
+        write_json(run / "plan.json", {"native_library_sha256": pin})
+    union = dict(source_and_platform=dict(identity, roster_sha256=coverage(ROOT)[1]), without_verified_variant_parity=["B05"])
+    monkeypatch.setattr(campaign, "merge_identity", lambda root: identity)
+    monkeypatch.setattr(campaign, "merge_qualification", lambda root, sessions, pins: union)
+    trusted = file_hash(build)
+    result = campaign.verify_feasibility(ROOT, build, trusted, runs, ["one", "two"], library)
+    assert result["qualification"] == union and result["phase_a_sha256"] == trusted
+    assert result["protected_measurement_authorized"] is False
+    with pytest.raises(ValueError, match="independently retained Phase A digest"):
+        campaign.verify_feasibility(ROOT, build, "wrong", runs, ["one", "two"], library)
+    durable_json(runs[1] / "plan.json", {"native_library_sha256": "other"})
+    with pytest.raises(ValueError, match="session differs from the verified target native asset"):
+        campaign.verify_feasibility(ROOT, build, trusted, runs, ["one", "two"], library)
+
+
 def test_build_reproduction_requires_both_frozen_handoffs_and_target_asset(tmp_path, monkeypatch):
     from io import BytesIO
     from zipfile import ZipFile

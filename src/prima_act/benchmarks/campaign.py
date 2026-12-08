@@ -580,6 +580,8 @@ def final_plan(root, paths=None):
                 build_reproduction=dict(qualification_sessions=[["B01", "B03"], [PRIVATE_REPLAY]],
                                         required_operator_inputs=["wheelhouse", "native_library", "private_replay"],
                                         verification=dict(phase="A", mode="verify")),
+                development_verification=dict(phase="B", mode="verify", inputs=["Phase A report", "qualification sessions"],
+                                              required_operator_inputs=["native_library"]),
                 paired_release=dict(phase="H", replay_mode="reproduce", distinct_host_required=True,
                                     publication="independently approved compact exhibits"),
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
@@ -974,6 +976,28 @@ def reproduce_build(root, runs, pins, native):
                 sessions=report["sessions"], evidence=evidence, independent_second_host="UNVERIFIED")
 
 
+def verify_feasibility(root, build_path, trusted_build, runs, pins, native):
+    raw = build_path.read_bytes()
+    require(trusted_build and digest(raw) == trusted_build, "Phase B requires the independently retained Phase A digest")
+    build = read_json(raw)
+    identity = merge_identity(root)
+    require(build.get("schema") == 1 and build.get("phase") == "A" and build.get("state") == "local-build-reproduced"
+            and identity is not None and build.get("source_and_platform") == identity
+            and build.get("compact_release_sha256") == RELEASE_PIN
+            and native and native.is_file() and build.get("native_library_sha256") == file_hash(native),
+            "Phase A report differs from the current clean source, controller, host, native asset or release")
+    report = merge_qualification(root, runs, pins)
+    _, roster = coverage(root)
+    require(report["source_and_platform"] == dict(identity, roster_sha256=roster),
+            "Phase B sessions differ from the verified build or current qualification roster")
+    for run in runs:
+        plan = read_json((run / "plan.json").read_bytes())
+        require(plan["native_library_sha256"] == build["native_library_sha256"],
+                "Phase B session differs from the verified target native asset")
+    return dict(schema=1, phase="B", state="development-evidence-audited",
+                phase_a_sha256=trusted_build, qualification=report, protected_measurement_authorized=False)
+
+
 def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned, watchdog=None):
     attempt = watchdog["qualification"] if watchdog else {}
     spent = attempt.get("prior_elapsed_ns", 0)
@@ -1124,18 +1148,24 @@ def main(argv=None):
                 "targeted routes are only available for qualification plans and runs")
         require(not args.operation or args.profile == FINAL and args.phase in {"C", "E", "F", "G"},
                 "protected operation selection requires a final campaign phase")
-        build = args.profile == FINAL and args.phase == "A" and args.mode == "verify"
-        require(not (args.session_path or args.session_digest) or args.mode == "merge" or build,
-                "session paths and digests are only accepted by qualification merge and Phase A verification")
+        evidence_phase = args.profile == FINAL and args.phase in {"A", "B"} and args.mode == "verify"
+        require(not (args.session_path or args.session_digest) or args.mode == "merge" or evidence_phase,
+                "session paths and digests require qualification merge or Phase A or B verification")
         if args.mode == "merge":
             require(args.profile == QUALIFICATION and args.destination, "qualification merge requires a new report destination")
             result = merge_qualification(project_root(), args.session_path, args.session_digest)
             write_json(args.destination, result)
-        elif build:
-            require(args.destination and not args.destination.exists(), "Phase A needs a new report destination")
+        elif evidence_phase:
+            require(args.destination and not args.destination.exists(), "verification needs a new report destination")
             paths = config(args.config)
-            result = reproduce_build(paths.get("build_source") or project_root(), args.session_path, args.session_digest,
-                                     paths.get("native_library"))
+            native = paths.get("native_library")
+            if args.phase == "A":
+                result = reproduce_build(paths.get("build_source") or project_root(), args.session_path, args.session_digest,
+                                         native)
+            else:
+                require(args.bundle and args.trusted_digest, "Phase B requires a trusted Phase A report")
+                result = verify_feasibility(project_root(), args.bundle, args.trusted_digest,
+                                            args.session_path, args.session_digest, native)
             durable_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce

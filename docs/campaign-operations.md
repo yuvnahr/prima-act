@@ -52,6 +52,8 @@ The protected admission checks call the real CLI for calibration, historical con
 
 The operational fixture routes `Exposure reconciliation`, `Natural and B06 reviewer pipeline` and `Publication archive and exhibits` each run a fixed four-case test roster. They check identity substitution, masked review and adjudication, and archive and publication boundaries. Their receipts have fixture scope. Human labels, actual campaign publication and independent host replay retain their own gates.
 
+The `Guarded simulations` route reproduces the frozen decision smoke and crossed precision projection. It also runs all six shared-history scenarios through the same simulator with smaller trial and block counts and verifies a known-answer receipt. For the full historical CPU reproduction, call `tools/verify_frozen_simulations.py --out $newSimulationPath` without the qualification flag and allow a separate, longer wall window.
+
 Set `versionqa_data` to the directory containing both pinned VersionQA source trees. Set the optional `private_replay` object to the trusted original ZIP at `archive` and the exposed development directory at `development`. Qualification runs the pinned release verifier. Receipts cover source reconstruction for both domains and same-host verification of the two restricted projections. Independent host replay and the remaining semantic reviews require their own evidence.
 
 Use a new output folder for a short follow-up on named routes from `Inventory`. The status still preserves all 45 rows and the follow-up verdict stays separate.
@@ -127,6 +129,18 @@ Use a fresh Windows clone at the qualified commit, with the verified wheelhouse,
 ```
 
 The expected qualification exit is 3 with successful receipts for these selected routes. Retain both `status.json` SHA-256 digests independently. The Phase A report binds the clean commit and tree, controller, target native library, exported dependency lock, compact release, receipts and watchdog records. When verifying from a separate checkout, set `build_source` to the original clean checkout under verification. A second host's independent replay requires separate evidence.
+
+## Phase B development evidence
+
+Run the selected development sessions with the same clean checkout, controller, host and native library as Phase A. Keep their terminal status digests and watchdog history. The Phase B verifier rechecks the source sessions and the Phase A handoff, then records which variants remain open.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase B -Config .\operator.local.json `
+    -Bundle $buildReport -TrustedDigest $trustedBuildReport `
+    -SessionPath $devOne,$devTwo -SessionDigest $trustedDevOne,$trustedDevTwo -Destination $feasibilityReport
+```
+
+The feasibility report retains the individual session verdicts and every outstanding route. Later protected operations require their own approval.
 
 ## Named protected operations
 
