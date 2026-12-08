@@ -17,7 +17,7 @@ from xml.etree.ElementTree import ParseError
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from . import approved_campaign
-from .beir_audit import qualification_spot
+from .beir_audit import HISTORICAL_TRAIN, qualification_spot, qualification_train
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
 from .certificate import PANEL
@@ -98,7 +98,7 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
                               "versionqa_data", "private_replay", "dedicated_development", "development_samples",
-                              "beir_wire", "beir_spots", "musique_replay", "matched_replay", "build_source", "final_operations"},
+                              "beir_wire", "beir_spots", "beir_replay", "musique_replay", "matched_replay", "build_source", "final_operations"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -108,11 +108,12 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots", "musique_replay"}:
+        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire",
+                     "beir_spots", "beir_replay", "musique_replay"}:
             fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
                       "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
                       "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"},
-                      "musique_replay": {"source", "scorer"}}[key]
+                      "beir_replay": {"data", "source"}, "musique_replay": {"source", "scorer"}}[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
@@ -342,6 +343,17 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        evidence_class="previously exposed disjoint BEIR train spot check",
                        tested_variant={"index": "restored", "query_order": "counterbalanced-v2",
                                        "projected": design["groups"], "timed": 1})
+        elif route in BEIR_SPOT_ROUTES and (inputs := paths.get("beir_replay")):
+            name = BEIR_SPOT_ROUTES[route]
+            kind, pin, _ = HISTORICAL_TRAIN[name]
+            receipt = inputs["source"] / kind / name / "quick-receipt.json"
+            ready = inputs["data"].is_dir() and receipt.is_file() and file_hash(receipt) == pin
+            command = [sys.executable, "-B", "-m", "prima_act.benchmarks.beir_audit", "--qualification-replay", name,
+                       "--data", inputs["data"], "--run", inputs["source"], "--out", out / route]
+            row.update(command=list(map(str, command)) if ready else None, allocated_seconds=90,
+                       status="NOT_RUN" if ready else "BLOCKED", reason=None if ready else "pinned BEIR train capture unavailable",
+                       evidence_class="offline replay of authentic prior BEIR training captures",
+                       tested_variant=dict(corpus=name, timing_profile="legacy-v1", query_split="train", comparators=12))
         else:
             row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
                              else "qualification adapter and host prerequisites remain to be verified")
@@ -502,6 +514,11 @@ def route_receipt(out, route):
         path = verify_gate(route, out / route)
     elif route == BEIR_WIRE:
         path = verify_qualification_wire(out / route)
+    elif route in BEIR_SPOT_ROUTES and (out / route / "qualification-replay.json").is_file():
+        folder = out / route
+        path = folder / "qualification-replay.json"
+        require(qualification_train(folder, BEIR_SPOT_ROUTES[route]) == read_json(path.read_bytes()),
+                "BEIR historical qualification replay differs from its retained receipt")
     elif route in BEIR_SPOT_ROUTES:
         folder = out / route
         path = folder / "qualification-audit.json"

@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 from math import isclose, log2
 from pathlib import Path
+from shutil import copyfile
 
 from ..wire import digest, encode, read_json, require
 from .components import beir_arms, beir_timing_order, verify_beir_capture
@@ -12,6 +13,20 @@ from .quick_panels import BEIR_SPOTS, beir_development
 from .quick_process import atomic_json
 from .retrieval import rerank
 from .statistics import bootstrap_cluster
+
+
+HISTORICAL_TRAIN = {
+    "scifact": ("measured", "ba1c02bcbeaa26e40619f3dda1571b0915c6481f9301cab4032691e6bc6bbb30",
+                "db7b40c46f29334ff517d302974c8d297ba931c62cb398b220a96f8604de3a05"),
+    "nfcorpus": ("recovery", "c51e9a6ac3bc24ee15c5ca367bdce72e780facf85d449a868490d60fca073041",
+                 "fee4bcb18fa06fd5072a25376f0abf2dd3de02dd60eb84e0231229e7bd757895"),
+    "fiqa": ("recovery", "b17f12ecabeea1b898e47542e92fdf9d4ee6120102feca372c21be314a8109b7",
+             "a4fcf64e4f156858c8aca6a809474d52f453141b35db143afb3d6ba769146b1b"),
+}
+HISTORICAL_EXECUTION = {
+    "measured": "bf515563e7c5b537d6c28b31039377edad09ea0902fcd2d69fa29f8ca93a4a71",
+    "recovery": "6d64cf00ca550dccd5ef21040b209b86a82acf529dab2b6b2e38c2ba3e12dd9b",
+}
 
 
 def scores(ranking, judgments):
@@ -231,13 +246,46 @@ def qualification_spot(run):
     return dict(schema=1, corpus=name, execution_sha256=file_hash(execution_path), audit=audited)
 
 
+def qualification_train(run, corpus):
+    kind, quick_pin, receipt_pin = HISTORICAL_TRAIN[corpus]
+    directory = run / corpus
+    execution = run / "execution.json"
+    require(file_hash(execution) == HISTORICAL_EXECUTION[kind]
+            and file_hash(directory / "quick-receipt.json") == quick_pin and file_hash(directory / "receipt.json") == receipt_pin,
+            "BEIR offline qualification requires the exact frozen training capture and wall receipt")
+    stage = read_json(execution.read_bytes())["stages"][corpus]
+    require(stage["exit_code"] == stage["remaining_job_processes"] == 0
+            and 0 < stage["elapsed_ns"] <= stage["cap_seconds"] * 10**9, "BEIR training run lacked clean terminal evidence")
+    data = Path(read_json((run / "data-binding.json").read_bytes())["data"])
+    return dict(schema=1, corpus=corpus, scope="historical BEIR training replay", capture_elapsed_ns=stage["elapsed_ns"],
+                audit=verify(data, directory, corpus), execution_sha256=HISTORICAL_EXECUTION[kind])
+
+
+def retain_qualification_train(data, source, corpus, out):
+    root = source / HISTORICAL_TRAIN[corpus][0]
+    directory = out / corpus
+    directory.mkdir(parents=True)
+    copyfile(root / "execution.json", out / "execution.json")
+    source_panel = root / corpus
+    for path in (*source_panel.glob("*.trec"), *(source_panel / name for name in
+                 ("quick-receipt.json", "receipt.json", "logits.jsonl"))):
+        copyfile(path, directory / path.name)
+    atomic_json(out / "data-binding.json", dict(data=str(data.resolve())))
+    atomic_json(out / "qualification-replay.json", qualification_train(out, corpus))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--recovered", type=Path)
+    parser.add_argument("--qualification-replay", choices=tuple(HISTORICAL_TRAIN))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.qualification_replay:
+        require(args.recovered is None and not args.out.exists(), "BEIR qualification replay requires a new output path")
+        retain_qualification_train(args.data, args.run, args.qualification_replay, args.out)
+        return 0
     execution_path = args.run / "execution.json"
     execution = read_json(execution_path.read_bytes())
     counterbalanced = execution.get("timing_profile") == "counterbalanced-v2"
