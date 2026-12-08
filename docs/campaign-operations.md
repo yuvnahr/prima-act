@@ -37,6 +37,13 @@ The protected admission checks call the real CLI for calibration, historical con
 
 Set `versionqa_data` to the directory containing both pinned VersionQA source trees. Set the optional `private_replay` object to the trusted original ZIP at `archive` and the exposed development directory at `development`. Qualification runs the pinned release verifier. Receipts cover source reconstruction for both domains and same-host verification of the two restricted projections. Independent host replay and the remaining semantic reviews require their own evidence.
 
+Use a new output folder for a short follow-up on named routes from `Inventory`. The status still preserves all 45 rows and the follow-up verdict stays separate.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Run -Config .\operator.local.json -BudgetSeconds 600 `
+    -RunPath .\runs\offline-followup -Route 'VersionQA mapping', 'Private evidence replay'
+```
+
 The dedicated CUDA diagnostic uses a separate `dedicated_development` object with `development`, `worker_python`, `models`, `library` and the committed `execution_manifest` given by the [diagnostic runbook](final-benchmark-runbook.md). Its production command needs the entire 3,450-second allowance. The qualification planner reserves 15 more seconds for the adapter and omits the diagnostic when the complete block cannot fit. Use the separate nine-policy sample for short local checks.
 
 ## Phase D paired measurement and private return

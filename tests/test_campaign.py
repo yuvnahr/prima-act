@@ -98,6 +98,18 @@ def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
     assert admitted["planned_offers"] == 15 and admitted["allocated_seconds"] == 3465
 
 
+def test_short_followup_selects_only_named_routes_and_preserves_original_roster(tmp_path):
+    probe_wheels = {"wheelhouse": tmp_path}
+    plan = qualification_plan(ROOT, tmp_path, probe_wheels, 900, ["B01"])
+    assert plan["requested_followup_routes"] == ["B00", "B01"]
+    assert len(plan["rows"]) == 45 and [row["route"] for row in plan["rows"] if row.get("command")] == ["B00"]
+    assert next(row for row in plan["rows"] if row["route"] == "B03")["status"] == "NOT_RUN"
+    with pytest.raises(ValueError, match="must use a short budget"):
+        qualification_plan(ROOT, tmp_path, probe_wheels, 18000, ["B03"])
+    with pytest.raises(ValueError, match="unique names"):
+        qualification_plan(ROOT, tmp_path, probe_wheels, 900, ["B03", "B03"])
+
+
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):
     now = [0]
     run = tmp_path / "qualified"

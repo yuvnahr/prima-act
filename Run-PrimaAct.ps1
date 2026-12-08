@@ -11,6 +11,7 @@ param(
     [string]$TrustedDigest,
     [ValidateRange(1, 9223372036854775807)][long]$StorageBytes = 2147483648,
     [string]$ControllerPython,
+    [string[]]$Route,
     [ValidateRange(1, 2147483647)][int]$BudgetSeconds = 18000,
     [switch]$EnableFiveHour
 )
@@ -33,6 +34,7 @@ if ($Destination) { $arguments += @('--destination', [IO.Path]::GetFullPath($Des
 if ($Bundle) { $arguments += @('--bundle', [IO.Path]::GetFullPath($Bundle)) }
 if ($TrustedDigest) { $arguments += @('--trusted-digest', $TrustedDigest) }
 if ($EnableFiveHour) { $arguments += '--enable-five-hour' }
+foreach ($name in $Route) { $arguments += @('--route', $name) }
 $old = $env:PYTHONPATH
 try {
     $env:PYTHONPATH = Join-Path $root 'src'

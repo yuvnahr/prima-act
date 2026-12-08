@@ -127,8 +127,14 @@ def release_replay(root, out, route, paths):
         "host": ["same-host"], "projection": ["strict-retry", "MuSiQue-packing"], "check": ["verified"]}
 
 
-def qualification_plan(root, out, paths, budget):
+def qualification_plan(root, out, paths, budget, routes=()):
     rows, roster_hash = coverage(root)
+    selected = set(routes)
+    require(len(selected) == len(routes) and selected <= {row["route"] for row in rows},
+            "follow-up routes must be unique names from the qualification inventory")
+    require(not selected or budget <= 900, "a targeted follow-up must use a short budget")
+    if "B01" in selected:
+        selected.add("B00")
     reserve = min(600, max(2, budget // 10))
     prior = {stage.id: stage for stage in V2_STAGES}
     work = []
@@ -136,7 +142,10 @@ def qualification_plan(root, out, paths, budget):
         route = source["route"]
         row = dict(route=route, coverage=source["variant_dimensions"], source_entry=source["source_entry"],
                    acceptance=source["acceptance"], status="NOT_RUN")
-        if route in FIXTURES - {"B01"}:
+        if selected and route not in selected:
+            row.update(reason="outside this targeted follow-up", status="OUTSIDE_APPROVED_SCOPE"
+                       if source["status"] == "OUTSIDE_APPROVED_SCOPE" else "NOT_RUN")
+        elif route in FIXTURES - {"B01"}:
             cmd, reason = fixture_command(root, out, route, paths)
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
                        allocated_seconds=(allocation(forecast(prior[route], {})) if route in prior else
@@ -202,6 +211,7 @@ def qualification_plan(root, out, paths, budget):
     disk = paths.get("minimum_output_free_bytes")
     free = disk_usage(next(path for path in (out.resolve(), *out.resolve().parents) if path.is_dir())).free if disk else None
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
+                requested_followup_routes=sorted(selected),
                 finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=not fit,
                 overflow_routes=overflow, minimum_additional_executable_seconds=max(0, required + reserve - budget),
                 minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
@@ -317,9 +327,9 @@ def route_receipt(out, route):
     return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
 
 
-def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=run_owned):
+def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned):
     deadline = entered + budget * NS
-    plan = qualification_plan(root, out, paths, budget)
+    plan = qualification_plan(root, out, paths, budget, routes)
     require(plan["launch_readiness"] != "BLOCKED", "output volume lacks the configured qualification disk headroom")
     out.mkdir(parents=True)
     with study_lock(out):
@@ -334,6 +344,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
             observed = sum(row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"} for row in rows)
             durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
                                      elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
+                                     requested_followup_routes=plan["requested_followup_routes"],
                                      parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
                                                  audited_samples={row["route"]: row["tested_variant"] for row in rows
                                                                   if row["status"] == "REAL_AUDITED_SAMPLE"},
@@ -349,7 +360,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                 code = EXIT_TIMEOUT
                 break
             route, command = row["route"], row.get("command")
-            if route == "B01":
+            if row.get("depends_on") == "B00":
                 fixture = stages["B00"]
                 if fixture["status"] == "FIXTURE_ONLY":
                     row.update(status="FIXTURE_ONLY", receipt=fixture["receipt"], receipt_sha256=fixture["receipt_sha256"])
@@ -412,12 +423,15 @@ def main(argv=None):
     parser.add_argument("--storage-bytes", type=int, default=2 * 1024**3)
     parser.add_argument("--budget-seconds", type=int, default=FIVE_HOURS)
     parser.add_argument("--enable-five-hour", action="store_true")
+    parser.add_argument("--route", action="append", default=[])
     parser.add_argument("--entered-ns", type=int)
     parser.add_argument("--boot-tick", type=int)
     args = parser.parse_args(argv)
     try:
         require(args.budget_seconds > 0 and (args.profile == FINAL or args.budget_seconds <= FIVE_HOURS),
                 "qualification wall budget must be from 1 to 18,000 seconds")
+        require(not args.route or args.profile == QUALIFICATION and args.mode in {"plan", "run"},
+                "targeted routes are only available for short qualification plans and runs")
         if args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 
@@ -458,7 +472,8 @@ def main(argv=None):
                 result = dict(roster_sha256=sha, coverage=rows, configured={key: path.exists() if isinstance(path, Path) else True
                                                                            for key, path in paths.items()})
             elif args.mode == "plan":
-                result = final_plan(root, paths) if args.profile == FINAL else qualification_plan(root, out, paths, args.budget_seconds)
+                result = (final_plan(root, paths) if args.profile == FINAL
+                          else qualification_plan(root, out, paths, args.budget_seconds, args.route))
             else:
                 require(args.mode == "run", "this operation requires a final paired campaign or a new qualification run")
                 require(os.name == "nt" and args.run_path, "qualification execution needs Windows and an explicit new run directory")
@@ -466,7 +481,7 @@ def main(argv=None):
                         "qualification above 900 seconds requires explicit five-hour authorization")
                 start = args.entered_ns if args.entered_ns is not None else entered
                 clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
-                return qualify(start, root, out, paths, args.budget_seconds, clock=clock)
+                return qualify(start, root, out, paths, args.budget_seconds, routes=args.route, clock=clock)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as err:
         print(str(err), file=sys.stderr)

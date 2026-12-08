@@ -85,6 +85,65 @@
     "coverage": {"FIXTURE_ONLY": 3, "BLOCKED": 2, "NOT_RUN": 37, "OUTSIDE_APPROVED_SCOPE": 3},
     "scope": "B03 and paired registration and recovery fixtures with no model inference"
   },
+  "local_cuda_through_qualification": {
+    "revision": "8d5802aaeef94b7935559629317a09f9a44c86ad",
+    "host": "Windows x64, NVIDIA GeForce GTX 1650",
+    "qualification_cap_seconds": 900,
+    "qualification_elapsed_seconds": 592.406,
+    "qualification_exit": 3,
+    "gpu_route_wall_seconds": 589.526,
+    "anchored_session_wall_seconds": 586.084,
+    "later_runtime_profile_wall_seconds": [22.054, 25.026],
+    "conservative_cumulative_model_job_wall_seconds": 1464.956,
+    "watchdog_peak_process_tree_commit_bytes": 11933409280,
+    "watchdog_remaining_job_processes": 0,
+    "audited_cells": 9,
+    "contrasts_recomputed": 13,
+    "interaction_bounds": [0, 0],
+    "strict_successes": 8,
+    "observed_miss": {"arm": "fixed32-reader", "reason": "deadline", "deadline_seconds": 75, "terminal_seconds": 75.79},
+    "paid_reranker_pairs": 848,
+    "physical_reader_calls": 18,
+    "report_sha256": "d328bb68c760e4c19fdb512d4c605fbc271cf8c2b60a26407a33cbc03538693c",
+    "offline_replay": "byte-identical",
+    "qualification_verify_exit": 0,
+    "coverage_limit": "one previously exposed changing history at one timing regime",
+    "hosted_workflow": "https://github.com/yuvnahr/prima-act/actions/runs/47997370140",
+    "hosted_status": "passed all five jobs"
+  },
+  "local_live_status": {
+    "budget_seconds": 90,
+    "concurrent_polls": 59,
+    "terminal_status": "incomplete",
+    "verified_remaining_job_processes": 0
+  },
+  "protected_admission": {
+    "revision": "23017199a0c8897ad9d7ec1e1e3fbe3d1eb714fd",
+    "scope": "production gate denials without approval, worker or data",
+    "checks": 12,
+    "measurement_outputs_created": 0,
+    "qualification_elapsed_seconds": 11.813,
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0
+  },
+  "historical_replay_through_qualification": {
+    "release_manifest_sha256": "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d",
+    "versionqa": {
+      "elapsed_seconds": 38.873,
+      "software_coordinates": {"exact": 21023, "ambiguous": 29},
+      "legal_coordinates": {"exact": 18773, "ambiguous": 162},
+      "receipt_sha256": "57f79b680d07e15870e7b2bbd59a6a3e85af370145064c16f9ff5963c03f7a80"
+    },
+    "restricted": {
+      "elapsed_seconds": 4.375,
+      "verified_private_members": 135,
+      "projections": ["strict retry development", "MuSiQue packing development"],
+      "receipt_sha256": "4ff396777add4220ee48df466d8b79fd7249b9e2d21ddd860c125b9997db35c2",
+      "qualification_verify_exit": 0,
+      "host": "same physical workstation"
+    },
+    "initial_private_attempt": "refused due to Git checkout owner mismatch, retried with the exact isolated location trusted for the process"
+  },
   "frozen_simulations": {
     "status": "byte-identical CPU reproduction",
     "guarded_v3_small_sha256": "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc",
