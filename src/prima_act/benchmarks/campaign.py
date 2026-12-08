@@ -15,6 +15,7 @@ from ..wire import digest, encode, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
+from .protected_admission import GATES, verify as verify_gate
 from .quick_plan import V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 
@@ -48,7 +49,7 @@ def coverage(root):
     ids = [row["route"] for row in rows]
     legacy = [row["route"] for row in rows if row["legacy_v2"]]
     require(len(ids) == len(set(ids)) and set(legacy) == {stage.id for stage in V2_STAGES}
-            and FIXTURES <= set(ids), "qualification ledger and executable route rosters disagree")
+            and FIXTURES.union(GATES) <= set(ids), "qualification ledger and executable route rosters disagree")
     require([row["appendix_id"] for row in rows] == list(range(1, 46)) and all(row["variant_dimensions"] for row in rows),
             "qualification ledger is missing a required route or its variants")
     return rows, digest(raw)
@@ -130,6 +131,12 @@ def qualification_plan(root, out, paths, budget):
                        status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
                        evidence_class="real previously exposed local CUDA sample", planned_arms=9,
                        tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
+        elif route in GATES:
+            command = [sys.executable, "-B", "-m", "prima_act.benchmarks.protected_admission",
+                       "--route", route, "--out", str(out / route)]
+            row.update(command=command, allocated_seconds=60, evidence_class="production CLI denial without data",
+                       tested_variant={"gate": ["rehearsal-denial"], "cases": list(GATES[route])},
+                       inference_status="OUTSIDE_APPROVED_SCOPE")
         else:
             row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
                              else "qualification adapter and host prerequisites remain to be verified")
@@ -155,7 +162,7 @@ def qualification_plan(root, out, paths, budget):
     free = disk_usage(next(path for path in (out.resolve(), *out.resolve().parents) if path.is_dir())).free if disk else None
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
                 finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=not fit,
-                fixture_overflow=overflow, minimum_additional_fixture_seconds=max(0, required + reserve - budget),
+                overflow_routes=overflow, minimum_additional_executable_seconds=max(0, required + reserve - budget),
                 minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
                 launch_readiness="BLOCKED" if disk and free < disk else "PARTIAL")
 
@@ -232,6 +239,8 @@ def route_receipt(out, route):
         require(execution["status"] == "complete" and execution["scoring_closed"] and execution["audited_cells"] == 9
                 and result["execution"] == execution and len(result["estimates"]) == 13,
                 "local rehearsal lacks the independently replayed nine-policy block")
+    elif route in GATES:
+        path = verify_gate(route, out / route)
     else:
         path = out / f"fixture-{route.split()[0]}.xml"
         cases = ElementTree.parse(path).findall(".//testcase")
@@ -300,7 +309,9 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                         if code != EXIT_TIMEOUT:
                             code = EXIT_FAILED
                     else:
-                        row.update(**route_receipt(out, route), status="REAL_AUDITED_SAMPLE" if route == PAIRED_REHEARSAL else "FIXTURE_ONLY")
+                        evidence = ("NEGATIVE_GATE_ONLY" if route in GATES else
+                                    "REAL_AUDITED_SAMPLE" if route == PAIRED_REHEARSAL else "FIXTURE_ONLY")
+                        row.update(**route_receipt(out, route), status=evidence)
                 except (OSError, ValueError, KeyError, ParseError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:
@@ -356,11 +367,14 @@ def main(argv=None):
                 result = dict(state="stop-requested")
             if args.mode == "verify":
                 for row in result["rows"]:
-                    if row["status"] in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"}:
+                    if row["status"] in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
                         name, pin = row["receipt"], row["receipt_sha256"]
                         receipt = (args.run_path / name).resolve()
                         require(receipt.is_relative_to(args.run_path.resolve()) and file_hash(receipt) == pin,
                                 "qualification receipt changed")
+                        if row["status"] == "NEGATIVE_GATE_ONLY":
+                            require(route_receipt(args.run_path.resolve(), row["route"]) == {"receipt": name, "receipt_sha256": pin},
+                                    "qualification gate verification disagrees with its receipt")
         else:
             root, paths = project_root(), config(args.config)
             out = (args.run_path or root / "runs/qualification-preview").resolve()

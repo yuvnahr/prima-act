@@ -9,6 +9,7 @@ from prima_act.benchmarks.campaign import EXIT_INCOMPLETE, EXIT_TIMEOUT, coverag
 from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import write_json
 from prima_act.benchmarks.paired_inventory import durable_json
+from prima_act.benchmarks.protected_admission import GATES, cases, probe, verify
 from prima_act.benchmarks.quick_process import NS
 from prima_act.wire import read_json
 
@@ -23,12 +24,12 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     paths["native_library"].touch()
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
-    assert no_room["fixture_overflow"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
-                                          "Guarded simulations"]
+    assert no_room["overflow_routes"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
+                                          "Guarded simulations", *GATES]
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
     assert plan["roster_sha256"] == roster and plan["launch_readiness"] == "PARTIAL"
     assert plan["rows"][0]["status"] == "BLOCKED"
-    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations"}
+    assert {row["route"] for row in plan["rows"] if row.get("command")} == {"B03", "Guarded simulations", *GATES}
     campaign = final_plan(ROOT)
     assert campaign["launch_readiness"] == "BLOCKED"
     assert [phase["id"] for phase in campaign["phases"]] == list("ABCDEFGH")
@@ -89,6 +90,29 @@ def test_low_disk_refuses_qualification_before_creating_run_directory(tmp_path):
     with pytest.raises(ValueError, match="qualification disk headroom"):
         qualify(0, ROOT, out, {"minimum_output_free_bytes": 10 ** 20}, 100, clock=lambda: 0)
     assert not out.exists()
+
+
+def test_protected_admission_requires_every_exact_denial_and_no_output(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    route = "Protected transfer production routes"
+    out = tmp_path / "gates"
+    expected = list(cases(route, out))
+    called = []
+
+    def run(argv, **_):
+        name, args, _, denial = expected[len(called)]
+        assert argv == [sys.executable, "-B", "-m", "prima_act.benchmarks", *args]
+        called.append(name)
+        return CompletedProcess(argv, 1, "", denial)
+
+    monkeypatch.setattr("prima_act.benchmarks.protected_admission.subprocess.run", run)
+    probe(route, out)
+    assert called == list(GATES[route])
+    assert verify(route, out).is_file()
+    expected[0][2].mkdir()
+    with pytest.raises(ValueError, match="receipt, output or case roster"):
+        verify(route, out)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows readers can deny a pending file replacement")
