@@ -247,6 +247,49 @@
     "independent_physical_host": "NOT RUN",
     "paired_partial_return": "synthetic archive round trip, repeated restore, changed-byte refusal and production rejection of fixture authorization"
   },
+  "phase_a_clean_windows_reproduction": {
+    "measured_revision": "cbc89b919efd43d708f2c7fbc67abfb05c1671d5",
+    "verifier_revision": "9a9f682ca4dfdd9f4a9684d2389ac6b7c746dfe8",
+    "full_offline_installed_python_passed": 356,
+    "native_ctest": "PASS",
+    "fixtures": ["B00", "B01", "B03"],
+    "fixture_session_seconds": 403.453,
+    "private_replay_seconds": 21.515,
+    "remaining_job_processes": 0,
+    "report_sha256": "40cd532554db2ed88626e8ec2db840fd16210d2a633d7f581bd72e4556f42fcc",
+    "scope": "same physical workstation, fresh independently exported Windows checkout"
+  },
+  "bounded_historical_replays": {
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0,
+    "remaining_job_processes": 0,
+    "B02": {"status_sha256": "26106e37d64e1881a299b5ee064485cde572eedbad4c181dfbc71abbc7b8dda7", "audited_blocks": 21, "offers": 63, "seconds": 5.335},
+    "B05-MuSiQue": {"status_sha256": "1059d814006522d18bf6eeabb6a17edb689706898bcfc83f0e61c0ec3af53b0d", "groups": 3, "offers": 6, "seconds": 3.629, "recomputed_official_metrics": true, "mutated_scorer_refused": true},
+    "matched_secondary": {"status_sha256": "fee9d1b1d080f251bdc6d4a3586389922e3ccaca9bb7f5671dab0033454a1755", "routes": ["B07", "B09", "B10", "B11"], "cells": 30, "seconds": 6.828},
+    "certificate_matrices": {"status_sha256": "7afa32a810f858e1bb7fb83bfba5974de4d2a41a0418dac8a9b06a42ab76a17c", "units": ["core", "gate", "depth", "admission", "refresh", "drift", "policies", "corpus"], "cells": 45, "seconds": 19.582}
+  },
+  "local_certificate_runtime": {
+    "initial_revision": "60e63dc995a323745688d2fc18fc6a2c52df5216",
+    "cached_retry_revision": "9ad69891047068911299f3347f4812dcd235da42",
+    "initial_status_sha256": "c46ba4ee4e2e3b8f438e959b2ceac64064ba311ffa7fd848d1fd2996d6c17201",
+    "retry_status_sha256": "58b8a5b028bb8f0e50d5606d71565507ffa2f07092cdbd7ca41f6a1ab16a26ac",
+    "depth_seconds": [405.752, 405.766],
+    "depth_outcomes": ["PARTIAL", "PARTIAL"],
+    "depth_next_stage_allowance_seconds": 924,
+    "admission_seconds": [252.759, 205.983],
+    "admission_outcomes": ["PARTIAL", "REAL_AUDITED_SAMPLE"],
+    "admission_retry_receipt_sha256": "bbe5bf78c2f060acaf8d3cf026d732257e6e68b76e1a7e294887668b98a23bf3",
+    "qualification_exits": [124, 124],
+    "retry_verification_exit": 0,
+    "remaining_job_processes": 0,
+    "conservative_cumulative_model_job_wall_seconds": 3385.611,
+    "authorized_model_job_wall_seconds": 3600
+  },
+  "phase_h_release_boundary": {
+    "revision": "48368c457fb84afd38052e68d52093e2bfded9dc",
+    "tests": "33 focused passing, including same-installation refusal and distinct-installation fixture",
+    "independent_authorized_physical_host": "NOT RUN"
+  },
   "no_create_cloud_preview": "synthetic calculator and command preview passed, no cloud API calls",
   "five_hour_qualification": "NOT RUN",
   "protected_measurement": "NOT RUN"

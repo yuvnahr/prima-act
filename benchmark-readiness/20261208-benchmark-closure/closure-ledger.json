@@ -94,8 +94,11 @@
           "warm-matched"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "b1fa89fe54caa8c6aa9ae950e52c89e67ac71eeb",
+        "result": "Replayed the pinned historical B02 pilot across three histories, six policies, 21 blocks and 63 offers, including cold, warm, saturation and instrumentation. No new GPU pilot or full 128-history workload."
+      }
     },
     {
       "appendix_id": 5,
@@ -222,8 +225,11 @@
           "reserved-protected"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9ad69891047068911299f3347f4812dcd235da42",
+        "result": "Replayed three original exposed training groups across all three hop strata and independently reran the pinned official scorer."
+      }
     },
     {
       "appendix_id": 11,
@@ -267,8 +273,11 @@
           "authorized-confirmation"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9a9f682ca4dfdd9f4a9684d2389ac6b7c746dfe8",
+        "result": "Replayed both exposed development arms across four histories. This supplies no historical confirmation approval."
+      }
     },
     {
       "appendix_id": 13,
@@ -355,8 +364,11 @@
           "C"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9a9f682ca4dfdd9f4a9684d2389ac6b7c746dfe8",
+        "result": "Replayed all three loads at one deadline multiple, six cells and twelve offers across two histories."
+      }
     },
     {
       "appendix_id": 17,
@@ -378,8 +390,11 @@
           "partial-bounds"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9a9f682ca4dfdd9f4a9684d2389ac6b7c746dfe8",
+        "result": "Replayed the eleven factorial and matched controls, recomputing the registered main contrasts and interaction on one exposed history."
+      }
     },
     {
       "appendix_id": 18,
@@ -402,8 +417,11 @@
           "decisive_tail"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9a9f682ca4dfdd9f4a9684d2389ac6b7c746dfe8",
+        "result": "Replayed eleven robustness arms and loss witnesses including the alternate model on one exposed history."
+      }
     },
     {
       "appendix_id": 19,
@@ -447,8 +465,11 @@
           "2"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed the fifteen pinned historical core cells across three matched histories. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 21,
@@ -469,8 +490,11 @@
           "C-cert100"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed seven historical gate controls including authority, metadata and fresh reference. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 22,
@@ -487,8 +511,11 @@
           "fixed32-certFixed"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed the four historical depth cells. Two current local attempts preserved two sealed cells each and reached the stage cap with zero remaining workers. Full current-host completion is pending."
+      }
     },
     {
       "appendix_id": 23,
@@ -503,8 +530,11 @@
           "C-admission"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "9ad69891047068911299f3347f4812dcd235da42",
+        "result": "Both live local GPU admission controls completed in 205.983 seconds on retry and independently replayed. The initial timeout and both historical controls are retained."
+      }
     },
     {
       "appendix_id": 24,
@@ -522,8 +552,11 @@
           "B-refresh"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed five pinned historical refresh controls. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 25,
@@ -540,8 +573,11 @@
           "C-canonical"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed four pinned historical drift controls. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 26,
@@ -584,8 +620,11 @@
           "targeted"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed four pinned historical generation policies. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 28,
@@ -604,8 +643,11 @@
           "large"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "af20aec410c03be5c0eed39d25257d2f66e5f194",
+        "result": "Replayed four pinned historical control cells across both eligible corpus sizes. Current host runtime remains unmeasured."
+      }
     },
     {
       "appendix_id": 29,
@@ -860,7 +902,7 @@
           "corrupt"
         ]
       },
-      "status": "PARTIAL",
+      "status": "REAL_AUDITED_SAMPLE",
       "evidence": {
         "revision": "6033c88305a2e0872e50325b6901f056e332f097",
         "result": "Qualification-v3 replayed 135 exact private members and both projections on the original physical host. Independent host restoration remains open."
