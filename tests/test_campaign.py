@@ -7,7 +7,8 @@ from time import perf_counter_ns
 import pytest
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
-from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
+from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
+                                            DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
@@ -104,14 +105,14 @@ def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
 
 def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path):
     root = tmp_path / "project"
-    for name in (LEDGER, "tools/model_worker.py"):
-        (root / name).parent.mkdir(parents=True)
+    for name in (LEDGER, CERTIFICATE_TIMINGS, CERTIFICATE_REFERENCE, "tools/model_worker.py"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         copyfile(ROOT / name, root / name)
     inputs = {key: tmp_path / key for key in DEVELOPMENT_SAMPLE_PATHS}
     inputs["development"].mkdir()
     manifest = inputs["development"] / "manifest.json"
     manifest.write_bytes(b"previously exposed")
-    (root / DEVELOPMENT_PLAN).parent.mkdir()
+    (root / DEVELOPMENT_PLAN).parent.mkdir(exist_ok=True)
     write_json(root / DEVELOPMENT_PLAN, {"development_sha256": file_hash(manifest)})
     for key in ("models", "library", "worker_python"):
         inputs[key].touch()
@@ -125,6 +126,14 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     assert command[3:5] == ["prima_act.benchmarks.quick_work", "Calibration"]
     assert command[command.index("--count") + 1] == "4"
     assert file_hash(manifest) in command and file_hash(inputs["model_check"]) in command
+    depth = "certificate-dev-v1-depth"
+    spot = qualification_plan(root, tmp_path, paths, 600, [depth])
+    row, = (row for row in spot["rows"] if row["route"] == depth)
+    assert row["status"] == "NOT_RUN" and row["allocated_seconds"] == 406
+    assert row["command"][row["command"].index("--certificate-unit") + 1] == "depth"
+    stress = "certificate-dev-v1-stress"
+    row, = (row for row in rows.values() if row["route"] == stress)
+    assert row["status"] == "OMITTED_BUDGET" and row["tested_variant"]["stress_index"] == 2
     inputs["models"].write_bytes(b"changed model")
     rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
     assert rows["B02"]["status"] == rows["Calibration"]["status"] == "BLOCKED"

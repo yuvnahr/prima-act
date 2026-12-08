@@ -298,7 +298,7 @@ def reencode(worker, directory, specs, records):
     return dict(documents=len(expected), queries=len(queries), elapsed_ns=perf_counter_ns() - started)
 
 
-def run_panel(out, development, design, serving, unit, *, index=0, profile="legacy-v1"):
+def run_panel(out, development, design, serving, unit, *, index=0, profile="legacy-v1", retain_audit=False):
     from .quick_work import verify_partition
 
     out = Path(out)
@@ -404,8 +404,34 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
         candidate = next(row for row in result["cells"] if row["arm"] == "B-refresh")
         require(candidate.get("resources", {}).get("certificate_pairs", 0) >= len(records),
                 "controlled full refresh did not buy a visible-corpus scan")
+    if retain_audit:
+        write_json(out / "qualification-audit.json", result)
     return dict(panel=PANEL, comparison=unit, preflight_ns=preflight_ns, reencoding=rebuilt,
                 offered=sum(row["planned"] for row in result["cells"]), integrity=result["integrity"])
+
+
+def qualification_audit(directory, unit, model):
+    records = read(directory / "inputs/corpus.public.json")
+    labels = wiki_labels(directory / "inputs/development.truth.json")
+    grid = read(directory / "grid.json")
+    blocks = {
+        "core": ("00", "01", "02"), "gate": ("safe", "impact", "tie", "authority", "fresh-safe"),
+        "depth": ("tail",), "admission": ("00",), "refresh": ("safe",), "drift": ("00",),
+        "stress": ("02",), "policies": ("00",), "corpus": ("size100", f"size{len(records)}"),
+    }[unit]
+    table = read(directory / "admission.json")["table"] if unit == "admission" else None
+    options = set(arms_for(unit, "full100", table, v2=True))
+    expected = {f"{block}-{arm}" for block in blocks for arm in
+                (options | {"C-authority", "C-metadata"} if block == "authority" else options)}
+    require(len(grid) == len(expected) and {cell["key"] for cell in grid} == expected
+            and all(cell["profile"] == V2 and cell["model"] == model and cell["comparison"] == unit
+                    and len(cell["demands"]) == (V2_STRESS_OFFERS if unit == "stress" else 1) for cell in grid),
+            "certificate qualification lacks the exact matched control matrix")
+    result = regenerate(directory, records, labels)
+    require(encode(result) == (directory / "qualification-audit.json").read_bytes()
+            and all(row["status"] == "complete/audited" for row in result["cells"]),
+            "certificate qualification does not independently replay")
+    return result
 
 
 def regenerate(directory, records, labels, *, contrasts=None):

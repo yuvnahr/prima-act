@@ -167,6 +167,28 @@
     "remaining_processes_after_each_attempt": 0,
     "preserved": {"B00": "PARTIAL", "B03": "FIXTURE_ONLY"}
   },
+  "named_final_operation_preflight": {
+    "revision": "0ea510e9be0b6c42317e20616516f037d852e0da",
+    "operation": "B04-scifact",
+    "pending_request": "PASS with the exact inputs, target host, operation and wall cap",
+    "plan_without_independent_approval_exit": 2,
+    "run_without_owner_enablement_exit": 2,
+    "protected_output_created": false,
+    "remaining_job_processes": 0
+  },
+  "local_b06_controlled_qualification": {
+    "revision": "97bb45f2e7c7cb4541ad3366779aec4f2306b1d9",
+    "scope": "one exposed WikiFactDiff lineage with five perturbations and four production confirmation controls",
+    "controlled_cases": 5,
+    "independent_natural_cases": 0,
+    "stage_elapsed_seconds": 103.593,
+    "qualification_elapsed_seconds": 106.531,
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0,
+    "remaining_job_processes": 0,
+    "receipt_sha256": "77aee8463ea41a4ddc0fa05816e9db48ca9a53ea2bf324f3d59b84236dd57b45",
+    "conservative_cumulative_model_job_wall_seconds": 2115.351
+  },
   "local_scifact_spot_qualification": {
     "revision": "201414615cde07b4bbb7af173cb6502030234103",
     "scope": "prespecified train-only SciFact spot, restored index, counterbalanced arm order",

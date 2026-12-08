@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+from math import ceil
 import os
 from pathlib import Path
 from platform import node
@@ -17,6 +18,8 @@ from . import approved_campaign
 from .beir_audit import qualification_spot
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
+from .certificate import PANEL
+from .certificate_panel import UNITS as CERTIFICATE_UNITS, qualification_audit as certificate_audit
 from .components import audit_controlled_correction
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
@@ -39,6 +42,10 @@ EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
 PAIRED_REHEARSAL = "Crossed paired-study"
 DEVELOPMENT = "Dedicated final-development"
 DEVELOPMENT_PLAN = "configs/final-development-v1.json"
+CERTIFICATE_REFERENCE = "configs/research-extensions-live.json"
+CERTIFICATE_TIMINGS = "benchmark-results/20261204-031138-d31a4b79/run.json"
+CERTIFICATE_TIMINGS_PIN = "7ca20d4265d5cd1e905afb301468d6e0e5a506f5d88750e59158d91dd72c2b0c"
+CERTIFICATE_ROUTES = {f"{PANEL}-{unit}": unit for unit in CERTIFICATE_UNITS}
 VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
@@ -46,7 +53,8 @@ RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
 BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
-REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES}
+REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES,
+                *CERTIFICATE_ROUTES}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
@@ -160,12 +168,30 @@ def development_sample(root, out, route, inputs, seconds):
             or model_check["model"].get("manifest_sha256") != file_hash(inputs["models"])
             or model_check["model"].get("worker_sha256") != file_hash(root / "tools/model_worker.py")):
         return None, "development partition or model callback receipt differs from the pinned CUDA inputs"
-    command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", route, "--out", out / route,
-               "--device", "cuda", "--profile", V2, "--count", DEVELOPMENT_SAMPLES[route], "--stage-seconds", seconds,
+    unit = CERTIFICATE_ROUTES.get(route)
+    command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", PANEL if unit else route, "--out", out / route,
+               "--device", "cuda", "--profile", V2, "--stage-seconds", seconds,
                "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
+    if unit:
+        command.extend(("--certificate-unit", unit, "--historical-schedule", root / CERTIFICATE_REFERENCE,
+                        "--index", 2 if unit == "stress" else 0))
+    else:
+        command.extend(("--count", DEVELOPMENT_SAMPLES[route]))
     for key, path in sorted(inputs.items()):
         command.extend(("--" + key.replace("_", "-"), path))
     return list(map(str, command)), None
+
+
+def certificate_allocation(root, route):
+    if CERTIFICATE_ROUTES[route] == "stress":
+        historical = read_json((root / CERTIFICATE_REFERENCE).read_bytes())["stress"]
+        require(historical["index"] == 2, "qualification stress roster differs from the pinned representative")
+        return historical["cap_seconds"]
+    raw = (root / CERTIFICATE_TIMINGS).read_bytes()
+    require(digest(raw) == CERTIFICATE_TIMINGS_PIN, "historical certificate timing evidence changed")
+    timing, = (row for row in read_json(raw)["stages"] if row["id"] == route)
+    require(timing["status"] == "complete/audited" and timing["coverage"] == "full", "certificate timing is incomplete")
+    return ceil(timing["elapsed_seconds"] * 1.5 + 45)
 
 
 def beir_sample(root, out, route, inputs, names, flags):
@@ -227,6 +253,15 @@ def qualification_plan(root, out, paths, budget, routes=()):
             row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
                        allocated_seconds=seconds, evidence_class="previously exposed WikiFactDiff CUDA development",
                        tested_variant=variants | {"histories": DEVELOPMENT_SAMPLES[route]})
+        elif route in CERTIFICATE_ROUTES and (inputs := paths.get("development_samples")):
+            seconds = certificate_allocation(root, route)
+            command, reason = development_sample(root, out, route, inputs, seconds)
+            unit = CERTIFICATE_ROUTES[route]
+            row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
+                       allocated_seconds=seconds, evidence_class="previously exposed matched CUDA certificate development",
+                       timing_source="historical Windows GTX 1650 timing with margin; current runtime unmeasured",
+                       tested_variant=({"stress_index": 2, "edits": 4, "deadline_multiple": 1, "load": 0.7}
+                                       if unit == "stress" else {"certificate_unit": unit, "profile": V2}))
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
             seconds = 750 if budget <= 900 else 900
@@ -408,6 +443,18 @@ def route_receipt(out, route):
         audited = qualification_spot(folder)
         require(audited["corpus"] == BEIR_SPOT_ROUTES[route] and audited == read_json(path.read_bytes()),
                 "BEIR qualification spot does not reproduce the saved audit")
+    elif route in CERTIFICATE_ROUTES:
+        folder = out / route
+        path = folder / "quick-receipt.json"
+        receipt = read_json(path.read_bytes())
+        unit = CERTIFICATE_ROUTES[route]
+        require(receipt["purpose"] == "development_only" and receipt["model"]["device"] == "cuda"
+                and receipt["comparison"] == unit and receipt["grid_sha256"] == file_hash(folder / "grid.json")
+                and receipt["qualification_audit_sha256"] == file_hash(folder / "qualification-audit.json"),
+                "certificate qualification provenance or evidence pins differ")
+        result = certificate_audit(folder, unit, receipt["model"])
+        require(receipt["offered"] == sum(row["planned"] for row in result["cells"])
+                and receipt["integrity"] == result["integrity"], "certificate replay denominators differ")
     elif route in DEVELOPMENT_SAMPLES:
         folder = out / route
         path = folder / "quick-receipt.json"

@@ -244,8 +244,11 @@
           "schedule-sham"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "97bb45f2e7c7cb4541ad3366779aec4f2306b1d9",
+        "result": "Qualification-v3 ran one genuine exposed lineage across all five controlled perturbations and four production confirmation controls. Reconstructed proposals and outcomes passed independent replay. Authenticated natural judgments are still pending."
+      }
     },
     {
       "appendix_id": 12,

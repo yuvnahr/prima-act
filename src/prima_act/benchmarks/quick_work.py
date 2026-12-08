@@ -309,7 +309,8 @@ def main():
             parser.error("BEIR spot check requires its exact prespecified card, count and timing")
     if args.musique_exclude and args.card != "B05-MuSiQue":
         parser.error("historical MuSiQue exclusions require B05-MuSiQue")
-    anchored = args.card in {"B09", "B10", "B11"} or args.card == PANEL and args.certificate_unit == "stress"
+    anchored = (args.card in {"B09", "B10", "B11"} or
+                args.card == PANEL and (args.certificate_unit == "stress" or args.development_sha256))
     if args.historical_schedule and (not anchored or args.pilot):
         parser.error("a historical anchor requires a secondary or stress card without a current pilot")
     if args.previous_grid and not (args.historical_schedule and args.card in {"B09", "B10", "B11"}):
@@ -390,7 +391,12 @@ def main():
                                            if args.profile == V2 else None)
                 if args.card == PANEL:
                     result = run_certificate_panel(args.out, args.development, design, serving,
-                                                   args.certificate_unit, index=args.index, profile=args.profile)
+                                                   args.certificate_unit, index=args.index, profile=args.profile,
+                                                   retain_audit=bool(args.development_sha256))
+                    if args.development_sha256:
+                        archive_pilot_inputs(verify_partition(args.development, "comparison"), args.out)
+                        result.update(grid_sha256=file_hash(args.out / "grid.json"),
+                                      qualification_audit_sha256=file_hash(args.out / "qualification-audit.json"))
                 elif args.card in {"B07", "B09", "B10", "B11"}:
                     result = run_matched(args, design, serving)
                 else:
