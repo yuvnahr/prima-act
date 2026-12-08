@@ -174,6 +174,7 @@ def development_sample(root, out, route, inputs, seconds):
                "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
     if unit:
         command.extend(("--certificate-unit", unit, "--historical-schedule", root / CERTIFICATE_REFERENCE,
+                        "--embedding-cache", out / ".certificate-embeddings",
                         "--index", 2 if unit == "stress" else 0))
     else:
         command.extend(("--count", DEVELOPMENT_SAMPLES[route]))
@@ -377,6 +378,9 @@ def final_plan(root, paths=None):
                 phases=[dict(id=key, description=title, depends_on=list(dependencies), status="NOT_RUN",
                              permission="independent exact-phase scope and execution consent" if key in "CDEFG" else "engineering scope")
                         for key, (title, dependencies) in PHASES.items()],
+                build_reproduction=dict(qualification_sessions=[["B01", "B03"], [PRIVATE_REPLAY]],
+                                        required_operator_inputs=["wheelhouse", "native_library", "private_replay"],
+                                        verification=dict(phase="A", mode="verify")),
                 paired_operation=dict(status="requires exact independent approval and execution checkpoint",
                                       missing_fields=sorted((PAIRED_PATHS | PAIRED_DIGESTS | {"device"})
                                                             - (paths or {}).get("paired", {}).keys())),
@@ -651,6 +655,30 @@ def merge_qualification(root, runs, pins):
                 qualification_launch_readiness="PARTIAL")
 
 
+def reproduce_build(root, runs, pins, native):
+    report = merge_qualification(root, runs, pins)
+    identity = merge_identity(root)
+    _, roster = coverage(root)
+    require(identity is not None and report["source_and_platform"] == dict(identity, roster_sha256=roster),
+            "Phase A requires the exact clean source, controller and host used by its engineering runs")
+    evidence = report["merged_evidence"]
+    require({"B00", "B01", "B03", PRIVATE_REPLAY} <= evidence.keys()
+            and all(session["state"] == "incomplete" for session in report["sessions"]),
+            "Phase A needs successful clean-build tests, independent fixture and race scoring, and compact/private replay")
+    require(native and native.is_file(), "Phase A requires the configured target native library")
+    asset = file_hash(native)
+    outputs = dict(zip(pins, runs, strict=True))
+    fixture = read_json((outputs[evidence["B00"]["session_sha256"]] / "B00/receipt.json").read_bytes())
+    race_plan = read_json((outputs[evidence["B03"]["session_sha256"]] / "plan.json").read_bytes())
+    lock = digest(subprocess.check_output(["git", "show", "HEAD:requirements-dev.txt"], cwd=root, timeout=10))
+    require(fixture["revision"] == identity["revision"] and fixture["lock_sha256"] == lock
+            and race_plan.get("native_library_sha256") == asset,
+            "Phase A build receipt or target deployment asset differs from the verified source")
+    return dict(schema=1, phase="A", state="local-build-reproduced", source_and_platform=identity,
+                requirements_dev_sha256=lock, native_library_sha256=asset, compact_release_sha256=RELEASE_PIN,
+                sessions=report["sessions"], evidence=evidence, independent_second_host="UNVERIFIED")
+
+
 def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned, watchdog=None):
     attempt = watchdog["qualification"] if watchdog else {}
     spent = attempt.get("prior_elapsed_ns", 0)
@@ -795,12 +823,17 @@ def main(argv=None):
                 "targeted routes are only available for qualification plans and runs")
         require(not args.operation or args.profile == FINAL and args.phase in {"C", "E", "F", "G"},
                 "protected operation selection requires a final campaign phase")
-        require(not (args.session_path or args.session_digest) or args.mode == "merge",
-                "session paths and digests are only accepted by qualification merge")
+        build = args.profile == FINAL and args.phase == "A" and args.mode == "verify"
+        require(not (args.session_path or args.session_digest) or args.mode == "merge" or build,
+                "session paths and digests are only accepted by qualification merge and Phase A verification")
         if args.mode == "merge":
             require(args.profile == QUALIFICATION and args.destination, "qualification merge requires a new report destination")
             result = merge_qualification(project_root(), args.session_path, args.session_digest)
             write_json(args.destination, result)
+        elif build:
+            require(args.destination and not args.destination.exists(), "Phase A needs a new report destination")
+            result = reproduce_build(project_root(), args.session_path, args.session_digest, config(args.config).get("native_library"))
+            durable_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 

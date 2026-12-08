@@ -93,6 +93,19 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 
 The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results.
 
+## Phase A build reproduction
+
+Use a fresh Windows clone at the qualified commit, with the verified wheelhouse, target native library and authorized private replay inputs configured. Run both sessions from that checkout. B01 selects B00 automatically, which installs offline in an exported checkout and runs the native and Python suites. The second session verifies the compact release and replays both restricted development projections.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Run -Config .\operator.local.json -RunPath $buildRun -BudgetSeconds 900 -Route B01,B03
+.\Run-PrimaAct.ps1 -Mode Run -Config .\operator.local.json -RunPath $replayRun -BudgetSeconds 900 -Route 'Private evidence replay'
+.\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase A -Config .\operator.local.json `
+    -SessionPath $buildRun,$replayRun -SessionDigest $trustedBuildStatus,$trustedReplayStatus -Destination $buildReport
+```
+
+The expected qualification exit is 3 with successful receipts for these selected routes. Retain both `status.json` SHA-256 digests independently. The Phase A report binds the clean commit and tree, controller, target native library, dependency lock, compact release, receipts and watchdog records. A second host's independent replay requires separate evidence.
+
 ## Named protected operations
 
 The final campaign plan lists the supported operations in phases C, E, F and G. Each configured operation uses a distinct entry in `final_operations` in the private operator config. Use the protected CLI option names with underscores, including its `study_attestation` and `study_attestation_sha256`. For example, the B09 entry supplies `prepared`, `registration`, `reservation_data`, `exposure_registry`, `development_use_journal`, `worker_python`, `models`, `library` and `device`. The launcher selects the card or corpus itself. It refuses development-only switches.

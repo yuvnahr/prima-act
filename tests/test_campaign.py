@@ -12,7 +12,7 @@ from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICA
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
-                                            route_receipt, verify_qualification)
+                                            reproduce_build, route_receipt, verify_qualification)
 from prima_act.benchmarks.campaign_watchdog import qualification_history, supervise
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.paired_inventory import durable_json
@@ -68,6 +68,33 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
     assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
     conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 690)
     assert conflict["short_conflict"] and paired["route"] in conflict["overflow_routes"]
+
+
+def test_build_reproduction_requires_both_frozen_handoffs_and_target_asset(tmp_path, monkeypatch):
+    from prima_act.benchmarks import campaign
+    from prima_act.wire import digest
+
+    revision, lock_bytes = "fixture-revision", b"fixture dependency lock"
+    identity = dict(revision=revision, tree="fixture-tree", host_sha256="fixture-host", controller_sha256="fixture-controller")
+    report = dict(source_and_platform=dict(identity, roster_sha256=coverage(ROOT)[1]),
+                  merged_evidence={key: {"session_sha256": "fixture"} for key in ("B00", "B01", "B03", PRIVATE_REPLAY)},
+                  sessions=[{"state": "incomplete"}])
+    monkeypatch.setattr(campaign, "merge_qualification", lambda *args: report)
+    monkeypatch.setattr(campaign, "merge_identity", lambda root: identity)
+    monkeypatch.setattr(campaign.subprocess, "check_output", lambda *args, **kwargs: lock_bytes)
+    (tmp_path / "B00").mkdir()
+    write_json(tmp_path / "B00/receipt.json", dict(revision=revision, lock_sha256=digest(lock_bytes)))
+    native = tmp_path / "native.dll"
+    native.write_bytes(b"fixture native")
+    write_json(tmp_path / "plan.json", dict(native_library_sha256=file_hash(native)))
+    result = reproduce_build(ROOT, [tmp_path], ["fixture"], native)
+    assert result["state"] == "local-build-reproduced" and result["independent_second_host"] == "UNVERIFIED"
+    native.write_bytes(b"changed target native")
+    with pytest.raises(ValueError, match="target deployment asset differs"):
+        reproduce_build(ROOT, [tmp_path], ["fixture"], native)
+    report["merged_evidence"].pop(PRIVATE_REPLAY)
+    with pytest.raises(ValueError, match="compact/private replay"):
+        reproduce_build(ROOT, [tmp_path], ["fixture"], native)
 
 
 def test_historical_replay_uses_the_pinned_release_and_reports_only_local_variants(tmp_path):
@@ -139,6 +166,7 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     row, = (row for row in spot["rows"] if row["route"] == depth)
     assert row["status"] == "NOT_RUN" and row["allocated_seconds"] == 406
     assert row["command"][row["command"].index("--certificate-unit") + 1] == "depth"
+    assert row["command"][row["command"].index("--embedding-cache") + 1] == str(tmp_path / ".certificate-embeddings")
     stress = "certificate-dev-v1-stress"
     row, = (row for row in rows.values() if row["route"] == stress)
     assert row["status"] == "OMITTED_BUDGET" and row["tested_variant"]["stress_index"] == 2
