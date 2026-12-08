@@ -18,6 +18,7 @@ from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
 from .data import connected_groups, file_hash, normalize, validate_source
 from .packing import RANKED_CONTEXT
+from .paired_analysis import reference as reference_estimates
 from .paired_design import CROSSED_ARMS, INTERACTION, NINE_ARMS, POLICIES, paired_contrasts, validate_design
 from .paired_inventory import ExecutionInventory, durable_json, output_inventory, path_pair
 from .paired_registration import require_pins
@@ -345,7 +346,8 @@ def recover_execution(out, grid, inventory):
     blocks = {block_and_cell(out, spec)[0].relative_to(out).as_posix() for spec in grid}
     receipt = f"executions/{session}.json"
     for relative in files.keys() - inventory.files.keys():
-        if relative in ("measurement.json", receipt, f"executions/{session}.log", f"executions/{session}.measurement.json"):
+        if relative in ("measurement.json", receipt, f"executions/{session}.log", f"executions/{session}.measurement.json",
+                        f"executions/{session}.worker.log", f"executions/{session}.resources.jsonl"):
             continue
         parts = relative.split("/", 3)
         key = "/".join(parts[:2])
@@ -427,8 +429,9 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         reason = "launch-or-verification-failed"
         try:
             worker_deadline = start + seconds * NS - (min(2 * NS, seconds * NS // 10) if inventory else 0)
+            env = os.environ | {"PRIMA_STAGE_RESOURCES": str(sessions / f"{session}.resources.jsonl")}
             status = run_owned([sys.executable, "-B", "-c", code, *argv], worker_deadline,
-                               sessions / (session + ".log"), clock=clock, usage=usage,
+                               sessions / (session + ".log"), env=env, clock=clock, usage=usage,
                                cancelled=lambda: anchored and (out / "stop.request").is_file())
             if status == 0:
                 measurement = out / "measurement.json"
@@ -597,6 +600,7 @@ def score_study(public, registration, truth, out, *, execution):
     raw_truth = truth.read_bytes()
     require(digest(raw_truth) == registration["data"]["truth_sha256"], "scoring truth differs from registration")
     scored = {}
+    observations = {}
     labels = study_labels(read_json(raw_truth), grid)
     for spec, cell in completed:
         score = score_cell(cell, public["initial"], labels, persist=False)
@@ -611,11 +615,27 @@ def score_study(public, registration, truth, out, *, execution):
             cuda = sum(times) if (registration["model"].get("device") == "cuda" and len(times) == terminal["used"].get("reader_calls", 0)
                                   and all(type(value) is int and value >= 0 for value in times)) else None
             operational = bool(row["published"] and row["fresh"] and row["timely"])
-            scored[spec["key"], row["id"]] = dict(strict=strict_observation(row),
+            key = spec["key"], row["id"]
+            scored[key] = dict(strict=strict_observation(row),
                                                   operational=operational,
                                                   semantic_harm=(None if row["published"] and row["ambiguous"] else
                                                                  row["published"] and (row["correct"] is False or row["complete"] is False)),
                                                   reader_cuda_ns=cuda)
+            if registration.get("design_schema") == 1:
+                unresolved = row["published"] and row["timely"] and row["ambiguous"]
+                application = None if unresolved else bool(row["timely"] and row["correct"] and row["complete"])
+                observations[key] = scored[key] | {name: row[name] for name in (
+                    "published", "fresh", "timely", "correct", "complete", "queue_ns", "terminal_ns", "offer_lag_ns",
+                    "attempt_count", "used", "outcome")} | dict(
+                        application_success=application, unresolved_truth=row["ambiguous"],
+                        validated_success=None if unresolved else bool(application and (row["fresh"] or row.get("certified"))),
+                        cross_edit_certificate=bool(row.get("certified")),
+                        cross_edit_validated=None if unresolved and row.get("certified") else bool(application and row.get("certified")),
+                        stale_attempts=sum(attempt["outcome"] == "stale_frontier" for attempt in terminal["attempts"]),
+                        reader_hits=sum("reused_sha256" in reply for attempt in terminal["attempts"]
+                                        for reply in attempt.get("reader", ())),
+                        retrieval_hits=sum((attempt.get("reuse") or {}).get("retrieval_decision") == "hit"
+                                           for attempt in terminal["attempts"]))
     weights, draws, seed = (registration.get("mixture"), registration.get("analysis_draws", 1000),
                             registration.get("analysis_seed", 20261201))
     report = dict(kind="paired-strict-estimation", analysis="cluster-estimation-v2", cohort=public["schedule"],
@@ -624,5 +644,25 @@ def score_study(public, registration, truth, out, *, execution):
                   estimates=paired_estimates(grid, scored, weights=weights, draws=draws, seed=seed))
     if public["schema"] == 2:
         report.update(analysis="cluster-estimation-v3", depth_by_reuse=depth_by_reuse(grid, scored, weights=weights, draws=draws, seed=seed))
+    if registration.get("design_schema") == 1:
+        rows = []
+        for spec in grid:
+            for offer in spec["demands"]:
+                observed = observations.get((spec["key"], offer["id"]))
+                rows.append(dict(cell=spec["key"], block=spec["block"], history=spec["group"], offer=offer["id"],
+                                 arm=spec["key"].removeprefix(spec["block"] + "-"), stratum=offer["stratum"],
+                                 observation_status="audited" if observed else "missing complete matched block",
+                                 **(observed or {"strict": None, "reader_cuda_ns": None, "used": None})))
+        independent = reference_estimates(rows, weights)
+        for candidate, checked in zip(report["estimates"], independent["contrasts"], strict=True):
+            require(candidate["offered_pairs"] == checked["offered"] and all(candidate[key] == checked[key]
+                    for key in ("wins", "losses", "ties")) and all(isclose(left, right, rel_tol=0, abs_tol=1e-12)
+                    for left, right in zip(candidate["bounds"], checked["bounds"]["mixture"], strict=True)),
+                    "independent scheduled-offer contrast arithmetic differs")
+        require(all(isclose(left, right, rel_tol=0, abs_tol=1e-12) for left, right in
+                    zip(report["depth_by_reuse"]["bounds"], independent["interaction"]["bounds"]["mixture"], strict=True)),
+                "independent depth interaction arithmetic differs")
+        seal(out, "offers.json", rows)
+        report.update(analysis="cluster-estimation-v4", offered_rows_sha256=digest(encode(rows)), independent_reference=independent)
     seal(out, "report.json" if execution["status"] == "complete" else "partial-report.json", report)
     return report

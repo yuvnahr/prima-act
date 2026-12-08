@@ -8,6 +8,7 @@ import pytest
 from prima_act.benchmarks import paired_study
 from prima_act.benchmarks.cells import seal
 from prima_act.benchmarks.data import COHORTS, normalize, source
+from prima_act.benchmarks.paired_analysis import reference
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS
 from prima_act.benchmarks.paired_exposure import verify_paired_exposure
 from prima_act.benchmarks.paired_inventory import ExecutionInventory, durable_json, output_inventory
@@ -415,3 +416,25 @@ def test_paired_exposure_rejects_renamed_sibling_partial_family_and_stale_journa
         verify(frame | {"journal_sha256": "a" * 64})
     with pytest.raises(ValueError, match="omits a sister-project"):
         verify(frame | {"history": {}})
+
+
+def test_independent_crossed_bounds_cover_unknowns_and_compare_three_weights():
+    def outcome(arm, index):
+        if arm == "fixed32-independent":
+            return (None, 1, 0)[index]
+        if arm == "fixed32-restart":
+            return (1, 0, 0)[index]
+        return 0
+
+    rows = [dict(block="block", offer=str(i), arm=arm, stratum="rare" if i == 0 else "common",
+                 history="h1" if i == 0 else "h2", strict=outcome(arm, i)) for i in range(3) for arm in NINE_ARMS]
+    mixture = dict(rare=0.75, common=0.25)
+    result = reference(rows, mixture)
+    main = result["contrasts"][0]
+    assert (main["wins"], main["losses"], main["ties"], main["unknown"]) == (1, 0, 1, 1)
+    assert main["bounds"] == dict(offer=[0, 1 / 3], history=[-0.25, 0.25], mixture=[-0.625, 0.125])
+    assert result["interaction"]["bounds"]["mixture"] == [-0.125, 0.625]
+    with pytest.raises(ValueError, match="duplicate"):
+        reference([*rows, rows[0]], mixture)
+    with pytest.raises(ValueError, match="lacks the full arm roster"):
+        reference(rows[1:], mixture)

@@ -19,6 +19,7 @@ from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
 from .musique import musique_panel, musique_report, retained_train
 from .packing import ORDERS
+from .paired_archive import export_study
 from .paired_exposure import verify_paired_exposure
 from .paired_registration import host_identity, require_pins
 from .paired_study import (audit_study, initialize_execution, run_study, study_grid, study_lock, study_preflight,
@@ -251,9 +252,9 @@ def inference_scope(args, binding, name):
                 journal_sha256=binding["journal_sha256"])
 
 
-def serving_worker(args, manifest=None, *, script=None):
+def serving_worker(args, manifest=None, *, script=None, log=None):
     script = script or project_root() / "tools/model_worker.py"
-    log = args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
+    log = log or args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
     return Worker(args.worker_python.resolve(), script, manifest or args.models, log, args.device)
 
 
@@ -372,7 +373,9 @@ def main(*, paired_session=None, paired_anchor_head=None):
     paired_mode.add_argument("--audit-only", action="store_true")
     paired_mode.add_argument("--init-execution-anchor", action="store_true")
     paired_mode.add_argument("--verify-execution", action="store_true")
+    paired_mode.add_argument("--export-archive", type=Path, help="write a trusted private paired-study archive to a new path")
     paired_mode.add_argument("--wall-seconds", type=int)
+    paired.add_argument("--archive-storage-bytes", type=int, default=2 * 1024**3)
     paired.add_argument("--execution-anchor", type=Path, help="execution ledger independently retained outside the run directory")
     paired.add_argument("--execution-anchor-sha256", help="latest head digest obtained from the independent custodian")
     add_transfer_exposure_arguments(paired)
@@ -449,7 +452,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
     )):
         parser.error("paired execution or audit needs --public, --truth, --out, --worker-python, --models and --device")
     if args.command == "paired-study" and not any((args.plan_only, args.audit_only, args.init_execution_anchor,
-                                                   args.verify_execution, args.wall_seconds is not None)):
+                                                   args.verify_execution, args.export_archive, args.wall_seconds is not None)):
         parser.error("select an explicit paired-study operation")
     try:
         authorization = authorize_protected(args)
@@ -519,6 +522,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                         "execution status requires an initialized output and anchor")
                 with study_lock(args.out), study_lock(anchor):
                     result = verify_execution(public, registration, args.out, approval, anchor, head)
+            elif args.export_archive:
+                result = export_study(args)
             else:
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
                                          approval, sys.argv[1:], anchor=anchor, trusted_head=head)
@@ -532,13 +537,15 @@ def main(*, paired_session=None, paired_anchor_head=None):
                                           live_stride=args.live_stride, profile=args.timing_profile, protected_scope=protected_scope)
             result = {key: receipt[key] for key in ("queries", "corpus", "fixtures")}
         else:
+            worker_log = None
             if args.command == "paired-study":
                 registration = read_json(args.registration.read_bytes())
                 require(paired_session is not None and paired_anchor_head is not None, "paired worker requires its owned execution session")
                 verify_execution(read_json(args.public.read_bytes()), registration, args.out, args.study_attestation_sha256,
                                  args.execution_anchor, paired_anchor_head, active_session=paired_session)
+                worker_log = args.out / "executions" / f"{paired_session}.worker.log"
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            with serving_worker(args) as worker:
+            with (serving_worker(args, log=worker_log) if worker_log else serving_worker(args)) as worker:
                 if args.command == "calibrate":
                     receipt = calibration(args.prepared, args.out, worker, wiki_exposure=wiki_exposure_commitment(transfer_binding))
                     result = {key: receipt[key] for key in ("groups", "harms", "upper95", "gate_passed")}
