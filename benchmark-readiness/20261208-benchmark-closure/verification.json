@@ -363,6 +363,36 @@
       "remaining_job_processes": 0,
       "execution_receipt_sha256": "b313dfee6694098bcb2fa91780552cf298f2d5014108377d4de98dbb3c7e9666",
       "conservative_cumulative_model_job_wall_seconds": 3480.377
+    },
+    "isolated_worker_profile_retry": {
+      "git_revision": "3fe359b4b0663769df95d6d8c32935213c660e92",
+      "gpu": "NVIDIA GeForce GTX 1650",
+      "startup_and_close_seconds": 38.0447013,
+      "inference_offers": 0,
+      "remaining_job_processes": 0,
+      "execution_receipt_sha256": "9299932db182f3ef2817ad57d3f9edef6ef0727d68014fb5139adc0f76be9bc4",
+      "profile_sha256": "04f6c46a8da32319cf23edd78edb4cff2f0cf8bcdc8a8591501f90e7b6df3fb5",
+      "conservative_cumulative_model_job_wall_seconds": 3518.4217013
+    },
+    "combined_plan_only_at_profile_revision": {
+      "git_revision": "3fe359b4b0663769df95d6d8c32935213c660e92",
+      "budget_seconds": 18000,
+      "presently_executable_stage_seconds": 40126,
+      "qualification_execution_order_entries": 37,
+      "paired_offers_admitted": 9,
+      "dedicated_offers_admitted": 15,
+      "packing_offers_admitted": 6,
+      "estimated_overflow_stage_seconds": 24287,
+      "overflow_routes": ["certificate-dev-v1-stress", "BEIR timing sweep"],
+      "unavailable_routes": ["B05", "B08a-Software", "B08a-Legal", "B08b", "B12"],
+      "run_directory_created": false,
+      "launch_readiness": "PARTIAL"
+    },
+    "overflow_dispatch_allowance": {
+      "guarded_simulation_followup_budget_seconds": 116,
+      "stage_seconds": 7.2454183,
+      "status_sha256": "ae949dcad8e308a74e1c3a8d0bf167b05a4852cab9cb6bba880682e707fc38b8",
+      "qualification_verify_exit": 0
     }
   },
   "no_create_cloud_preview": {

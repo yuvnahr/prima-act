@@ -334,6 +334,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
     if "B01" in selected:
         selected.add("B00")
     reserve = min(600, max(2, budget // 10))
+    dispatch_headroom = 15
     prior = {stage.id: stage for stage in V2_STAGES}
     work = []
     for source in rows:
@@ -526,7 +527,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
               CERTIFICATE_ROUTES.get(row["route"]) not in {None, "stress"})]
     ordered = short + [row for row in eligible if row not in short]
     required = sum(row["allocated_seconds"] for row in eligible)
-    remaining = budget - reserve
+    remaining = max(0, budget - reserve - dispatch_headroom)
     short_conflict = sum(row["allocated_seconds"] for row in short) > remaining
     overflow = []
     for row in ordered:
@@ -538,21 +539,27 @@ def qualification_plan(root, out, paths, budget, routes=()):
             overflow.append(row)
         else:
             remaining -= charge
+    if dependent := next((row for row in work if row.get("depends_on") == "B00"), None):
+        fixture = next(row for row in work if row["route"] == "B00")
+        if fixture["status"] in {"BLOCKED", "OMITTED_BUDGET"}:
+            dependent.update(status=fixture["status"], reason="B01 requires the B00 install and fixture receipt")
+            if fixture in overflow:
+                overflow.insert(overflow.index(fixture) + 1, dependent)
     followups = []
     unplaceable = []
     for row in overflow:
         charge = ceil(row["allocated_seconds"])
-        if charge > 17400:
+        if charge + dispatch_headroom > 17400:
             unplaceable.append(row["route"])
             continue
-        usable = 810 if charge <= 810 else 17400
+        usable = (810 if charge + dispatch_headroom <= 810 else 17400) - dispatch_headroom
         if (not followups or followups[-1]["usable_seconds"] != usable
                 or followups[-1]["allocated_seconds"] + charge > usable):
             followups.append(dict(usable_seconds=usable, allocated_seconds=0, routes=[]))
         followups[-1]["routes"].append(row["route"])
         followups[-1]["allocated_seconds"] += charge
     for group in followups:
-        charge = group["allocated_seconds"]
+        charge = group["allocated_seconds"] + dispatch_headroom
         group.pop("usable_seconds")
         group["budget_seconds"] = charge + min(600, max(2, (charge - 1) // 9))
     execution_order = [row["route"] for row in ordered if row["status"] == "NOT_RUN"]
@@ -562,7 +569,8 @@ def qualification_plan(root, out, paths, budget, routes=()):
     free = disk_usage(next(path for path in (out.resolve(), *out.resolve().parents) if path.is_dir())).free if disk else None
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
                 requested_followup_routes=sorted(selected),
-                finalization_reserve_seconds=reserve, presently_executable_seconds=required, short_conflict=short_conflict,
+                finalization_reserve_seconds=reserve, dispatch_headroom_seconds=dispatch_headroom,
+                presently_executable_seconds=required, short_conflict=short_conflict,
                 short_priority_routes=[row["route"] for row in short], execution_order=execution_order,
                 overflow_routes=[row["route"] for row in overflow], overflow_followups=followups,
                 overflow_unplaceable=unplaceable,

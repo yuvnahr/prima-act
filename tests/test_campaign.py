@@ -33,12 +33,15 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     paths["native_library"].touch()
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
-    assert no_room["overflow_routes"] == ["B00", "B03", "Registration negative controls", "Recovery and audit tampering",
+    assert no_room["overflow_routes"] == ["B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering",
                                           "Guarded simulations", CUSTODY, REVIEW, *GATES, CLOUD_TARGET, PUBLICATION]
     assert [route for group in no_room["overflow_followups"] for route in group["routes"]] == no_room["overflow_routes"]
     for group in no_room["overflow_followups"]:
         followup = qualification_plan(ROOT, tmp_path / "followup", paths, group["budget_seconds"], group["routes"])
         assert not followup["overflow_routes"]
+        assert group["budget_seconds"] - followup["finalization_reserve_seconds"] - group["allocated_seconds"] >= 15
+        if "B00" in group["routes"]:
+            assert followup["execution_order"][:2] == ["B00", "B01"]
     enough = qualification_plan(ROOT, tmp_path / "run", paths, 18000)
     assert enough["execution_order"][:2] == ["B00", "B01"]
     plan = qualification_plan(ROOT, tmp_path / "run", {}, 840)
