@@ -134,6 +134,26 @@
     "prior_adapter_check_seconds": 24.164,
     "conservative_cumulative_model_job_wall_seconds": 1511.737
   },
+  "local_beir_wire_qualification": {
+    "revision": "8cd95cf4761fc4b35823d2e3a5727404235bab2c",
+    "gpu": "NVIDIA GeForce GTX 1650",
+    "qualification_cap_seconds": 900,
+    "qualification_elapsed_seconds": 311.454,
+    "development_stage_elapsed_seconds": 309.314,
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0,
+    "remaining_job_processes": 0,
+    "exact_cold_batch_and_top100_corpora": ["scifact", "nfcorpus", "fiqa"],
+    "conservative_cumulative_model_job_wall_seconds": 1821.051,
+    "receipt_sha256": "76a9eebc0b783c08c66294d13ec265f8564b4ae288729a71d67b0553e76b3a89"
+  },
+  "qualification_followup_merge": {
+    "revision": "c8c35a124087d564f96d943383fb00d3727625c3",
+    "verified_sessions": 2,
+    "merged": {"B03": "FIXTURE_ONLY", "Protected calibration and confirmation": "NEGATIVE_GATE_ONLY"},
+    "remaining_variant_gaps": 45,
+    "report_sha256": "c87c9daafc0db270c09f444fafc4514e737f54d6cb8824cc6fcfb6f310871dc9"
+  },
   "protected_admission": {
     "revision": "23017199a0c8897ad9d7ec1e1e3fbe3d1eb714fd",
     "scope": "production gate denials without approval, worker or data",

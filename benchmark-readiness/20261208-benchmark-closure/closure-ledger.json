@@ -760,8 +760,11 @@
           "full-rebuild"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "8cd95cf4761fc4b35823d2e3a5727404235bab2c",
+        "result": "Qualification-v3 reopened the three original indexes on the GTX 1650 and reproduced canonical cold-batch vectors and sampled and refreshed top-100 ranks. The release-order negative and full-index rebuild remain separate."
+      }
     },
     {
       "appendix_id": 35,

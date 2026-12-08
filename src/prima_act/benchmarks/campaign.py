@@ -13,6 +13,7 @@ from xml.etree.ElementTree import ParseError
 
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
+from .beir_audit import qualification_spot
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
@@ -20,6 +21,7 @@ from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
 from .protected_admission import GATES, verify as verify_gate
 from .quick_inputs import hardware
+from .quick_panels import BEIR_SPOTS
 from .quick_plan import V2, V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 from .registration import calibration_report
@@ -40,7 +42,8 @@ BEIR_WIRE = "BEIR wire parity"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4}
-REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES}
+BEIR_SPOT_ROUTES = {f"B04-{name}": name for name in BEIR_SPOTS}
+REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, BEIR_WIRE, *DEVELOPMENT_SAMPLES, *BEIR_SPOT_ROUTES}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
 DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
@@ -78,7 +81,7 @@ def config(path):
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
-                              "versionqa_data", "private_replay", "dedicated_development", "development_samples", "beir_wire"},
+                              "versionqa_data", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -86,10 +89,10 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire"}:
+        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples", "beir_wire", "beir_spots"}:
             fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
                       "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS,
-                      "beir_wire": BEIR_WIRE_PATHS}[key]
+                      "beir_wire": BEIR_WIRE_PATHS, "beir_spots": BEIR_WIRE_PATHS | {"pilot"}}[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
@@ -154,6 +157,25 @@ def development_sample(root, out, route, inputs, seconds):
     command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", route, "--out", out / route,
                "--device", "cuda", "--profile", V2, "--count", DEVELOPMENT_SAMPLES[route], "--stage-seconds", seconds,
                "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
+    for key, path in sorted(inputs.items()):
+        command.extend(("--" + key.replace("_", "-"), path))
+    return list(map(str, command)), None
+
+
+def beir_sample(root, out, route, inputs, names, flags):
+    missing = [key for key, path in inputs.items() if key != "data" and not path.is_file()]
+    for name in names:
+        if not ((inputs["data"] / f"beir/{name}.zip").is_file()
+                and (inputs["data"] / f"beir/index/{name}/manifests").is_dir()):
+            missing.append(f"{name} release or index")
+    if missing:
+        return None, ", ".join(missing)
+    if "pilot" in inputs:
+        name, = names
+        design = BEIR_SPOTS[name]
+        if any(file_hash(inputs[key]) != design[f"{key}_sha256"] for key in ("pilot", "model_check")):
+            return None, "BEIR spot pilot or model callback receipt differs from the prespecified digest"
+    command = [sys.executable, root / "tools/run_beir_research.py", *flags, "--out", out / route]
     for key, path in sorted(inputs.items()):
         command.extend(("--" + key.replace("_", "-"), path))
     return list(map(str, command)), None
@@ -229,19 +251,22 @@ def qualification_plan(root, out, paths, budget, routes=()):
             row.update(command=command, allocated_seconds=240, evidence_class="offline replay of authentic historical evidence",
                        tested_variant=variants, status="BLOCKED" if reason else "NOT_RUN", reason=reason)
         elif route == BEIR_WIRE and (inputs := paths.get("beir_wire")):
-            missing = [key for key, path in inputs.items() if key != "data" and not path.is_file()]
-            for name in QUALIFICATION_WIRE_CAPS:
-                if not ((inputs["data"] / f"beir/{name}.zip").is_file()
-                        and (inputs["data"] / f"beir/index/{name}/manifests").is_dir()):
-                    missing.append(f"{name} release or index")
-            command = [sys.executable, root / "tools/run_beir_research.py", "--qualification-wire", "--out", out / route]
-            for key, path in sorted(inputs.items()):
-                command.extend(("--" + key.replace("_", "-"), path))
-            row.update(command=None if missing else list(map(str, command)), allocated_seconds=sum(QUALIFICATION_WIRE_CAPS.values()) + 30,
-                       status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
+            command, reason = beir_sample(root, out, route, inputs, QUALIFICATION_WIRE_CAPS, ["--qualification-wire"])
+            row.update(command=command, allocated_seconds=sum(QUALIFICATION_WIRE_CAPS.values()) + 30,
+                       status="BLOCKED" if reason else "NOT_RUN", reason=reason,
                        evidence_class="local CUDA reopen and cold comparison over BEIR train queries",
                        tested_variant={"corpus": list(QUALIFICATION_WIRE_CAPS),
                                        "workflow": ["warm-batches", "cold-sample", "historical-reopen"]})
+        elif route in BEIR_SPOT_ROUTES and (inputs := paths.get("beir_spots")):
+            name = BEIR_SPOT_ROUTES[route]
+            design = BEIR_SPOTS[name]
+            command, reason = beir_sample(root, out, route, inputs, [name],
+                                          ["--qualification-spot", "--spot-check", name, "--timing-profile", "counterbalanced-v2"])
+            row.update(command=command, allocated_seconds=design["cap_seconds"] + 45,
+                       status="BLOCKED" if reason else "NOT_RUN", reason=reason,
+                       evidence_class="previously exposed disjoint BEIR train spot check",
+                       tested_variant={"index": "restored", "query_order": "counterbalanced-v2",
+                                       "projected": design["groups"], "timed": 1})
         else:
             row["reason"] = ("real measurement requires separate phase authorization" if source["status"] == "OUTSIDE_APPROVED_SCOPE"
                              else "qualification adapter and host prerequisites remain to be verified")
@@ -365,6 +390,12 @@ def route_receipt(out, route):
         path = verify_gate(route, out / route)
     elif route == BEIR_WIRE:
         path = verify_qualification_wire(out / route)
+    elif route in BEIR_SPOT_ROUTES:
+        folder = out / route
+        path = folder / "qualification-audit.json"
+        audited = qualification_spot(folder)
+        require(audited["corpus"] == BEIR_SPOT_ROUTES[route] and audited == read_json(path.read_bytes()),
+                "BEIR qualification spot does not reproduce the saved audit")
     elif route in DEVELOPMENT_SAMPLES:
         folder = out / route
         path = folder / "quick-receipt.json"

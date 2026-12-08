@@ -208,6 +208,29 @@ def verify(data, directory, corpus, count=None, *, spot_check=False):
                 metrics=results, receipt_sha256=file_hash(directory / "receipt.json"))
 
 
+def qualification_spot(run):
+    execution_path = run / "execution.json"
+    execution = read_json(execution_path.read_bytes())
+    name, = execution["offers"]
+    design = BEIR_SPOTS[name]
+    stage = execution["stages"][name]
+    planned = dict(projected=design["groups"], timed=1, roster_sha256=design["roster_sha256"])
+    require(execution["timing_profile"] == "counterbalanced-v2" and execution["spot_check"] == design["id"]
+            and execution["offers"][name] == planned and execution["stages"].keys() == {name}
+            and execution["prior_execution_sha256"] is None and stage["cap_seconds"] == design["cap_seconds"]
+            and stage["exit_code"] == stage["remaining_job_processes"] == 0
+            and 0 < stage["elapsed_ns"] <= stage["cap_seconds"] * 10**9
+            and execution["model_check_sha256"] == design["model_check_sha256"]
+            and execution["pilot_sha256"] == design["pilot_sha256"],
+            "BEIR qualification spot differs from its pinned terminal workload")
+    data = Path(read_json((run / "preflight.json").read_bytes())["data"])
+    audited = verify(data, run / name, name, count=design["groups"], spot_check=True)
+    require(audited["queries"] == planned["projected"] and audited["query_ids_sha256"] == planned["roster_sha256"]
+            and audited["metrics"]["full100"]["live_queries"] == planned["timed"],
+            "BEIR qualification spot has missing projected or timed offers")
+    return dict(schema=1, corpus=name, execution_sha256=file_hash(execution_path), audit=audited)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)

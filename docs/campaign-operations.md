@@ -59,6 +59,8 @@ Configure `development_samples` with the same pinned `development`, `worker_pyth
 
 For `-Route 'BEIR wire parity'`, configure `beir_wire` with `data`, `models`, `worker_python`, `historical_worker` and its pinned `model_check` receipt. Use a clean checkout and a 900-second follow-up. The existing research launcher restores all three original indexes, regenerates the canonical boundary batches and compares three top-100 rankings per corpus. This evidence covers a cold sample and full-index refresh. The release-order negative and a new full-index rebuild are separate workloads.
 
+For `B04-scifact`, `B04-nfcorpus` or `B04-fiqa`, configure `beir_spots` with those same five paths and the separately pinned `pilot` receipt. The launcher runs the named, prespecified train-only spot check from the [BEIR runbook](research-beir-plan.md). The verifier reopens the official qrels and recomputes the metrics from the rankings and paid captures. A spot represents two projected queries and one timed query. The 54-projection and 27-timing sweep has a separate scope.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.

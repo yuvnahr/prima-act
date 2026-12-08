@@ -6,6 +6,7 @@ import sys
 from time import perf_counter_ns
 
 from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
+from prima_act.benchmarks.beir_audit import qualification_spot
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
 from prima_act.benchmarks.quick_panels import BEIR_SPOTS, beir_development
@@ -54,6 +55,7 @@ def main():
     parser.add_argument("--historical-worker", type=Path, help="use precisely the worker verified for the saved index")
     parser.add_argument("--spot-check", nargs="?", const="nfcorpus", choices=BEIR_SPOTS,
                         help="run the selected separately committed disjoint training spot check")
+    parser.add_argument("--qualification-spot", action="store_true", help="retain the independently scored spot-check audit")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
     if args.qualification_wire:
@@ -62,6 +64,8 @@ def main():
         args.index_parity = args.bounded_parity = True
     if not (args.index_parity or args.pilot):
         parser.error("BEIR timing requires --pilot")
+    if args.qualification_spot and not args.spot_check:
+        parser.error("spot qualification requires a prespecified --spot-check")
     if args.index_parity and (counterbalanced or args.retry_expired):
         parser.error("--index-parity is a separate bounded diagnostic")
     if args.bounded_parity and not args.index_parity:
@@ -121,6 +125,8 @@ def main():
                                for name in selected}
     if spot:
         execution["spot_check"] = spot["id"]
+        if args.qualification_spot:
+            execution["pilot_sha256"] = file_hash(args.pilot)
     if counterbalanced or args.index_parity:
         atomic_json(args.out / "execution.json", execution)
     stop_requested = (args.out / "stop-requested").is_file
@@ -170,6 +176,8 @@ def main():
         return 2
     if args.qualification_wire:
         verify_qualification_wire(args.out)
+    if args.qualification_spot:
+        atomic_json(args.out / "qualification-audit.json", qualification_spot(args.out))
     return 0
 
 
