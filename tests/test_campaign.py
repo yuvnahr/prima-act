@@ -1,15 +1,17 @@
 import os
 from pathlib import Path
+from shutil import copyfile
 import sys
 from time import perf_counter_ns
 
 import pytest
 
-from prima_act.benchmarks.campaign import (DEVELOPMENT, DEVELOPMENT_PATHS, EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT,
+from prima_act.benchmarks.campaign import (DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
+                                            EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, qualification_plan, qualify, route_receipt)
 from prima_act.benchmarks.campaign_watchdog import supervise
-from prima_act.benchmarks.data import write_json
+from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.paired_inventory import durable_json
 from prima_act.benchmarks.protected_admission import GATES, cases, probe, verify
 from prima_act.benchmarks.quick_process import NS
@@ -96,6 +98,34 @@ def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path):
     assert admitted["command"][2] == "final-development"
     assert admitted["command"][admitted["command"].index("--seconds") + 1] == "3450"
     assert admitted["planned_offers"] == 15 and admitted["allocated_seconds"] == 3465
+
+
+def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path):
+    root = tmp_path / "project"
+    for name in (LEDGER, "tools/model_worker.py"):
+        (root / name).parent.mkdir(parents=True)
+        copyfile(ROOT / name, root / name)
+    inputs = {key: tmp_path / key for key in DEVELOPMENT_SAMPLE_PATHS}
+    inputs["development"].mkdir()
+    manifest = inputs["development"] / "manifest.json"
+    manifest.write_bytes(b"previously exposed")
+    (root / DEVELOPMENT_PLAN).parent.mkdir()
+    write_json(root / DEVELOPMENT_PLAN, {"development_sha256": file_hash(manifest)})
+    for key in ("models", "library", "worker_python"):
+        inputs[key].touch()
+    model = dict(device="cuda", manifest_sha256=file_hash(inputs["models"]),
+                 worker_sha256=file_hash(root / "tools/model_worker.py"))
+    write_json(inputs["model_check"], {"status": "model_callbacks_verified", "model": model})
+    paths = {"development_samples": inputs}
+    rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
+    assert rows["B02"]["status"] == "OMITTED_BUDGET" and rows["B02"]["tested_variant"]["histories"] == 3
+    command = rows["Calibration"]["command"]
+    assert command[3:5] == ["prima_act.benchmarks.quick_work", "Calibration"]
+    assert command[command.index("--count") + 1] == "4"
+    assert file_hash(manifest) in command and file_hash(inputs["model_check"]) in command
+    inputs["models"].write_bytes(b"changed model")
+    rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
+    assert rows["B02"]["status"] == rows["Calibration"]["status"] == "BLOCKED"
 
 
 def test_short_followup_selects_only_named_routes_and_preserves_original_roster(tmp_path):

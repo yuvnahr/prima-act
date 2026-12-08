@@ -101,6 +101,9 @@ def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_
     class Worker:
         provenance = {"fixture": True}
 
+        def prepare(self, corpus):
+            assert corpus == records
+
         def rank(self, question, corpus, k):
             assert question in {unit["question"] for unit in units} and k == len(corpus) == 100
             return [[i, 1.0] for i in range(100)]
@@ -121,6 +124,16 @@ def test_calibration_replays_the_full_gate_and_bounds_an_interrupted_cohort(tmp_
     chosen = dict(receipt["rows"][0], id="another-question")
     with pytest.raises(ValueError, match="calibration observation differs"):
         audit_calibration(dict(receipt, rows=[chosen, receipt["rows"][1]]), out / "inputs")
+
+    diagnostic = tmp_path / "development"
+    (inputs / "calibration.public.json").rename(inputs / "development.public.json")
+    (inputs / "census.json").write_text(json.dumps(
+        {"hashes": {name: file_hash(inputs / name) for name in ("development.public.json", "corpus.public.json")}}))
+    sample = calibration(inputs, diagnostic, Worker(), count=2, diagnostic=True)
+    assert sample["purpose"] == "development_only"
+    assert calibration_report(diagnostic, diagnostic=True)["observed"] == 2
+    with pytest.raises(ValueError, match="eligibility scope"):
+        audit_calibration(sample, diagnostic / "inputs")
 
     (out / "receipt.json").rename(out / "previous-receipt.json")
     (out / "observations/0002.json").rename(out / "previous-observation.json")

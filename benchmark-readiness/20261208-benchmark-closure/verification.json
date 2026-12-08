@@ -118,6 +118,22 @@
     "terminal_status": "incomplete",
     "verified_remaining_job_processes": 0
   },
+  "local_development_calibration": {
+    "scope": "four previously exposed WikiFactDiff histories using shared production capture and replay",
+    "gpu": "NVIDIA GeForce GTX 1650",
+    "observed_histories": 4,
+    "observed_harms": 0,
+    "protected_calibration_eligible": false,
+    "qualification_cap_seconds": 240,
+    "development_stage_elapsed_seconds": 22.617,
+    "qualification_elapsed_seconds": 23.399,
+    "qualification_exit": 3,
+    "qualification_verify_exit": 0,
+    "remaining_job_processes": 0,
+    "receipt_sha256": "4d4971f9d51e44ef19b246d8191481b2fde2fc52b23212ba61af4753419c09e0",
+    "prior_adapter_check_seconds": 24.164,
+    "conservative_cumulative_model_job_wall_seconds": 1511.737
+  },
   "protected_admission": {
     "revision": "23017199a0c8897ad9d7ec1e1e3fbe3d1eb714fd",
     "scope": "production gate denials without approval, worker or data",

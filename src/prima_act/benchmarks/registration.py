@@ -51,10 +51,10 @@ def verify_wiki_schedule(prepared, binding, rosters):
             "WikiFactDiff calibration and final schedules share a connected family")
 
 
-def calibration_inputs(root, count):
+def calibration_inputs(root, count, *, diagnostic=False, public_name="calibration.public.json"):
     require(type(count) is int and 0 < count <= CALIBRATION_GROUPS, "invalid calibration group count")
-    public, corpus = ((Path(root) / name).read_bytes() for name in ("calibration.public.json", "corpus.public.json"))
-    units = select_units(read_json(public), count, seed=29)
+    public, corpus = ((Path(root) / name).read_bytes() for name in (public_name, "corpus.public.json"))
+    units = select_units(read_json(public), count, seed=17 if diagnostic else 29)
     require(len(units) == count, "insufficient disjoint calibration groups")
     records = sorted(read_json(corpus), key=lambda row: row["source_id"])
     identities = {record["source_id"] for record in records}
@@ -96,9 +96,11 @@ def calibration_decision(observations):
                 gate_passed=upper <= CALIBRATION_TARGET, fallback="full100", policy=CALIBRATION_POLICY)
 
 
-def audit_calibration(receipt, inputs, *, count=None):
+def audit_calibration(receipt, inputs, *, count=None, diagnostic=False):
     count = receipt["groups"] if count is None else count
-    public, corpus, units, records = calibration_inputs(inputs, count)
+    require(receipt.get("purpose") == ("development_only" if diagnostic else None),
+            "calibration receipt has a different eligibility scope")
+    public, corpus, units, records = calibration_inputs(inputs, count, diagnostic=diagnostic)
     require(receipt["calibration_sha256"] == digest(public) and receipt["corpus_sha256"] == digest(corpus)
             and len(receipt["rows"]) == count, "calibration receipt differs from its frozen inputs or cohort size")
     observations = []
@@ -109,17 +111,18 @@ def audit_calibration(receipt, inputs, *, count=None):
         observations.append(replayed)
     decision = calibration_decision(observations)
     require(encode(decision) == encode({key: receipt[key] for key in decision}), "calibration gate differs from replay")
-    return dict(decision, full_cohort=count == CALIBRATION_GROUPS,
+    return dict(decision, full_cohort=not diagnostic and count == CALIBRATION_GROUPS,
                 evidence="replayed retained dense scores and reranker logits")
 
 
-def calibration_report(root):
+def calibration_report(root, *, diagnostic=False):
     plan = read_json((root / "plan.json").read_bytes())
     receipt_path = root / "receipt.json"
     receipt = read_json(receipt_path.read_bytes()) if receipt_path.is_file() else None
     count = len(plan["offers"])
-    public, corpus, units, records = calibration_inputs(root / "inputs", count)
-    require(plan["policy"] == CALIBRATION_POLICY
+    public, corpus, units, records = calibration_inputs(root / "inputs", count, diagnostic=diagnostic)
+    require(plan.get("purpose") == ("development_only" if diagnostic else None)
+            and plan["policy"] == CALIBRATION_POLICY
             and plan["data"] == {"calibration.public.json": digest(public), "corpus.public.json": digest(corpus)}
             and plan["offers"] == [dict(id=unit["id"], group=unit["group"]) for unit in units],
             "calibration plan differs from its frozen inputs")
@@ -138,18 +141,21 @@ def calibration_report(root):
         require(len(rows) == count and receipt["rows"] == rows and receipt["model"] == plan["model"]
                 and receipt.get("wiki_exposure") == plan.get("wiki_exposure"),
                 "calibration receipt differs from its observation ledger, model or exposure commitment")
-        result.update(audit_calibration(receipt, root / "inputs", count=count), status="complete/audited")
+        result.update(audit_calibration(receipt, root / "inputs", count=count, diagnostic=diagnostic), status="complete/audited")
     return result
 
 
-def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposure=None):
+def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposure=None, diagnostic=False):
     from .cells import seal
 
     prepared, out = Path(prepared), Path(out)
-    public, corpus, units, records = calibration_inputs(prepared, count)
+    require(not diagnostic or wiki_exposure is None, "development calibration cannot use protected exposure approval")
+    public_name = "development.public.json" if diagnostic else "calibration.public.json"
+    public, corpus, units, records = calibration_inputs(prepared, count, diagnostic=diagnostic, public_name=public_name)
     pins = {"calibration.public.json": digest(public), "corpus.public.json": digest(corpus)}
     census = read_json((prepared / "census.json").read_bytes())
-    require(all(sha == census["hashes"][name] for name, sha in pins.items()), "calibration data differs from census")
+    require(census["hashes"][public_name] == pins["calibration.public.json"]
+            and census["hashes"]["corpus.public.json"] == pins["corpus.public.json"], "calibration data differs from census")
     archived = out / "inputs"
     archived.mkdir(parents=True)
     (archived / "calibration.public.json").write_bytes(public)
@@ -157,8 +163,12 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposur
     terminals = out / "observations"
     terminals.mkdir()
     scope = {} if wiki_exposure is None else {"wiki_exposure": wiki_exposure}
+    if diagnostic:
+        scope["purpose"] = "development_only"
     write_json(out / "plan.json", dict(data=pins, model=worker.provenance, policy=CALIBRATION_POLICY,
                                       offers=[dict(id=unit["id"], group=unit["group"]) for unit in units], **scope))
+    if diagnostic:
+        worker.prepare(records)
     observations = []
     for i, unit in enumerate(units, 1):
         print(f"Progress {i}/{count} {unit['id']}", flush=True)
@@ -171,7 +181,7 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposur
         observations.append(row)
     receipt = dict(calibration_decision(observations), model=worker.provenance, calibration_sha256=pins["calibration.public.json"],
                    corpus_sha256=pins["corpus.public.json"], rows=observations, **scope)
-    audit_calibration(receipt, archived, count=count)
+    audit_calibration(receipt, archived, count=count, diagnostic=diagnostic)
     seal(out, "receipt.json", receipt)
     return receipt
 

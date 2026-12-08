@@ -15,9 +15,11 @@ from ..wire import digest, encode, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
+from .pilot_audit import audit_pilot
 from .protected_admission import GATES, verify as verify_gate
-from .quick_plan import V2_STAGES, allocation, forecast
+from .quick_plan import V2, V2_STAGES, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
+from .registration import calibration_report
 
 
 QUALIFICATION = "qualification-v3"
@@ -33,9 +35,11 @@ VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
-REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA}
+DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4}
+REAL_SAMPLES = {PAIRED_REHEARSAL, PRIVATE_REPLAY, VERSIONQA, *DEVELOPMENT_SAMPLES}
 REHEARSAL_PATHS = {"development", "profile", "worker_python", "models", "library"}
 DEVELOPMENT_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"execution_manifest"}
+DEVELOPMENT_SAMPLE_PATHS = (REHEARSAL_PATHS - {"profile"}) | {"model_check"}
 PAIRED_PATHS = {"public", "truth", "registration", "worker_python", "models", "library", "study_attestation",
                 "exposure_registry", "development_use_journal", "execution_anchor"}
 PAIRED_DIGESTS = {"study_attestation_sha256", "execution_anchor_sha256"}
@@ -69,7 +73,7 @@ def config(path):
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= {"schema", "wheelhouse", "native_library", "paired", "paired_rehearsal", "minimum_output_free_bytes",
-                              "versionqa_data", "private_replay", "dedicated_development"},
+                              "versionqa_data", "private_replay", "dedicated_development", "development_samples"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -77,9 +81,9 @@ def config(path):
             require(type(value) is dict and value.keys() <= PAIRED_PATHS | PAIRED_DIGESTS | {"device"}, "invalid paired operator fields")
             require(all(type(item) is str and item.strip() for item in value.values()), "invalid paired operator field value")
             paths[key] = {k: (path.resolve().parent / v).resolve() if k in PAIRED_PATHS else v for k, v in value.items()}
-        elif key in {"paired_rehearsal", "private_replay", "dedicated_development"}:
+        elif key in {"paired_rehearsal", "private_replay", "dedicated_development", "development_samples"}:
             fields = {"paired_rehearsal": REHEARSAL_PATHS, "private_replay": {"archive", "development"},
-                      "dedicated_development": DEVELOPMENT_PATHS}[key]
+                      "dedicated_development": DEVELOPMENT_PATHS, "development_samples": DEVELOPMENT_SAMPLE_PATHS}[key]
             require(type(value) is dict and value.keys() == fields
                     and all(type(item) is str and item.strip() for item in value.values()), f"invalid {key} inputs")
             paths[key] = {k: (path.resolve().parent / v).resolve() for k, v in value.items()}
@@ -127,6 +131,28 @@ def release_replay(root, out, route, paths):
         "host": ["same-host"], "projection": ["strict-retry", "MuSiQue-packing"], "check": ["verified"]}
 
 
+def development_sample(root, out, route, inputs, seconds):
+    required = {**inputs, "development": inputs["development"] / "manifest.json"}
+    missing = sorted(key for key, path in required.items() if not path.is_file())
+    if missing:
+        return None, "missing development assets: " + ", ".join(missing)
+    frozen = read_json((root / DEVELOPMENT_PLAN).read_bytes())
+    raw_check = inputs["model_check"].read_bytes()
+    model_check = read_json(raw_check)
+    if (file_hash(required["development"]) != frozen["development_sha256"]
+            or model_check.get("status") != "model_callbacks_verified"
+            or model_check.get("model", {}).get("device") != "cuda"
+            or model_check["model"].get("manifest_sha256") != file_hash(inputs["models"])
+            or model_check["model"].get("worker_sha256") != file_hash(root / "tools/model_worker.py")):
+        return None, "development partition or model callback receipt differs from the pinned CUDA inputs"
+    command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", route, "--out", out / route,
+               "--device", "cuda", "--profile", V2, "--count", DEVELOPMENT_SAMPLES[route], "--stage-seconds", seconds,
+               "--development-sha256", frozen["development_sha256"], "--model-check-sha256", digest(raw_check)]
+    for key, path in sorted(inputs.items()):
+        command.extend(("--" + key.replace("_", "-"), path))
+    return list(map(str, command)), None
+
+
 def qualification_plan(root, out, paths, budget, routes=()):
     rows, roster_hash = coverage(root)
     selected = set(routes)
@@ -155,6 +181,15 @@ def qualification_plan(root, out, paths, budget, routes=()):
         elif route == "B01":
             row.update(depends_on="B00", reason="independent scoring shares the B00 install and fixture receipt",
                        evidence_class="shipped fixtures", allocated_seconds=0)
+        elif route in DEVELOPMENT_SAMPLES and (inputs := paths.get("development_samples")):
+            seconds = allocation(forecast(prior[route], {}))
+            command, reason = development_sample(root, out, route, inputs, seconds)
+            variants = ({"policy": ["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"],
+                         "regime": ["cold", "warm-matched", "saturated", "without-journal"]}
+                        if route == "B02" else {"scope": "development-diagnostic", "policy": ["prefix", "full100"]})
+            row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
+                       allocated_seconds=seconds, evidence_class="previously exposed WikiFactDiff CUDA development",
+                       tested_variant=variants | {"histories": DEVELOPMENT_SAMPLES[route]})
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
             seconds = 750 if budget <= 900 else 900
@@ -308,6 +343,29 @@ def route_receipt(out, route):
                 "dedicated diagnostic lacks the complete, independently audited 15-offer matrix")
     elif route in GATES:
         path = verify_gate(route, out / route)
+    elif route in DEVELOPMENT_SAMPLES:
+        folder = out / route
+        path = folder / "quick-receipt.json"
+        receipt = read_json(path.read_bytes())
+        require(receipt["purpose"] == "development_only" and receipt["model"]["device"] == "cuda",
+                "development sample lacks its CUDA provenance or eligibility label")
+        count = DEVELOPMENT_SAMPLES[route]
+        if route == "B02":
+            audit = audit_pilot(folder / "inputs", folder)
+            draft = read_json((folder / "pilot.json").read_bytes())
+            require(audit["status"] == "complete/audited" and audit["distinct_units"] == count
+                    and audit["planned_blocks"] == audit["audited_blocks"] == 21
+                    and audit["planned_offers"] == audit["retained_offers"] == 21 * count
+                    and all(receipt[key] == value for key, value in draft.items()),
+                    "development B02 sample lacks the complete pilot block matrix")
+        else:
+            audit = calibration_report(folder, diagnostic=True)
+            measured = read_json((folder / "receipt.json").read_bytes())
+            require(audit["status"] == "complete/audited" and audit["observed"] == receipt["groups"] == count
+                    and not audit["full_cohort"] and receipt["model"] == measured["model"]
+                    and all(receipt[key] == measured[key] for key in ("calibration_sha256", "corpus_sha256"))
+                    and receipt["observations"] == measured["rows"] and receipt["harms"] == measured["harms"],
+                    "development calibration lacks the replayed diagnostic cohort")
     elif route in {PRIVATE_REPLAY, VERSIONQA}:
         path = out / route / "receipt.json"
         receipt = read_json(path.read_bytes())

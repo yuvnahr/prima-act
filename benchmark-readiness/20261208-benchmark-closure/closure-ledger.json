@@ -110,8 +110,11 @@
           "protected-disjoint-512"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "receipt_sha256": "4d4971f9d51e44ef19b246d8191481b2fde2fc52b23212ba61af4753419c09e0",
+        "result": "Four previously exposed histories ran on the GTX 1650 through shared production calibration capture and replay. Qualification verified the diagnostic receipt. The protected verifier rejected that evidence scope."
+      }
     },
     {
       "appendix_id": 6,
@@ -658,8 +661,8 @@
       },
       "status": "REAL_AUDITED_SAMPLE",
       "evidence": {
-        "revision": "32a4171a2fe81bae43ac00581dd80c5707e4a907",
-        "result": "Actual GTX 1650 and native bridge on one exposed changing history with nine sealed policies, all contrasts, the interaction and byte-identical offline replay. This separate rehearsal leaves qualification-profile dispatch and the full timing and corpus variants open."
+        "revision": "8d5802aaeef94b7935559629317a09f9a44c86ad",
+        "result": "Qualification-v3 dispatched all nine policies on the GTX 1650 and one exposed changing history. All contrasts and the interaction replayed byte for byte. The full timing and corpus variants remain open."
       }
     },
     {
@@ -850,8 +853,8 @@
       },
       "status": "PARTIAL",
       "evidence": {
-        "revision": "eef231bf8f8b3cc96480764ac986ab448e6f467a",
-        "result": "135 exact private members and both projections replayed on the original physical host"
+        "revision": "6033c88305a2e0872e50325b6901f056e332f097",
+        "result": "Qualification-v3 replayed 135 exact private members and both projections on the original physical host. Independent host restoration remains open."
       }
     },
     {
@@ -896,8 +899,11 @@
           "authority"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "REAL_AUDITED_SAMPLE",
+      "evidence": {
+        "revision": "6033c88305a2e0872e50325b6901f056e332f097",
+        "result": "Qualification-v3 regenerated both pinned domain maps and their exact and ambiguous counts. Independent semantic review and effective dates remain open."
+      }
     },
     {
       "appendix_id": 41,

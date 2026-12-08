@@ -17,7 +17,7 @@ from .models import record_stage_resources
 from .pilot import model_check, pilot, select_units, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot
 from .quick_plan import SEED, V2
-from .registration import calibration_observation, calibration_pool
+from .registration import calibration
 from .replay import NS
 from .report import read
 from .secondary import FACTORIAL_ANALYSIS, alternate_factor, cell_corpus, cell_labels, experiment_specs, factorial_contrasts, load_metrics
@@ -244,21 +244,11 @@ def run_matched(args, design, serving):
 
 
 def run_calibration(args, worker):
-    root = verify_partition(args.development, "diagnostic")
-    public = read(root / "development.public.json")
-    units = select_units(public, args.count, seed=SEED)
-    require(len(units) == args.count, "development diagnostic cohort smaller than planned")
-    records = read(root / "corpus.public.json")
-    worker.prepare(records)
-    observations = []
-    for unit in units:
-        question = unit["question"]
-        dense = worker.rank(question, records, 100)
-        pool = calibration_pool(records, dense)
-        logits = worker.rerank(question, [record["text"] for record in pool])
-        observations.append(calibration_observation(unit, pool, dense, logits))
-    return dict(purpose=PURPOSE, groups=len(observations), harms=sum(row["harmed"] for row in observations),
-                observations=observations, eligibility="development diagnostic only")
+    root = verify_partition(args.development, "diagnostic", public_only=True)
+    receipt = calibration(root, args.out, worker, count=args.count, diagnostic=True)
+    return dict(purpose=PURPOSE, groups=receipt["groups"], harms=receipt["harms"],
+                observations=receipt["rows"], eligibility="development diagnostic only",
+                calibration_sha256=receipt["calibration_sha256"], corpus_sha256=receipt["corpus_sha256"])
 
 
 def main():
@@ -276,6 +266,8 @@ def main():
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
     parser.add_argument("--development-approval-sha256")
+    parser.add_argument("--development-sha256")
+    parser.add_argument("--model-check-sha256")
     parser.add_argument("--natural-review-manifest-sha256")
     parser.add_argument("--correction-import-sha256")
     parser.add_argument("--profile", choices=("legacy-v1", V2), default="legacy-v1")
@@ -295,6 +287,12 @@ def main():
     parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
     add_worker_arguments(parser)
     args = parser.parse_args()
+    if args.development_sha256:
+        require(args.development and file_hash(args.development / "manifest.json") == args.development_sha256,
+                "development manifest differs from its qualification pin")
+    if args.model_check_sha256:
+        require(args.model_check and file_hash(args.model_check) == args.model_check_sha256,
+                "model callback receipt differs from its qualification pin")
     if (args.card == PANEL) != bool(args.certificate_unit):
         parser.error(f"--certificate-unit is required for {PANEL} only")
     if args.cpu_readiness and (args.card != "Model" or args.device != "cpu"):
