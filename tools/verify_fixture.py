@@ -71,6 +71,8 @@ def verify(out, revision="HEAD", wheelhouse=None):
     out.mkdir(parents=True)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    env["PYTHONNOUSERSITE"] = "1"
     env["PRIMA_SOURCE_ROOT"] = str(out / "absent-upstream")
     commands = []
 
@@ -112,16 +114,23 @@ def verify(out, revision="HEAD", wheelhouse=None):
     commit = run("revision", "git", "rev-parse", "--verify", f"{revision}^{{commit}}").decode().strip()
     run("worktree-status", "git", "status", "--short")
     source = export("candidate", commit)
+    env["PRIMA_PROJECT_ROOT"] = str(source)
+    check(subprocess.run(["git", "cat-file", "-e", f"{BASELINE}^{{commit}}"], cwd=ROOT).returncode == 0,
+          f"historical fixture baseline {BASELINE} is missing; fetch full main history or import an authorized Git bundle")
     baseline = export("baseline", BASELINE)
     run("create-venv", sys.executable, "-m", "venv", out / "venv")
     python = out / "venv" / "Scripts" / "python.exe"
     env["PATH"] = str(python.parent) + os.pathsep + env["PATH"]
     pip_options = ["--no-index", "--find-links", wheelhouse.resolve()] if wheelhouse else []
     run("interpreter", python, "-VV")
-    run("install-lock", python, "-m", "pip", "install", *pip_options, "-r", "requirements-dev.txt", cwd=source)
-    run("install-package", python, "-m", "pip", "install", *pip_options, "--no-build-isolation", ".[test]", cwd=source)
+    pip = (python, "-I", "-m", "pip", "--isolated", "--no-cache-dir", "--disable-pip-version-check", "install")
+    run("install-lock", *pip, *pip_options, "--only-binary=:all:", "-r", "requirements-dev.txt", cwd=source)
+    run("install-package", *pip, *pip_options, "--no-build-isolation", ".[test,report]", cwd=source)
     run("dependency-check", python, "-m", "pip", "check")
     run("installed-dependencies", python, "-m", "pip", "freeze")
+    run("installed-project", python, "-I", "-c",
+        "import sys, prima_act; from pathlib import Path; from prima_act.project import project_root; "
+        "assert Path(prima_act.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()); print(project_root())", cwd=out)
     for command in ("g++", "cmake", "ninja"):
         run(f"version-{command}", command, "--version")
     current_build = build("candidate", source, tests=True)

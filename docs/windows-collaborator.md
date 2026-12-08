@@ -77,6 +77,29 @@ registry and preparation from the pinned public WikiFactDiff release.
 
 ## Provision, run and recover
 
+To qualify the Windows controller without starting a model, download the
+locked controller wheels and then run either launcher against that wheelhouse.
+Use Windows PowerShell 5.1 with UCRT64 `g++.exe` and its runtime on `PATH`.
+
+```powershell
+$controller = (Resolve-Path .\.venv\Scripts\python.exe).Path
+$wheels = Join-Path $PWD 'runs\controller-wheels'
+& $controller -m pip download --only-binary=:all: --dest $wheels -r tools/requirements-windows-controller.txt
+& $controller tools/verify_wheelhouse.py $wheels tools/requirements-windows-controller.txt
+.\Run-QuickBenchmarks.ps1 -FixturesOnly -BudgetSeconds 840 -ControllerPython $controller -Wheelhouse $wheels
+.\Run-Benchmarks.ps1 -FixturesOnly -WallSeconds 840 -ControllerPython $controller -Wheelhouse $wheels
+```
+
+Check each exit code. The launchers retain B00 and B01 fixture receipts and
+the B03 race receipt with all 2,048 stress offers. B00 installs a noneditable
+wheel from a clean Git export and verifies the imported code and assets in
+its isolated environment. For an installed wheel used outside the checkout,
+set `PRIMA_PROJECT_ROOT` to the matching full checkout or Git export before
+using worker-backed operations. Protected operations also require the full
+clean Git checkout, an attested worker digest and an explicitly pinned native
+library. Set `PRIMA_NATIVE_LIBRARY` to an absolute DLL path for fixture runs
+that don't use a checkout build.
+
 Use the setup-only command now to check dependencies, the native Release
 DLL, the actual paid model callback and development data without entering
 the timed benchmark.

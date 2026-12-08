@@ -13,9 +13,11 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
         build: [Debug, Release]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
@@ -57,6 +59,40 @@ jobs:
           $env:PYTHONPATH = "$PWD/src"
           python -m pytest -q
           exit $LASTEXITCODE
+      - name: Verify both Windows launchers through offline B00, B01 and B03
+        if: runner.os == 'Windows' && matrix.build == 'Release'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$(Split-Path -LiteralPath $env:PRIMA_TEST_COMPILER);$env:PATH"
+          git cat-file -e 'b5ec46dc6809afebf80146a57592350099a1f377^{commit}'
+          if ($LASTEXITCODE) { throw 'Missing the historical fixture baseline. Fetch full main history.' }
+          $root = Join-Path $env:RUNNER_TEMP ('Fixture qualification ' + [char]0x00e9)
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $wheels = Join-Path $root 'wheels'
+          python -m pip download --only-binary=:all: -d $wheels -r tools/requirements-windows-controller.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/verify_wheelhouse.py $wheels tools/requirements-windows-controller.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m venv (Join-Path $root 'controller')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $controller = Join-Path $root 'controller/Scripts/python.exe'
+          & $controller -m pip install --no-index --find-links $wheels 'tokenizers==0.22.2'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\Run-QuickBenchmarks.ps1 -FixturesOnly -BudgetSeconds 840 -ControllerPython $controller -Wheelhouse $wheels -OutputRoot (Join-Path $root 'quick')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\Run-Benchmarks.ps1 -FixturesOnly -WallSeconds 840 -ControllerPython $controller -Wheelhouse $wheels -OutputRoot (Join-Path $root 'sequential')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($launcher in @('quick', 'sequential')) {
+            $run = Get-ChildItem -LiteralPath (Join-Path $root $launcher) -Directory | Select-Object -First 1
+            $fixture = if ($launcher -eq 'quick') { 'B00' } else { 'fixtures' }
+            $fixtureReceipt = Get-Content -Raw -LiteralPath (Join-Path $run.FullName "$fixture/receipt.json") | ConvertFrom-Json
+            if ($fixtureReceipt.fixtures.smoke.numerator -ne 3 -or $fixtureReceipt.fixtures.probe68.numerator -ne 1) {
+              throw "Unexpected B00/B01 fixture results under $launcher."
+            }
+            $race = Get-Content -Raw -LiteralPath (Join-Path $run.FullName 'B03/receipt.json') | ConvertFrom-Json
+            if ($race.matrix_conditions -ne 270 -or $race.stress.offered -ne 2048) { throw "Incomplete B03 under $launcher." }
+          }
   native-diagnostics:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

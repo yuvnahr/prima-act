@@ -150,6 +150,7 @@ def arguments():
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--profile", choices=("legacy-v1", "development-v2"), default="legacy-v1")
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument("--fixtures-only", action="store_true", help="run the complete B00/B01/B03 gate with no model work")
     parser.add_argument("--include-certificates", action="store_true", help="run the retrieval-invariance development panel")
     return parser
 
@@ -161,6 +162,8 @@ def supervise(argv):
         parser.error("quick benchmarks require Windows and a budget from 1 to 18000 seconds")
     if args.profile == "development-v2" and not args.include_certificates:
         parser.error("development-v2 requires the certificate panel")
+    if args.fixtures_only and (args.include_certificates or args.profile != "legacy-v1"):
+        parser.error("fixtures-only cannot be combined with a development profile or certificate work")
     entered = args.entered * NS // args.frequency
     clock = monotonic_clock(entered, args.boot_tick)
     deadline = entered + args.budget * NS
@@ -174,7 +177,8 @@ def supervise(argv):
         code = run_owned([args.controller, "-B", "-m", "prima_act.benchmarks.quick", *argv],
                          deadline - margin, args.run / "controller.log", clock=clock)
         if code == 0:
-            return int(json.loads(summary_path.read_bytes()).get("status") in {"partial_report", "partial_development"})
+            return int(json.loads(summary_path.read_bytes()).get("status") in {
+                "partial_report", "partial_development", "partial_fixtures"})
         reason = "deadline" if code is None else f"controller exit {code}"
     except KeyboardInterrupt:
         reason = "operator interrupt"

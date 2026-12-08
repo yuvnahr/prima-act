@@ -12,6 +12,8 @@ from .quick_plan import (CERT_STAGES, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATOR
 from .quick_process import NS, arguments, atomic_json, monotonic_clock, run_owned
 from .quick_inputs import sha
 
+FIXTURE_IDS = ("B00", "B01", "B03")
+
 
 def read(path):
     return json.loads(path.read_bytes())
@@ -40,11 +42,16 @@ class Scheduler:
         self.logs.mkdir()
         self.stages = STAGES + CERT_STAGES if getattr(args, "include_certificates", False) else STAGES
         self.v2 = getattr(args, "profile", None) == V2
+        fixtures_only = getattr(args, "fixtures_only", False)
         if self.v2:
             self.stages = V2_STAGES
+        if fixtures_only:
+            self.stages = tuple(stage for stage in STAGES if stage.id in FIXTURE_IDS)
         self.plan = dict(purpose="development_only", schema=1, id=self.run.name, seed=SEED,
                          budget_seconds=args.budget, finalization_reserve_seconds=self.reserve / NS,
                          short_conflict=False, stages=[forecast(stage, {}) for stage in self.stages])
+        if fixtures_only:
+            self.plan.update(purpose="fixture_gate", mandatory=list(FIXTURE_IDS))
         if getattr(args, "include_certificates", False):
             self.plan["certificate_panel"] = dict(id=PANEL, profile=PROFILE, version=1)
         if self.v2:
@@ -378,6 +385,17 @@ class Scheduler:
         self.checkpoint(status)
 
     def execute(self):
+        if getattr(self.args, "fixtures_only", False):
+            rows = self.forecast({})
+            if self.args.plan_only:
+                self.finish("plan_only")
+                return
+            controller = self.run_stage("Controller", self.py("", "--help"), 15)
+            self.short_cpu(rows, {"git": bool(shutil.which("git")), "compiler": bool(shutil.which("g++"))}, controller)
+            complete = all(self.rows[id]["status"] == "complete/audited" and self.rows[id]["coverage"] == "full"
+                           for id in FIXTURE_IDS)
+            self.finish("fixture_report" if complete else "partial_fixtures")
+            return
         state = self.input_state()
         if state:
             self.plan.update({key: state[key] for key in ("fingerprint", "hardware", "device", "available")})

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "repository": "yuvnahr/prima-act",
+  "remote_branch": "main",
+  "reviewed_revision": "eef231bf8f8b3cc96480764ac986ab448e6f467a",
+  "historical_fixture_baseline": "b5ec46dc6809afebf80146a57592350099a1f377",
+  "controls": {
+    "real_development_wall_limit_seconds": 3600,
+    "five_hour_authorized": false,
+    "protected_measurements_authorized": false,
+    "paid_cloud_authorized": false
+  },
+  "windows_controller": "CPython 3.14.8 x64",
+  "windows_worker_interpreter": "CPython 3.10.11 x64",
+  "b00_baseline": {
+    "command": "python tools/verify_fixture.py --wheelhouse $legacyWheelhouse --out $newPrivateOutput",
+    "exit_code": 1,
+    "passed": 320,
+    "failed": 5,
+    "failed_tests": [
+      "tests/test_benchmarks.py::test_natural_replay_validates_original_time_and_regenerates_paired_tables",
+      "tests/test_final_power.py::test_final_release_rejects_a_resealed_unreaped_simulation",
+      "tests/test_final_power.py::test_final_release_rejects_a_resealed_guarded_v3_smoke_claim",
+      "tests/test_final_power.py::test_final_release_rejects_a_resealed_versionqa_domain_swap",
+      "tests/test_final_power.py::test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data"
+    ],
+    "focused_baseline_controls": {
+      "selector": "operating or final_release or natural_replay_validates_original_time",
+      "source_import_only": {"passed": 1, "failed": 4},
+      "plotting_only": {"passed": 4, "failed": 1}
+    }
+  }
+}

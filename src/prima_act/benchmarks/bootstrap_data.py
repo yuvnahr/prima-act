@@ -223,7 +223,9 @@ def main():
         host = hardware()
         require(host["ram_available_bytes"] >= 4 * 1024**3, "need at least 4 GiB of available host memory")
         library_sha = file_hash(args.library)
-        project = Path(__file__).resolve().parents[3]
+        from ..project import project_root
+
+        project = project_root()
         pinned_code = [*sorted((project / "src/prima_act").rglob("*.py")), project / "tools/model_worker.py"]
         installed = {}
         for key in ("controller", "worker"):

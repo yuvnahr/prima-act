@@ -170,6 +170,12 @@ try {
     }
     if ($Wheelhouse) { $Wheelhouse = Resolve-PrimaPath $Wheelhouse }
     if ($WorkerWheelhouse) { $WorkerWheelhouse = Resolve-PrimaPath $WorkerWheelhouse }
+    if (-not $Wheelhouse) {
+        $Wheelhouse = Join-Path $cache 'wheelhouse'
+        $oldWheels = Join-Path $root 'runs/followup-wheelhouse'
+        if ($Offline -and (Test-Path -LiteralPath $oldWheels -PathType Container) -and
+            -not (Test-Path -LiteralPath $Wheelhouse -PathType Container)) { $Wheelhouse = $oldWheels }
+    }
     $controllerLock = Join-Path $root 'tools/requirements-windows-controller.txt'
     $workerLock = Join-Path $root 'tools/requirements-windows-worker.txt'
     $receipt.controller = Get-PrimaEnvironment '.venv' '14' $Python314 $controllerLock '' $Wheelhouse
@@ -188,22 +194,11 @@ try {
         if ($LASTEXITCODE) { throw 'The pinned Torch worker cannot access CUDA. Check the NVIDIA driver and CUDA_VISIBLE_DEVICES.' }
     }
 
-    if (-not $Wheelhouse) {
-        $Wheelhouse = Join-Path $cache 'wheelhouse'
-        $oldWheels = Join-Path $root 'runs/followup-wheelhouse'
-        if ($Offline -and (Test-Path -LiteralPath $oldWheels -PathType Container) -and
-            -not (Test-Path -LiteralPath $Wheelhouse -PathType Container)) { $Wheelhouse = $oldWheels }
-    }
     if (-not $Offline) {
         Invoke-Required $controller @('-m', 'pip', 'download', '--only-binary=:all:', '--retries', '2',
-            '--dest', $Wheelhouse, '-r', (Join-Path $root 'requirements-dev.txt'))
+            '--dest', $Wheelhouse, '-r', $controllerLock)
     }
-    $wheelNames = @(Get-ChildItem -LiteralPath $Wheelhouse -File -Filter '*.whl' | ForEach-Object Name)
-    foreach ($line in Get-Content -LiteralPath (Join-Path $root 'requirements-dev.txt')) {
-        $package, $version = $line -split '=='
-        $stem = ($package -replace '[-_.]+','_') + '-' + $version + '-'
-        if (-not ($wheelNames -like "$stem*")) { throw "B00 wheelhouse is missing $line. Populate it or rerun online." }
-    }
+    Invoke-Required $controller @((Join-Path $root 'tools/verify_wheelhouse.py'), $Wheelhouse, $controllerLock)
     $receipt.wheelhouse = $Wheelhouse
 
     if ($Library) {

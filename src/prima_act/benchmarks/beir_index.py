@@ -236,7 +236,9 @@ def main():
     archive, split, records, questions, _ = beir_development(args.data, args.name, {"panels": None}, 3 if diverse else 1,
                                                               defer_qrels=True)
     archive_sha256 = file_hash(archive)
-    script = args.worker_script or Path(__file__).resolve().parents[3] / "tools/model_worker.py"
+    from ..project import project_root
+
+    script = args.worker_script or project_root() / "tools/model_worker.py"
     check = read_json(args.model_check.read_bytes()) if args.model_check else None
     if check:
         require(check["status"] == "model_callbacks_verified" and file_hash(script) == check["model"]["worker_sha256"],

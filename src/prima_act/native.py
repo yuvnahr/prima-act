@@ -96,7 +96,9 @@ class Native:
         if path is None:
             path = os.environ.get("PRIMA_NATIVE_LIBRARY")
         if path is None:
-            build = Path(__file__).resolve().parents[2] / "build"
+            from .project import project_root
+
+            build = project_root() / "build"
             names = ("prima_act_native.dll", "libprima_act_native.dll",
                      "libprima_act_native.so", "libprima_act_native.dylib")
             path = next((folder / name for folder in (build / "Release", build)

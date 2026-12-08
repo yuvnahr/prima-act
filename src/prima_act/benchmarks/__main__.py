@@ -9,6 +9,7 @@ from time import process_time_ns
 from uuid import uuid4
 
 from ..native import Native
+from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from .cells import run_primary, score_cell, seal, verify_cell
 from .components import BEIR_PROFILES, beir_inputs, correction_panel, hotpot_panel, retrieval_panel
@@ -59,7 +60,7 @@ def authorize_protected(args):
                "natural": "B12", "calibrate": "Calibration"}
     if name not in cohorts or name == "musique" and args.retained_train or name == "paired-study" and args.plan_only:
         return
-    project = Path(__file__).resolve().parents[3]
+    project = project_root()
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
     require(not subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=project), "protected work requires clean source")
     approved, root = open_attestation(args.study_attestation, args.study_attestation_sha256, source)
@@ -238,7 +239,7 @@ def inference_scope(args, binding, name):
 
 
 def serving_worker(args, manifest=None, *, script=None):
-    script = script or Path(__file__).resolve().parents[3] / "tools" / "model_worker.py"
+    script = script or project_root() / "tools/model_worker.py"
     log = args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
     return Worker(args.worker_python.resolve(), script, manifest or args.models, log, args.device)
 

@@ -206,10 +206,11 @@ def main():
 
 
 def execute(options, deadline):
+    from ..project import project_root
     from .research_assurance import open_attestation
     from .research_workflow import STAGES, assess
 
-    project = Path(__file__).resolve().parents[3]
+    project = project_root()
     output = options.output.resolve()
     path = output / "public-inputs.json"
     workflow = output / "readiness.json"
