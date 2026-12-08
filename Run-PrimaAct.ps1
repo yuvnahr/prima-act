@@ -45,7 +45,15 @@ try {
     if ($Mode -in @('Run', 'Resume') -and $RunPath) {
         $watchdog = @('-B', '-m', 'prima_act.benchmarks.campaign_watchdog', '--controller', $python,
             '--run-path', [IO.Path]::GetFullPath($RunPath), '--entered-ns', "$enteredNs", '--boot-tick', "$tick",
-            '--budget-seconds', "$BudgetSeconds", '--')
+            '--budget-seconds', "$BudgetSeconds")
+        if ($Profile -eq 'qualification-v3') {
+            $watchdog += '--qualification'
+            if ($Mode -eq 'Resume') {
+                $watchdog += '--resume'
+                if ($TrustedDigest) { $watchdog += @('--previous-watchdog', $TrustedDigest) }
+            }
+        }
+        $watchdog += '--'
         $arguments = $watchdog + $arguments[3..($arguments.Count - 1)]
     }
     # Preserve the controller's exit code when Windows PowerShell captures native stderr.

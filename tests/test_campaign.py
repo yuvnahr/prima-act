@@ -12,7 +12,7 @@ from prima_act.benchmarks.campaign import (BEIR_WIRE, BEIR_WIRE_PATHS, DEVELOPME
                                             PRIVATE_REPLAY, RELEASE_PIN, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
                                             route_receipt, verify_qualification)
-from prima_act.benchmarks.campaign_watchdog import supervise
+from prima_act.benchmarks.campaign_watchdog import qualification_history, supervise
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.paired_inventory import durable_json
 from prima_act.benchmarks.protected_admission import GATES, cases, probe, verify
@@ -258,6 +258,61 @@ def test_qualification_stops_before_next_stage_if_worker_cleanup_is_unverified(t
     assert result["state"] == "failed" and result["counts"]["FAILED"] == 1
     failed, = (row for row in result["rows"] if row["status"] == "FAILED")
     assert failed["resources"]["remaining_job_processes"] == 1
+
+
+def test_resume_preserves_interrupted_stage_and_only_starts_untouched_routes(tmp_path, monkeypatch):
+    now = [0]
+    out = tmp_path / "qualification"
+    gate = "Protected calibration and confirmation"
+    monkeypatch.setattr("prima_act.benchmarks.campaign.merge_identity", lambda root: {"revision": "pinned"})
+
+    def interrupted(argv, _deadline, _log, *, usage, **kwargs):
+        assert argv[3] == "race"
+        (out / "stop.request").touch()
+        now[0] = NS
+        usage["remaining_job_processes"] = 0
+        return None
+
+    assert qualify(0, ROOT, out, {}, 120, routes=["B03", gate], clock=lambda: now[0], launch=interrupted) == EXIT_TIMEOUT
+    plan_pin = file_hash(out / "plan.json")
+    watchdog = dict(log="resume.log", qualification=dict(
+        prior_elapsed_ns=3 * NS, original_budget_seconds=120, previous_status_sha256=file_hash(out / "status.json")))
+
+    def finish(argv, _deadline, _log, *, usage, **kwargs):
+        assert argv[3] == "prima_act.benchmarks.protected_admission"
+        dest = out / gate
+        dest.mkdir()
+        checks = {name: dict(argv=args, exit_code=1, denial=reason) for name, args, _, reason in cases(gate, dest)}
+        write_json(dest / "receipt.json", dict(schema=1, route=gate, checks=checks))
+        now[0] += NS
+        usage["remaining_job_processes"] = 0
+        return 0
+
+    with pytest.raises(ValueError, match="exceeds the original"):
+        qualify(now[0], ROOT, out, {}, 118, watchdog=watchdog, clock=lambda: now[0], launch=finish)
+    assert qualify(now[0], ROOT, out, {}, 117, watchdog=watchdog, clock=lambda: now[0], launch=finish) == EXIT_INCOMPLETE
+    state = verify_qualification(ROOT, out)
+    assert state["budget_seconds"] == 120 and state["elapsed_ns"] == 4 * NS
+    assert state["counts"]["PARTIAL"] == state["counts"]["NEGATIVE_GATE_ONLY"] == 1
+    assert file_hash(out / "plan.json") == plan_pin
+    assert (out / "resume.log.stop-request").is_file()
+
+
+def test_watchdog_history_refuses_rollback_and_unverified_cleanup(tmp_path):
+    root = tmp_path / "initial.json"
+    base = dict(state="exited", budget_seconds=120, elapsed_ns=5 * NS, process_tree={"remaining_job_processes": 0})
+    identity = dict(original_budget_seconds=120, prior_elapsed_ns=0, previous_sha256=None)
+    write_json(root, base | {"qualification": identity})
+    first = file_hash(root)
+    next_path = tmp_path / "next.json"
+    next_row = base | dict(budget_seconds=115, qualification=identity | dict(prior_elapsed_ns=5 * NS, previous_sha256=first))
+    write_json(next_path, next_row)
+    assert qualification_history(tmp_path, file_hash(next_path))[:2] == (120, 10 * NS)
+    with pytest.raises(ValueError, match="unbound attempt"):
+        qualification_history(tmp_path, first)
+    durable_json(next_path, next_row | {"process_tree": {"remaining_job_processes": 1}})
+    with pytest.raises(ValueError, match="wall and cleanup"):
+        qualification_history(tmp_path, file_hash(next_path))
 
 
 def test_low_disk_refuses_qualification_before_creating_run_directory(tmp_path):

@@ -26,6 +26,15 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 
 The timed entry point also owns the entire Windows controller process tree. It records the controller log, elapsed wall, exit and observed cleanup in a sibling `<run>.watchdog` directory. Use that receipt when `status.json` has an unfinished stage or is absent after a hard stop. For paired recovery, supply the independently retained checkpoint before allocating more time.
 
+To resume qualification after an interruption, retain the SHA-256 of the terminal watchdog receipt independently and keep the full watchdog directory. Reuse the original configuration and clean checkout. This applies to runs created with the attempt history. The controller charges all prior attempt time against the original cap and verifies cleanup before continuing. A stage that had already started stays in the evidence as partial or failed. Use a separate named follow-up to retry that stage.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Resume -Profile qualification-v3 -Config .\operator.local.json `
+    -RunPath $fixtureRun -TrustedDigest $previousWatchdogSha256
+```
+
+Repeating the previously authorized `-EnableFiveHour` switch is required when resuming an original budget above 900 seconds. If the terminal watchdog receipt could not verify cleanup, retain the run and its partial evidence.
+
 To verify the local CUDA route configuration without starting inference, first capture the worker profile as described in [crossed registration](paired-registration.md). Use the complete previously exposed input from the `final-development-v1` profile and confirm the planned nine-cell sample.
 
 ```powershell

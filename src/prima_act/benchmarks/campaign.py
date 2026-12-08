@@ -15,6 +15,7 @@ from ..project import project_root
 from ..wire import digest, encode, read_json, require
 from .beir_audit import qualification_spot
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
+from .campaign_watchdog import qualification_history
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
@@ -517,14 +518,22 @@ def merge_qualification(root, runs, pins):
                 and status.get("plan_sha256") == digest(plan_raw), "qualification merge needs a terminal, wall-bounded pinned plan")
         exit_code = {"incomplete": EXIT_INCOMPLETE, "failed": EXIT_FAILED, "interrupted": EXIT_TIMEOUT}[status["state"]]
         watchdog = []
-        for path in out.with_name(out.name + ".watchdog").glob("*.json"):
+        directory = out.with_name(out.name + ".watchdog")
+        for path in directory.glob("*.json"):
             raw = path.read_bytes()
             terminal = read_json(raw)
-            if (terminal["state"] == "exited" and terminal["exit_code"] == exit_code
-                    and terminal["budget_seconds"] == status["budget_seconds"]
-                    and status["elapsed_ns"] <= terminal["elapsed_ns"] <= status["budget_seconds"] * NS
-                    and terminal["process_tree"]["remaining_job_processes"] == 0):
-                watchdog.append(digest(raw))
+            if terminal["state"] != "exited" or terminal["exit_code"] != exit_code:
+                continue
+            head = digest(raw)
+            if "qualification" in terminal:
+                if terminal.get("status_sha256") == pin:
+                    original, spent, _ = qualification_history(directory, head)
+                    if original == status["budget_seconds"] and status["elapsed_ns"] <= spent:
+                        watchdog.append(head)
+            elif (terminal["budget_seconds"] == status["budget_seconds"]
+                  and status["elapsed_ns"] <= terminal["elapsed_ns"] <= status["budget_seconds"] * NS
+                  and terminal["process_tree"]["remaining_job_processes"] == 0):
+                watchdog.append(head)
         require(len(watchdog) == 1, "qualification merge requires one matching watchdog receipt with verified cleanup")
         plan = read_json(plan_raw)
         provenance = plan.get("merge_identity")
@@ -550,26 +559,54 @@ def merge_qualification(root, runs, pins):
                 qualification_launch_readiness="PARTIAL")
 
 
-def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned):
+def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned, watchdog=None):
+    attempt = watchdog["qualification"] if watchdog else {}
+    spent = attempt.get("prior_elapsed_ns", 0)
+    original = attempt.get("original_budget_seconds", budget)
+    previous = attempt.get("previous_status_sha256")
+    require(0 < budget * NS <= original * NS - spent, "qualification attempt exceeds the original wall budget")
     deadline = entered + budget * NS
-    plan = qualification_plan(root, out, paths, budget, routes)
+    if previous:
+        prior = verify_qualification(root, out, previous)
+        require(prior["state"] in {"interrupted", "failed", "running"}, "qualification has no interrupted work to resume")
+        earlier = read_json((out / "plan.json").read_bytes())
+        routes = earlier["requested_followup_routes"]
+    plan = qualification_plan(root, out, paths, original, routes)
     require(plan["launch_readiness"] != "BLOCKED", "output volume lacks the configured qualification disk headroom")
     plan["merge_identity"] = merge_identity(root)
-    out.mkdir(parents=True)
+    if (library := paths.get("native_library")) and library.is_file():
+        plan["native_library_sha256"] = file_hash(library)
+    if not previous:
+        out.mkdir(parents=True)
     with study_lock(out):
-        durable_json(out / "plan.json", plan)
-        plan_sha256 = file_hash(out / "plan.json")
+        plan_path = out / "plan.json"
+        if previous:
+            require(plan["merge_identity"] is not None
+                    and all(value == earlier.get(key) for key, value in plan.items() if key != "available_output_bytes"),
+                    "qualification resume changed the planned routes, assets, source or host")
+            rows = prior["rows"]
+            for row in rows:
+                if row["status"] == "RUNNING":
+                    row.update(status="PARTIAL", reason="prior controller stopped before a terminal receipt")
+            stop_file = out / "stop.request"
+            if stop_file.exists():
+                stop_file.rename(out / (f"{watchdog['log']}.stop-request"))
+        else:
+            durable_json(plan_path, plan)
+            rows = plan["rows"]
+        plan_sha256 = file_hash(plan_path)
         stop = deadline - plan["finalization_reserve_seconds"] * NS
         status = out / "status.json"
-        rows = plan["rows"]
         stages = {row["route"]: row for row in rows}
         code = EXIT_INCOMPLETE
 
         def checkpoint(state):
             observed = sum(row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"} for row in rows)
-            durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=budget,
+            elapsed = clock() - entered
+            durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=original,
                                      plan_sha256=plan_sha256,
-                                     elapsed_ns=clock() - entered, rows=rows, counts=dict(Counter(row["status"] for row in rows)),
+                                     elapsed_ns=spent + elapsed, session_elapsed_ns=elapsed, rows=rows,
+                                     counts=dict(Counter(row["status"] for row in rows)),
                                      requested_followup_routes=plan["requested_followup_routes"],
                                      parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
                                                  audited_samples={row["route"]: row["tested_variant"] for row in rows
@@ -587,6 +624,8 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 break
             route, command = row["route"], row.get("command")
             if row.get("depends_on") == "B00":
+                if row["status"] == "FIXTURE_ONLY":
+                    continue
                 fixture = stages["B00"]
                 if fixture["status"] == "FIXTURE_ONLY":
                     row.update(status="FIXTURE_ONLY", receipt=fixture["receipt"], receipt_sha256=fixture["receipt_sha256"])
@@ -651,6 +690,7 @@ def main(argv=None):
     parser.add_argument("--session-digest", action="append", default=[])
     parser.add_argument("--entered-ns", type=int)
     parser.add_argument("--boot-tick", type=int)
+    parser.add_argument("--watchdog-receipt", type=Path)
     args = parser.parse_args(argv)
     try:
         require(args.budget_seconds > 0 and (args.profile == FINAL or args.budget_seconds <= FIVE_HOURS),
@@ -699,13 +739,23 @@ def main(argv=None):
                 result = (final_plan(root, paths) if args.profile == FINAL
                           else qualification_plan(root, out, paths, args.budget_seconds, args.route))
             else:
-                require(args.mode == "run", "this operation requires a final paired campaign or a new qualification run")
-                require(os.name == "nt" and args.run_path, "qualification execution needs Windows and an explicit new run directory")
-                require(args.budget_seconds <= 900 or args.enable_five_hour,
+                require(args.mode in {"run", "resume"}, "this operation requires a final paired campaign or qualification run")
+                require(os.name == "nt" and args.run_path, "qualification execution needs Windows and an explicit run directory")
+                watchdog = None
+                if args.watchdog_receipt:
+                    require(args.watchdog_receipt.resolve().parent == out.with_name(out.name + ".watchdog"),
+                            "qualification watchdog receipt is outside the run's watchdog directory")
+                    watchdog = read_json(args.watchdog_receipt.read_bytes())
+                    require(watchdog["state"] == "starting", "qualification watchdog is not active")
+                resume = watchdog and watchdog["qualification"]["previous_sha256"] is not None
+                require((args.mode == "resume") == bool(resume), "qualification resume requires the original watchdog history")
+                original = watchdog["qualification"]["original_budget_seconds"] if watchdog else args.budget_seconds
+                require(original <= 900 or args.enable_five_hour,
                         "qualification above 900 seconds requires explicit five-hour authorization")
                 start = args.entered_ns if args.entered_ns is not None else entered
                 clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
-                return qualify(start, root, out, paths, args.budget_seconds, routes=args.route, clock=clock)
+                budget = watchdog["budget_seconds"] if watchdog else args.budget_seconds
+                return qualify(start, root, out, paths, budget, routes=args.route, clock=clock, watchdog=watchdog)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as err:
         print(str(err), file=sys.stderr)
