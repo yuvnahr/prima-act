@@ -8,6 +8,7 @@ import pytest
 from prima_act.benchmarks.campaign import EXIT_INCOMPLETE, EXIT_TIMEOUT, coverage, final_plan, qualification_plan, qualify
 from prima_act.benchmarks.campaign_watchdog import supervise
 from prima_act.benchmarks.data import write_json
+from prima_act.benchmarks.paired_inventory import durable_json
 from prima_act.benchmarks.quick_process import NS
 from prima_act.wire import read_json
 
@@ -47,6 +48,10 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path):
     assert paired["command"][paired["command"].index("--seconds") + 1] == "900"
     assert paired["tested_variant"] == {"edit": "changing", "histories": 1, "load_levels": 1, "deadline_levels": 1}
     assert plan["launch_readiness"] == "PARTIAL"
+    short = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 900)
+    paired, = (row for row in short["rows"] if row["route"] == "Crossed paired-study")
+    assert paired["status"] == "NOT_RUN" and paired["allocated_seconds"] == 765
+    assert paired["command"][paired["command"].index("--seconds") + 1] == "750"
 
 
 def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_status(tmp_path):
@@ -84,6 +89,23 @@ def test_low_disk_refuses_qualification_before_creating_run_directory(tmp_path):
     with pytest.raises(ValueError, match="qualification disk headroom"):
         qualify(0, ROOT, out, {"minimum_output_free_bytes": 10 ** 20}, 100, clock=lambda: 0)
     assert not out.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows readers can deny a pending file replacement")
+def test_durable_checkpoint_survives_a_concurrent_status_reader(tmp_path, monkeypatch):
+    path = tmp_path / "status.json"
+    durable_json(path, {"state": "running"})
+    with path.open("rb") as current:
+        def release(_delay):
+            assert not current.closed
+            assert read_json(current.read()) == {"state": "running"}
+            current.close()
+
+        monkeypatch.setattr("prima_act.benchmarks.quick_process.sleep", release)
+        durable_json(path, {"state": "incomplete"})
+        assert current.closed
+    assert read_json(path.read_bytes()) == {"state": "incomplete"}
+    assert list(tmp_path.iterdir()) == [path]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="campaign watchdog owns a Windows Job Object")

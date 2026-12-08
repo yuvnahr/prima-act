@@ -121,10 +121,12 @@ def qualification_plan(root, out, paths, budget):
                        evidence_class="shipped fixtures", allocated_seconds=0)
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
-            command = [sys.executable, root / "tools/rehearse_local_paired.py", "--out", out / "paired-rehearsal", "--seconds", 900]
+            seconds = 750 if budget <= 900 else 900
+            command = [sys.executable, root / "tools/rehearse_local_paired.py", "--out", out / "paired-rehearsal",
+                       "--seconds", seconds]
             for key, path in sorted(inputs.items()):
                 command.extend(("--" + key.replace("_", "-"), path))
-            row.update(command=None if missing else list(map(str, command)), allocated_seconds=915,
+            row.update(command=None if missing else list(map(str, command)), allocated_seconds=seconds + 15,
                        status="BLOCKED" if missing else "NOT_RUN", reason=", ".join(missing) if missing else None,
                        evidence_class="real previously exposed local CUDA sample", planned_arms=9,
                        tested_variant=dict(edit="changing", histories=1, load_levels=1, deadline_levels=1))
@@ -145,7 +147,7 @@ def qualification_plan(root, out, paths, budget):
     for row in eligible:
         charge = row["allocated_seconds"]
         if charge > remaining:
-            row.update(status="OMITTED_BUDGET", reason="complete fixture workload exceeds this session's available wall")
+            row.update(status="OMITTED_BUDGET", reason="complete workload exceeds this session's available wall")
             overflow.append(row["route"])
         else:
             remaining -= charge
@@ -272,6 +274,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                     row.update(status="FIXTURE_ONLY", receipt=fixture["receipt"], receipt_sha256=fixture["receipt_sha256"])
                 else:
                     row.update(status="BLOCKED", reason="B00 never produced an audited fixture receipt")
+                checkpoint("running")
             elif command and row["status"] == "NOT_RUN":
                 start = clock()
                 work_ns = int(row["allocated_seconds"] * NS)
@@ -303,7 +306,7 @@ def qualify(entered, root, out, paths, budget, *, clock=perf_counter_ns, launch=
                     if code != EXIT_TIMEOUT:
                         code = EXIT_FAILED
                 row["elapsed_ns"] = clock() - start
-            checkpoint("running")
+                checkpoint("running")
         checkpoint("interrupted" if code == EXIT_TIMEOUT else "incomplete")
     return EXIT_TIMEOUT if clock() >= deadline else code
 

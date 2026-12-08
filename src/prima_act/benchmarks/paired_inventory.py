@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from ..wire import digest, encode, read_json, require
 from .data import file_hash
+from .quick_process import replace_pending
 
 
 PIN = re.compile(r"[0-9a-f]{64}")
@@ -18,7 +19,7 @@ def durable_json(path, value):
         stream.write(encode(value))
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    replace_pending(temporary, path)
 
 
 def path_pair(out, anchor):

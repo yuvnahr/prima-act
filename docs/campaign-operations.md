@@ -31,6 +31,8 @@ To verify the local CUDA route configuration without starting inference, first c
     --worker-python $workerPython --models $models --library $library --out $newPrivateSample --seconds 900 --plan-only
 ```
 
+On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal` inputs configured. The planner gives the entire nine-policy block up to 750 seconds plus 15 seconds for the adapter. The nine offer windows still total 675 seconds. The plan may defer the sample when earlier admitted routes leave too little time. Inspect its row before starting.
+
 ## Phase D paired measurement and private return
 
 Follow [crossed registration](paired-registration.md) and obtain the exact independently authorized inputs. Add a `paired` object to the local config carrying `public`, `truth`, `registration`, `worker_python`, `models`, `library`, `device`, `study_attestation`, `study_attestation_sha256`, `exposure_registry`, `development_use_journal` and `execution_anchor`. Select `$run`, `$allocationSeconds`, `$privateZip` and `$restoredPath` from the approved plan.

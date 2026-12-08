@@ -34,6 +34,11 @@ def atomic_json(path, data):
 def atomic_text(path, text):
     pending = path.with_name(f".{path.name}.{uuid4().hex}.partial")
     pending.write_text(text, encoding="utf-8")
+    replace_pending(pending, path)
+
+
+def replace_pending(pending, path):
+    # A Windows status reader can temporarily deny replacement.
     for attempt in range(8):
         try:
             pending.replace(path)
