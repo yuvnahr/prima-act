@@ -41,6 +41,19 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 
 The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results. The final campaign plan preserves the other phases and dependencies, with integrated execution pending outside Phase D.
 
+Retain the machine-readable independent replay result and obtain a separate publication approval for the exact projection and replay digest. Use the closed report path printed by the audit, choosing `partial-report.json` for a legitimately partial study.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path src).Path
+& .\.venv\Scripts\python.exe -m prima_act.benchmarks.paired_exhibits `
+    --report $closedReport --offers (Join-Path $run 'offers.json') `
+    --independent-receipt $replayReceipt --independent-receipt-sha256 $trustedReplayDigest `
+    --publication-approval $publicationApproval --publication-approval-sha256 $trustedPublicationDigest `
+    --out $newCompactFolder
+```
+
+The paired compact output includes arm totals, oriented paired bounds, the depth interaction, the claim matrix and a vector figure. Separate natural, transfer and provider billing results remain unavailable in the paired compact output.
+
 ## Google Compute Engine preview
 
 Copy `configs/cloud-preview.example.json` to a private path. Replace illustrative placement, date, pricing, storage and budgets with approved values. Generate a local plan without calling Google Cloud.

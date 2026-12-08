@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "status": "partial engineering verification",
+  "baseline": "eef231bf8f8b3cc96480764ac986ab448e6f467a",
+  "verified_windows_fixtures": {
+    "revision": "bb26a2fb1b646b484631698df732ce04bcee6b28",
+    "source": "fresh remote checkout with spaces and Unicode",
+    "sequential_exit": 0,
+    "quick_exit": 0,
+    "isolated_tests_per_launcher": 328,
+    "smoke": [3, 8],
+    "probe68": [1, 5],
+    "race_matrix_conditions": 270,
+    "race_controls": 9,
+    "stress_offers": 2048,
+    "stress_publications_on_this_host": 256
+  },
+  "hosted_windows_linux_and_native": {
+    "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+    "status": "passed all five jobs",
+    "workflow": "https://github.com/yuvnahr/prima-act/actions/runs/47989476107",
+    "native_diagnostics": ["address sanitizer", "undefined behavior sanitizer", "GCC link-time ODR diagnostics"]
+  },
+  "exposed_cuda": {
+    "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+    "gpu": "NVIDIA GeForce GTX 1650",
+    "torch": "2.9.1+cu126",
+    "failed_profile_reserved_seconds": 65,
+    "successful_profile_wall_seconds": 38.311,
+    "successful_callback_wall_seconds": 104.425,
+    "conservative_cumulative_model_job_wall_seconds": 207.736,
+    "callback_scope": "one previously exposed offer",
+    "paid_reranker_pairs": 32,
+    "physical_reader_calls": 2,
+    "additional_verifier_callback_count": 1,
+    "production_paired_measurement": "NOT RUN"
+  },
+  "dedicated_development": {
+    "revision": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace",
+    "preflight": "PASS on the complete pinned previously exposed input",
+    "controlled_histories": 3,
+    "planned_arm_offers": 15,
+    "planned_seconds": 3070,
+    "required_outer_limit_seconds": 3450,
+    "measurement": "NOT RUN"
+  },
+  "short_qualification": {
+    "cap_seconds": 180,
+    "elapsed_seconds": 12.172,
+    "exit": 3,
+    "coverage": {"FIXTURE_ONLY": 3, "BLOCKED": 2, "NOT_RUN": 37, "OUTSIDE_APPROVED_SCOPE": 3},
+    "scope": "B03 and paired registration and recovery fixtures with no model inference"
+  },
+  "frozen_simulations": {
+    "status": "byte-identical CPU reproduction",
+    "guarded_v3_small_sha256": "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc",
+    "guarded_v3_shared_family_sha256": "269167d2cc398279eaa48b6d583047b273429eea7003c40e84f8a1c72b4fd031",
+    "scope": "historical synthetic planning"
+  },
+  "private_replay": {
+    "same_host": "replayed both historical projections, 135 members",
+    "independent_physical_host": "NOT RUN",
+    "paired_partial_return": "synthetic archive round trip, repeated restore, changed-byte refusal and production rejection of fixture authorization"
+  },
+  "no_create_cloud_preview": "synthetic calculator and command preview passed, no cloud API calls",
+  "five_hour_qualification": "NOT RUN",
+  "protected_measurement": "NOT RUN"
+}
