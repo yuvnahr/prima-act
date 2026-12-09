@@ -1925,7 +1925,26 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     assert file_hash(engine.output / "source-review.json") == protected_pin
     write_json(protected_run / "matrix.json", [dict(id="B12", status="partial")])
     campaign_report(protected_run, tmp_path / "protected-report")
+    from prima_act.benchmarks.approved_campaign import reproduce_natural
+
+    registration_file = tmp_path / "approved-registration.json"
+    write_json(registration_file, frozen)
+    audit_args = SimpleNamespace(public=approved_public, truth=approved_truth, registration=registration_file,
+                                 natural_review_manifest_sha256=protected_pin)
+    verified = reproduce_natural(engine.output, audit_args, complete=True)
+    assert verified["cells"] == 12 and set(verified["tracks"]) == {"natural", "accelerated"}
+    first = json.loads((engine.output / "grid.json").read_bytes())[0]
+    first_cell = engine.output / first["key"]
+    relocated = tmp_path / "interrupted-cell"
+    first_cell.rename(relocated)
+    partial = reproduce_natural(engine.output, audit_args, complete=False)
+    assert partial["status"] == "partial/audited" and partial["cells"] == 11
+    track = partial["tracks"][first["mode"]]
+    assert track["planned_offers"] - track["audited_offers"] == 1
+    relocated.rename(first_cell)
     (engine.output / "source-review.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="review import differs from the frozen"):
+        reproduce_natural(engine.output, audit_args, complete=True)
     with pytest.raises(ValueError, match="review import differs from the frozen"):
         campaign_report(protected_run, tmp_path / "edited-protected-report")
     (stage / "source-truth.json").write_bytes(b"{}")

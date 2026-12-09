@@ -48,7 +48,7 @@ OPERATIONS = {
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
 OFFLINE_REPLAY = {"protected-calibration", "B04-scifact", "B04-nfcorpus", "B04-fiqa",
-                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
+                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b", "B12"}
 
 
 def bindings(value, base):
@@ -305,6 +305,53 @@ def reproduce_hotpot(out, args, exposure, locked):
                 arms=result["evidence_arms"], comparisons=result["evidence_comparisons"])
 
 
+def reproduce_natural(out, args, *, complete):
+    from .cells import score_cell
+    from .natural import attribution_pin, natural_grid, natural_label, natural_tables
+    from .report import scored_receipt
+
+    frozen = read_json(args.registration.read_bytes())
+    public = args.public.read_bytes()
+    require(frozen["natural"]["public_sha256"] == digest(public)
+            and (out / "source-public.json").read_bytes() == public
+            and (out / "source-registration.json").read_bytes() == encode(frozen),
+            "natural capture does not use the approved public trace and registration")
+    require(file_hash(out / "source-review.json") == frozen["natural_review_sha256"] == args.natural_review_manifest_sha256,
+            "natural review import differs from the frozen digest")
+    dataset = read_json(public)
+    if pin := attribution_pin(dataset):
+        require(file_hash(out / "source-manifest.json") == pin, "natural attribution differs from the approved public trace")
+    grid, records = natural_grid(dataset, None, frozen, digest(public))
+    require((out / "grid.json").read_bytes() == encode(grid), "natural capture has a different approved offer grid")
+    truth = args.truth.read_bytes()
+    require(digest(truth) == frozen["natural"]["truth_sha256"], "natural truth differs from the frozen registration")
+    labels = read_json(truth)
+    natural_grid(dataset, labels, frozen, digest(public))
+    label = natural_label(labels)
+    if complete:
+        require((out / "source-truth.json").read_bytes() == truth, "natural capture has different reviewed truth")
+    verified, tracks = {}, {}
+    for spec in grid:
+        path = out / spec["key"]
+        track = tracks.setdefault(spec["mode"], dict(planned_offers=0, audited_offers=0, strict_successes=0))
+        track["planned_offers"] += len(spec["demands"])
+        seal_path = path / "sealed.json"
+        if not seal_path.is_file() and not complete:
+            continue
+        require((path / "inputs.json").read_bytes() == encode(spec), "natural cell input differs from the frozen grid")
+        score = (read_json((path / "score.json").read_bytes()) if complete else
+                 score_cell(path, records[spec["block"]], label, persist=False))
+        verified[spec["key"]] = (spec, score, file_hash(seal_path))
+        track["audited_offers"] += score["offered"]
+        track["strict_successes"] += score["successes"]
+    result = dict(status="complete/audited" if complete else "partial/audited", cells=len(verified),
+                  grid_sha256=file_hash(out / "grid.json"), tracks=tracks)
+    if complete:
+        rows, comparisons = natural_tables(out, scored_receipt(out / "receipt.json", verified), verified, frozen)
+        result.update(arms=rows, comparisons=comparisons)
+    return result
+
+
 def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
@@ -327,6 +374,8 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
         if receipt["exit_code"] == 0:
             require(result["status"] == "complete/audited" and result["full_cohort"],
                     "complete protected calibration lacks its full audited cohort")
+    elif spec.command == "natural":
+        result = reproduce_natural(evidence, parsed, complete=receipt["exit_code"] == 0)
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
         if spec.command == "musique":

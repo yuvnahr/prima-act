@@ -161,6 +161,8 @@ Generate a pending request on the intended clean Windows target. It provides the
 
 Phase C calibration and Phase F BEIR, HotpotQA, MuSiQue, VersionQA Software, VersionQA Legal and LongMemEval support offline score replay. Use the exact approved inputs and source revision, the retained run and its independently trusted status digest. Calibration replays retained logits and bounds any missing observations. BEIR rebuilds lexical controls, rankings, judgments and the timing ledger from the approved cohort and sealed capture. HotpotQA rebuilds both production corpora and the three packing comparisons from the pinned cohort and retained packing diagnostics. MuSiQue validates the pinned cohort and reruns the upstream scorer. The VersionQA and LongMemEval audit reuses the original schedule and scorer with sealed traces, compares each rebuilt artifact and reports the matched-family denominators and bounds. Put the output beside the archive on an approved private volume with room to rebuild the artifacts.
 
+The same Phase F replay accepts `-Operation B12`. A complete capture rebuilds the original and accelerated timing grids and paired contrasts from the exact independent review and trace. For an interrupted capture it verifies the original schedule and scores the sealed cells, leaving the remaining offers visible in each timing denominator.
+
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `
     -Config .\operator.local.json -RunPath $musiqueRun -TrustedDigest $trustedStatusDigest -Destination $offlineReplay

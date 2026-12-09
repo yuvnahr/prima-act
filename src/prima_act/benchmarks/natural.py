@@ -233,7 +233,8 @@ def natural_tables(directory, cells, verified, registration, *, historical_analy
         spec, score, _ = verified[cell["key"]]
         require(cell["track"] == spec["mode"], "natural receipt changes the assigned timing track")
         path = directory / cell["key"]
-        require(score_cell(path, records[spec["block"]], label) == score, "natural offline score changed on regeneration")
+        require(score_cell(path, records[spec["block"]], label, persist=False) == score,
+                "natural offline score changed on regeneration")
         trace = read_json((path / "trace.json").read_bytes())
         require(trace["observation_window_ns"] >= spec["source_window_ns"], "natural replay ended before its source window")
         arm = (spec["mode"], spec["arm_name"])
@@ -262,7 +263,7 @@ def natural_tables(directory, cells, verified, registration, *, historical_analy
                 conflict |= any(attempt["started_at"] <= edit["time"] <= attempt["checked_at"] for edit in intervening)
                 if attempt["outcome"] == "stale_frontier":
                     relevant = {labels[terminal["id"]]["reference_source"],
-                                *(span["source_id"] for span in attempt["approved"]["citations"])}
+                                *(span["source_id"] for span in (attempt["approved"] or {}).get("citations", ()))}
                     stats.update(invalidated_attempts=1,
                                  irrelevant_invalidations=all(pages[edit["event"]] not in relevant for edit in intervening))
             stats.update(offers_with_inflight_conflict=conflict)
