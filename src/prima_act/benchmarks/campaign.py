@@ -1291,6 +1291,9 @@ def main(argv=None):
                     return approved_campaign.run(start, root, out, result, args.budget_seconds, clock=clock)
         elif args.profile == FINAL and args.mode not in {"inventory", "plan", "stop"}:
             require(args.phase == "D", "this campaign entry point integrates execution for phase D")
+            if args.mode in {"run", "resume"}:
+                require(os.name == "nt" and args.enable_final_measurement,
+                        "protected campaign execution requires explicit owner enablement on Windows")
             return subprocess.run(paired_command(config(args.config), args), cwd=project_root()).returncode
         elif args.profile == FINAL and args.mode == "stop":
             require(args.run_path and (args.run_path / "grid.json").is_file(), "an initialized paired run is required")

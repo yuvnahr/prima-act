@@ -980,9 +980,11 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     monkeypatch.setattr(versionqa_sources, "verify_saved", lambda *_: dict(release="fixture-release", sha256=file_hash(mapping)))
 
     offline_replay = False
+    partial_replay = False
 
     def queries(*_, include_truth=True):
         if include_truth:
+            assert not partial_replay
             assert len(list((out / "traces").glob("*.json"))) == 10
             assert (out / "transfer-inference.json").is_file()
             return [question.copy()], {"q": "New option"}, Counter()
@@ -1015,6 +1017,23 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     assert rebuilt["status"] == "complete/audited" and rebuilt["cells"] == 10
     with pytest.raises(ValueError, match="approved schedule"):
         approved_campaign.reproduce_transfer(out, args, exposure, {"q": {"stream_after": ["document", "version"]}}, tmp_path)
+
+    partial_replay = True
+    partial = tmp_path / "interrupted-versionqa"
+    scope = {"q": {}}
+    prefix = approved_campaign.reproduce_transfer(partial, args, exposure, scope, tmp_path, complete=False)
+    assert prefix["retained_cells"] == 0 and prefix["public_grid_sha256"] is None
+    (partial / "traces").mkdir(parents=True)
+    (partial / "public-grid.json").write_bytes((out / "public-grid.json").read_bytes())
+    for row in result["rows"][:2]:
+        path = row["trace_path"]
+        (partial / path).write_bytes((out / path).read_bytes())
+    prefix = approved_campaign.reproduce_transfer(partial, args, exposure, scope, tmp_path, complete=False)
+    assert prefix["status"] == "partial/audited" and prefix["planned_cells"] == 10 and prefix["retained_cells"] == 2
+    assert prefix["planned_cases"] == prefix["planned_families"] == 1
+    assert [row["retained_offers"] for row in prefix["arms"]] == [1, 1] + [0] * 8
+    with pytest.raises(ValueError, match="approved schedule"):
+        approved_campaign.reproduce_transfer(partial, args, exposure, {"q": {"group": "other"}}, tmp_path, complete=False)
     write_json(out.parent / "matrix.json", [dict(id=out.name, status="partial")])
     campaign_report(out.parent, tmp_path / "report")
     tables = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]
@@ -1124,6 +1143,23 @@ def test_history_preserves_two_offers_in_one_approved_family(tmp_path):
     rebuilt = approved_campaign.reproduce_transfer(out, args, exposure, scope, tmp_path)
     assert rebuilt["status"] == "complete/audited" and rebuilt["cells"] == 8
     assert all(row["independent_groups"] == 1 and row["strict_delta_bounds"] == [-1, 1] for row in rebuilt["pairs"])
+    partial = tmp_path / "interrupted-history"
+    (partial / "traces").mkdir(parents=True)
+    (partial / "public-grid.json").write_bytes((out / "public-grid.json").read_bytes())
+    for row in result["rows"][:5]:
+        path = row["trace_path"]
+        (partial / path).write_bytes((out / path).read_bytes())
+    prefix = approved_campaign.reproduce_transfer(partial, args, exposure, scope, tmp_path, complete=False)
+    assert (prefix["planned_cases"], prefix["planned_families"], prefix["planned_cells"], prefix["retained_cells"]) == (2, 1, 8, 5)
+    assert [row["retained_offers"] for row in prefix["arms"]] == [2, 1, 1, 1]
+    full_prefix = approved_campaign.reproduce_transfer(out, args, exposure, scope, tmp_path, complete=False)
+    assert full_prefix["inference_sha256"] == file_hash(out / "transfer-inference.json")
+    path = partial / result["rows"][4]["trace_path"]
+    trace = json.loads(path.read_bytes())
+    trace["rows"][0]["outcome"] = "invented"
+    path.write_bytes(encode(trace))
+    with pytest.raises(ValueError, match="terminal metadata differs"):
+        approved_campaign.reproduce_transfer(partial, args, exposure, scope, tmp_path, complete=False)
     result["rows"][0]["published"] = True
     (out / "receipt.json").write_bytes(encode(result))
     with pytest.raises(ValueError, match="outputs differ"):

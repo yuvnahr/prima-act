@@ -120,10 +120,10 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 ```powershell
 .\Run-PrimaAct.ps1 -Mode InitializeAnchor -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
 # Set execution_anchor_sha256 in the local config from the independent checkpoint.
-.\Run-PrimaAct.ps1 -Mode Run -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds
+.\Run-PrimaAct.ps1 -Mode Run -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds -EnableFinalMeasurement
 .\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
 # For an interrupted run, obtain the latest checkpoint and a remaining approved allocation.
-.\Run-PrimaAct.ps1 -Mode Resume -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds
+.\Run-PrimaAct.ps1 -Mode Resume -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds -EnableFinalMeasurement
 .\Run-PrimaAct.ps1 -Mode CloseAndScore -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
 # Retain the new scoring closure checkpoint before export and restore.
 .\Run-PrimaAct.ps1 -Mode Export -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -Destination $privateZip
@@ -181,6 +181,8 @@ Phase C calibration and Phase F BEIR, HotpotQA, MuSiQue, VersionQA Software, Ver
 For an interrupted BEIR operation, offline replay retains the approved query and timing denominators, verifies the complete prefix and reports observed paid pairs and timings. The remaining work is unobserved and the report contains no judgment scores.
 
 For interrupted HotpotQA and MuSiQue operations, offline replay verifies the sealed trace prefix against the approved public inputs. It reports each HotpotQA track and packer's planned offers, or the MuSiQue pair denominator, alongside retained terminal outcomes. Judgment scores still require completed operations.
+
+For interrupted VersionQA and LongMemEval operations, offline replay reconstructs the approved query and revision order and checks each retained trace against its original request. The report keeps planned cases, families and per-arm offers, with publication and terminal observations restricted to the retained prefix.
 
 The same Phase F replay accepts `-Operation B12`. A complete capture rebuilds the original and accelerated timing grids and paired contrasts from the exact independent review and trace. For an interrupted capture it verifies the original schedule and scores the sealed cells, leaving the remaining offers visible in each timing denominator.
 

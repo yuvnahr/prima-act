@@ -512,6 +512,14 @@
       "missing_grid_clipped_write_and_substituted_trace_checked": true,
       "affected_windows_regression_tests_passed": 103
     },
+    "interrupted_transfer_reproduction": {
+      "scope": "synthetic approved-shape public schedules and local trace audit",
+      "retained_cells": {"VersionQA Software": 2, "VersionQA Legal": 2, "LongMemEval": 5},
+      "planned_cells": {"VersionQA Software": 10, "VersionQA Legal": 10, "LongMemEval": 8},
+      "changed_family_and_terminal_refused": true,
+      "phase_d_run_and_resume_require_explicit_owner_enablement": true,
+      "affected_windows_regression_tests_passed": 105
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",

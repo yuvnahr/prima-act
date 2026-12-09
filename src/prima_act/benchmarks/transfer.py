@@ -7,7 +7,7 @@ import re
 from time import perf_counter_ns
 
 from ..wire import digest, encode, read_json, require
-from .cells import seal
+from .cells import seal, sealed_trace_prefix
 from .data import connected_groups, file_hash, normalize, source, valid_citation, write_json
 from .datasets import parquet_records
 from .replay import run_trace
@@ -352,9 +352,13 @@ def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, str
                 version_filter=sorted(revisions), version_graph=last.get("version_graph"), stream_after=through, trace=trace)
 
 
+def transfer_trace_name(key):
+    return digest(encode(key)) + ".json"
+
+
 def retain_transfer_trace(out, row):
     trace = row.pop("trace")
-    filename = "traces/" + digest(encode([row["id"], row["track"], row["arm"]])) + ".json"
+    filename = "traces/" + transfer_trace_name((row["id"], row["track"], row["arm"]))
     path = out / filename
     require(not path.exists() or path.read_bytes() == encode(trace), "scoring changed the retained transfer trace")
     if not path.exists():
@@ -413,10 +417,40 @@ def transfer_capture(out, schedule, cells, replay):
             "retained transfer grid differs from the original approved schedule")
     captured = {}
     for key, row in zip(cells, receipt["rows"], strict=True):
-        name = "traces/" + digest(encode(list(key))) + ".json"
+        name = "traces/" + transfer_trace_name(key)
         require(row["trace_path"] == name, "noncanonical transfer capture path")
         captured[key] = row
     return captured
+
+
+def transfer_prefix(replay, schedule, cells, audit_cell):
+    grid = replay / "public-grid.json"
+    has_grid = grid.is_file()
+    if has_grid:
+        require(read_json(grid.read_bytes()) == dict(scope=schedule, cells=[list(key) for key in cells]),
+                "interrupted transfer grid differs from the original approved schedule")
+    traces = replay / "traces"
+    prefix = sealed_trace_prefix(traces, [transfer_trace_name(key) for key in cells] if has_grid else [])
+    planned = Counter((track, arm) for _, track, arm in cells)
+    families = {entry.get("group", key) for key, entry in schedule.items()}
+    outcomes, pins = defaultdict(Counter), []
+    for key, name in zip(cells, prefix):
+        filename = traces / name
+        raw = filename.read_bytes()
+        trace = read_json(raw)
+        audit_cell(key, trace)
+        terminal, = trace["rows"]
+        outcomes[key[1:]][terminal["outcome"]] += 1
+        pins.append(digest(raw))
+    grid_pin = file_hash(grid) if has_grid else None
+    inference = replay / "transfer-inference.json"
+    if inference.is_file():
+        require(len(prefix) == len(cells) and read_json(inference.read_bytes()) ==
+                dict(schema=1, grid_sha256=grid_pin, traces=pins), "interrupted transfer inference seal differs from its capture")
+    return dict(planned_cases=len(schedule), planned_families=len(families), planned_cells=len(cells), retained_cells=len(prefix),
+                public_grid_sha256=grid_pin, inference_sha256=file_hash(inference) if inference.is_file() else None,
+                arms=[dict(track=track, arm=arm, planned_offers=count, retained_offers=sum(outcomes[track, arm].values()),
+                           outcomes=dict(outcomes[track, arm])) for (track, arm), count in planned.items()])
 
 
 def transfer_labels(path):
@@ -504,15 +538,17 @@ def published_versionrag(raw, data, answers, queries, audited):
 
 
 def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None,
-                    panel_ids=None, public_schedule=None, replay=None):
+                    panel_ids=None, public_schedule=None, replay=None, partial=False):
     require(replay is None or (serving is None and public_schedule and panel_ids is None),
             "offline VersionQA scoring requires a sealed public schedule")
-    out.mkdir(parents=True)
-    (out / "traces").mkdir()
-    raw_files = {name: file_hash(Path(root) / name)
-                 for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv")}
-    annotation_pin = file_hash(annotations) if annotations is not None else None
-    comparison_pin = file_hash(versionrag_results) if versionrag_results is not None else None
+    require(not partial or replay is not None, "partial VersionQA audit requires retained evidence")
+    if not partial:
+        out.mkdir(parents=True)
+        (out / "traces").mkdir()
+        raw_files = {name: file_hash(Path(root) / name)
+                     for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv")}
+        annotation_pin = file_hash(annotations) if annotations is not None else None
+        comparison_pin = file_hash(versionrag_results) if versionrag_results is not None else None
     if public_schedule is None and panel_ids is not None:
         public_schedule = {key: {} for key in panel_ids}
     if public_schedule is None:
@@ -566,8 +602,6 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
             require(count > 0 and len(provided) <= count, "question budget would drop preregistered strict questions")
         queries = sorted(queries, key=lambda row: (public_schedule is None and row["id"] not in provided,
                          digest(encode([17, row["category"], row["id"]]))))[:count]
-    write_json(out / "sources.json", metadata)
-    write_json(out / "public-questions.json", [{key: value for key, value in row.items() if key != "group"} for row in queries])
     arms = arm_panel(registration)
     arms["local_version_graph"] = ARMS["B"] | {"retrieval": "hybrid"}
     graph = LocalVersionGraph(metadata)
@@ -581,8 +615,14 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
                             registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label,
                             version_filter=name == "version_hint_hybrid", captured=trace,
                             version_graph=graph if name == "local_version_graph" else None, public_scope=scope)
-        return retain_transfer_trace(out, dict(row, track=track, arm=name))
+        return row if partial else retain_transfer_trace(out, dict(row, track=track, arm=name))
 
+    if partial:
+        slots = {(query["id"], track, name): query for query, track, name in cells}
+        return transfer_prefix(replay, public_schedule, list(slots), lambda key, trace: run_cell(slots[key], *key[1:], trace=trace))
+
+    write_json(out / "sources.json", metadata)
+    write_json(out / "public-questions.json", [{key: value for key, value in row.items() if key != "group"} for row in queries])
     if public_schedule is not None:
         captured = transfer_capture(out, public_schedule, [(query["id"], track, name) for query, track, name in cells], replay)
         if replay is None:
@@ -677,15 +717,17 @@ def history_oracle(raw, cases):
 
 
 def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None,
-                  panel_ids=None, public_schedule=None, replay=None):
+                  panel_ids=None, public_schedule=None, replay=None, partial=False):
     require(replay is None or (serving is None and public_schedule and panel_ids is None),
             "offline LongMemEval scoring requires a sealed public schedule")
-    out.mkdir(parents=True)
-    (out / "traces").mkdir()
+    require(not partial or replay is not None, "partial LongMemEval audit requires retained evidence")
+    if not partial:
+        out.mkdir(parents=True)
+        (out / "traces").mkdir()
     raw_bytes = Path(raw).read_bytes()
     input_rows = read_json(raw_bytes)
-    annotation_pin = file_hash(annotations) if annotations is not None else None
-    oracle_pin = file_hash(oracle) if oracle is not None else None
+    annotation_pin = file_hash(annotations) if not partial and annotations is not None else None
+    oracle_pin = file_hash(oracle) if not partial and oracle is not None else None
     ids = [item["question_id"] for item in input_rows]
     if public_schedule is None and panel_ids is not None:
         public_schedule = {key: {} for key in panel_ids}
@@ -749,17 +791,24 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
         return question, retimed
 
     if public_schedule is not None:
+        def public_cell(records, demand, track, name, trace=None):
+            scope = public_schedule[demand["id"]]
+            question, _ = timed_question(demand, track, scope)
+            return transfer_case(records, question, None, serving, arms[name], registration["caps"],
+                                 registration["primary"]["deadline_ns"], stream=track == "stream", public_scope=scope, captured=trace)
+
         cells = [(demand["id"], track, name) for _, demand, _, _ in cases for track in ("static", "stream") for name in arms]
+        if partial:
+            by_id = {demand["id"]: (records, demand) for records, demand, _, _ in cases}
+            return transfer_prefix(replay, public_schedule, cells,
+                                   lambda key, trace: public_cell(*by_id[key[0]], *key[1:], trace=trace))
         captured = transfer_capture(out, public_schedule, cells, replay)
         if replay is None:
             for i, (records, demand, _, _) in enumerate(cases, 1):
                 print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
-                scope = public_schedule[demand["id"]]
                 for track in ("static", "stream"):
-                    question, _ = timed_question(demand, track, scope)
-                    for name, arm in arms.items():
-                        row = transfer_case(records, question, None, serving, arm, registration["caps"],
-                                            registration["primary"]["deadline_ns"], stream=track == "stream", public_scope=scope)
+                    for name in arms:
+                        row = public_cell(records, demand, track, name)
                         captured[demand["id"], track, name] = retain_transfer_trace(out, dict(row, track=track, arm=name))
         inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         labels, annotation_sha256 = transfer_labels(annotations)

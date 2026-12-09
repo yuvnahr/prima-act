@@ -72,6 +72,16 @@ def test_operator_schema_matches_registered_input_groups():
     assert set(properties["final_operations"]["properties"]) == approved_campaign.OPERATIONS.keys()
 
 
+@pytest.mark.parametrize("mode", ["run", "resume"])
+def test_paired_measurement_requires_explicit_owner_enablement(tmp_path, capsys, mode):
+    from prima_act.benchmarks import campaign
+
+    out = tmp_path / "paired"
+    assert campaign.main([mode, "--profile", campaign.FINAL, "--phase", "D", "--run-path", str(out)]) == campaign.EXIT_INVALID
+    assert "requires explicit owner enablement" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_reviewed_sample_plan_admits_whole_approved_groups_without_journaling(tmp_path, monkeypatch):
     from prima_act.benchmarks import campaign, quick_panels, reviewed_qualification
     from prima_act.wire import digest, encode

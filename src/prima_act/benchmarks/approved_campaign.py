@@ -252,25 +252,32 @@ def reproduce_musique(out, args, exposure, locked, *, complete=True):
     return dict(status="complete/audited", **result)
 
 
-def reproduce_transfer(out, args, exposure, schedule, scratch):
+def reproduce_transfer(out, args, exposure, schedule, scratch, *, complete=True):
     from tempfile import TemporaryDirectory
 
     from .transfer import history_panel, scoped_transfer_pairs, versionqa_panel
 
-    require(read_json((out / "exposure.json").read_bytes()) == transfer_exposure_receipt(args, exposure),
-            "transfer evidence differs from the authenticated exposure receipt")
+    receipt = out / "exposure.json"
+    if complete or receipt.is_file():
+        require(read_json(receipt.read_bytes()) == transfer_exposure_receipt(args, exposure),
+                "transfer evidence differs from the authenticated exposure receipt")
     settings = read_json(args.registration.read_bytes())
+
+    def panel(destination, *, partial=False):
+        options = dict(count=args.count, annotations=args.annotations, public_schedule=schedule, replay=out, partial=partial)
+        if args.command == "versionqa":
+            return versionqa_panel(args.dataset, destination, None, settings, legal=args.legal,
+                                   versionrag_results=args.versionrag_results, **options)
+        upstream = read_json(args.exposure.read_bytes()) if args.exposure else []
+        return history_panel(args.dataset, destination, None, settings, upstream=upstream, oracle=args.oracle, **options)
+
+    if not complete:
+        return dict(status="partial/audited", **panel(None, partial=True))
     expected = inventory(out)
     expected.pop("exposure.json")
     with TemporaryDirectory(prefix="prima-transfer-audit-", dir=scratch) as folder:
         replay = Path(folder) / "evidence"
-        options = dict(count=args.count, annotations=args.annotations, public_schedule=schedule, replay=out)
-        if args.command == "versionqa":
-            result = versionqa_panel(args.dataset, replay, None, settings, legal=args.legal,
-                                     versionrag_results=args.versionrag_results, **options)
-        else:
-            upstream = read_json(args.exposure.read_bytes()) if args.exposure else []
-            result = history_panel(args.dataset, replay, None, settings, upstream=upstream, oracle=args.oracle, **options)
+        result = panel(replay)
         require(inventory(replay) == expected, "offline transfer outputs differ from the sealed measurement")
     return dict(status="complete/audited", cases=len(schedule), cells=len(result["rows"]),
                 strict_offers=result["strict_offers"], pairs=list(scoped_transfer_pairs(result["rows"])),
@@ -551,8 +558,7 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     elif spec.command == "musique":
         result = reproduce_musique(evidence, parsed, exposure, locked, complete=receipt["exit_code"] == 0)
     else:
-        require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
-        result = reproduce_transfer(evidence, parsed, exposure, locked, scratch)
+        result = reproduce_transfer(evidence, parsed, exposure, locked, scratch, complete=receipt["exit_code"] == 0)
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)
