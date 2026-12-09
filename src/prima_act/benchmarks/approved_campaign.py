@@ -12,6 +12,7 @@ from .__main__ import (authorize_protected, freeze_registered_inputs, inference_
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .quick_process import NS, run_owned
+from .research_assurance import PIN
 
 
 APPROVAL = {"study_attestation", "study_attestation_sha256"}
@@ -594,7 +595,11 @@ def replay_retained(out, phase, name, authority, trusted, *, scratch=None):
         result = reproduce_musique(evidence, parsed, exposure, locked, complete=receipt["exit_code"] == 0)
     else:
         result = reproduce_transfer(evidence, parsed, exposure, locked, scratch, complete=receipt["exit_code"] == 0)
+    inputs = approved["plan"]["operations"][spec.command]["inputs"]
+    registration = file_hash(evidence / "registration.json") if spec.command == "freeze" else inputs.get("registration")
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
+                study=approved["plan"]["id"], purpose=plan["purpose"], scope=plan["scope"], registration_sha256=registration,
+                originating_state=receipt["state"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)
 
@@ -603,3 +608,43 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(trusted, "offline replay needs a trusted status digest")
     authority = replay_authority(out, phase, name, binding)
     return replay_retained(out, phase, name, authority, trusted, scratch=scratch)
+
+
+def merge_replays(paths, pins):
+    require(len(paths) == len(pins) >= 2 and len(set(pins)) == len(pins),
+            "named campaign merge requires distinct replay reports and their independently retained digests")
+    identity = registration = None
+    operations, retained = {}, set()
+    for path, pin in zip(paths, pins, strict=True):
+        raw = path.read_bytes()
+        require(digest(raw) == pin, "named replay differs from its trusted digest")
+        row = read_json(raw)
+        name = row["operation"]
+        state = row["originating_state"]
+        outcome = row["result"]["status"]
+        require(type(row["schema"]) is int and row["schema"] == 1 and row["mode"] == "offline-score-replay"
+                and name in OFFLINE_REPLAY and row["phase"] == OPERATIONS[name].phase
+                and row["purpose"] in {"estimation", "confirmation"} and type(row["study"]) is str and row["study"]
+                and (not OPERATIONS[name].confirmation or row["purpose"] == "confirmation")
+                and type(row["source_revision"]) is str and row["source_revision"] and type(row["scope"]) is list and row["scope"]
+                and all(PIN.fullmatch(row[key]) for key in ("originating_status_sha256", "attestation_sha256"))
+                and (state == "measured-awaiting-independent-audit" and outcome == "complete/audited"
+                     or state == "frozen-awaiting-independent-audit" and name == "historical-freeze" and outcome == "frozen/audited"
+                     or state == "interrupted" and name != "historical-freeze"
+                     and outcome in {"incomplete", "partial/audited", "complete/audited"}),
+                "named campaign merge needs an audited operation with a valid originating state")
+        observed = {key: row[key] for key in ("study", "purpose", "source_revision")}
+        if identity is None:
+            identity = observed
+        require(observed == identity, "named replay reports differ in study, purpose or source revision")
+        if key := row["registration_sha256"]:
+            require(PIN.fullmatch(key) and registration in {None, key}, "named replay reports differ in frozen registration")
+            registration = key
+        status_pin = row["originating_status_sha256"]
+        require(name not in operations and status_pin not in retained, "named replay reports overlap on an operation or originating run")
+        retained.add(status_pin)
+        operations[name] = dict(phase=row["phase"], scope=row["scope"], originating_state=state,
+                                audit_status="partial/audited" if state == "interrupted" else outcome,
+                                report_sha256=pin, originating_status_sha256=status_pin, attestation_sha256=row["attestation_sha256"])
+    return dict(schema=1, status="named-replays-indexed", study=identity, registration_sha256=registration,
+                operations=operations, unrepresented_operations=sorted(OFFLINE_REPLAY - operations.keys()))

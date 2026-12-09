@@ -216,6 +216,14 @@ For a named operation on a VM, export its terminal capture before releasing the 
 
 Successful offline scoring writes `offline-replay.json` alongside the restored payload. A terminal failure, an interrupted freeze, or an interruption before any evidence was written can produce a verified diagnostic return with no scores. Increase `-StorageBytes` only for the space available for the private capture and unpacked evidence.
 
+Build a private evidence index from separately authorized named operations after offline replay. Supply each report's independently retained digest. The merger checks the study, purpose, exact source and any shared frozen registration. It preserves interrupted status and lists the operations that still need evidence. Keep the individual replay reports for their scores and denominators.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Merge -Profile final-campaign-v1 `
+    -SessionPath $mechanismReplay,$transferReplay -SessionDigest $trustedMechanismReplay,$trustedTransferReplay `
+    -Destination $privateEvidenceIndex
+```
+
 Retain the machine-readable independent replay result and obtain a separate publication approval for the exact projection and replay digest. Use the closed report path printed by the audit, choosing `partial-report.json` for a legitimately partial study.
 
 ```powershell

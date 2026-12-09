@@ -81,7 +81,12 @@ OPERATIONAL_FIXTURES = REVIEWED_FIXTURES | {
     },
     PUBLICATION: {
         "test_paired_archive.py": ("test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_approval",),
-        "test_approved_campaign.py": ("test_named_private_return_round_trip_preserves_terminal_state",),
+        "test_approved_campaign.py": (
+            "test_named_private_return_round_trip_preserves_terminal_state[complete]",
+            "test_named_private_return_round_trip_preserves_terminal_state[interrupted]",
+            "test_named_private_return_round_trip_preserves_terminal_state[failed]",
+            "test_merge_indexes_compatible_named_replays_without_promoting_interruptions",
+        ),
         "test_research_evidence.py": ("test_raw_archive_import_rejects_traversal_and_checks_digest",
                                       "test_private_diagnostic_archive_validates_before_publishing"),
         "test_final_power.py": ("test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data",),
@@ -1217,8 +1222,11 @@ def main(argv=None):
         require(not (args.session_path or args.session_digest) or args.mode == "merge" or evidence_phase,
                 "session paths and digests require qualification merge or Phase A or B verification")
         if args.mode == "merge":
-            require(args.profile == QUALIFICATION and args.destination, "qualification merge requires a new report destination")
-            result = merge_qualification(project_root(), args.session_path, args.session_digest)
+            require(args.destination and not args.phase and not args.operation, "campaign merge requires a new report destination")
+            if args.profile == FINAL:
+                result = approved_campaign.merge_replays(args.session_path, args.session_digest)
+            else:
+                result = merge_qualification(project_root(), args.session_path, args.session_digest)
             write_json(args.destination, result)
         elif evidence_phase:
             require(args.destination and not args.destination.exists(), "verification needs a new report destination")

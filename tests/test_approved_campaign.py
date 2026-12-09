@@ -109,7 +109,7 @@ def test_final_launch_error_preserves_a_verifiable_terminal_receipt(tmp_path):
     assert receipt["elapsed_ns"] == NS and receipt["evidence"] == {} and receipt["exit_code"] == 1
 
 
-@pytest.mark.parametrize("worker_exit", [0, None, 1])
+@pytest.mark.parametrize("worker_exit", [0, None, 1], ids=["complete", "interrupted", "failed"])
 def test_named_private_return_round_trip_preserves_terminal_state(tmp_path, monkeypatch, capsys, worker_exit):
     from types import SimpleNamespace
 
@@ -120,7 +120,7 @@ def test_named_private_return_round_trip_preserves_terminal_state(tmp_path, monk
     plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60, source_revision="a" * 40, scope=["B09"],
                 purpose="estimation", attestation_sha256="b" * 64)
     approved = dict(mode=plan["purpose"], scope=plan["scope"], source_revision=plan["source_revision"],
-                    plan={"operations": {"secondary": dict(inputs={"prepared": "c" * 64},
+                    plan={"id": "fixture-study", "operations": {"secondary": dict(inputs={"prepared": "c" * 64},
                                                             campaign_execution=dict(phase="E", operation="B09", wall_seconds=60))}})
     authority = (SimpleNamespace(study_attestation_sha256=plan["attestation_sha256"]), approved, None, None)
     monkeypatch.setattr(approved_campaign, "replay_authority", lambda *_: authority)
@@ -171,3 +171,39 @@ def test_named_private_return_round_trip_preserves_terminal_state(tmp_path, monk
     else:
         assert receipt["status"] == "named-operation-reproduction-verified" and receipt["report_sha256"] == file_hash(report)
         assert receipt["result"]["status"] == ("complete/audited" if worker_exit == 0 else "partial/audited")
+        assert read_json(report.read_bytes())["study"] == "fixture-study"
+
+
+def test_merge_indexes_compatible_named_replays_without_promoting_interruptions(tmp_path, capsys):
+    from prima_act.benchmarks import campaign
+    from prima_act.wire import encode, read_json
+
+    first = tmp_path / "mechanism.json"
+    second = tmp_path / "transfer.json"
+    result = tmp_path / "index.json"
+    base = dict(schema=1, mode="offline-score-replay", study="fixture-study", source_revision="a" * 40,
+                purpose="estimation", registration_sha256="b" * 64, result={"status": "complete/audited"})
+    one = dict(base, operation="B09", phase="E", scope=["B09"], originating_state="measured-awaiting-independent-audit",
+               originating_status_sha256="c" * 64, attestation_sha256="d" * 64)
+    two = dict(base, operation="B05", phase="F", scope=["B05"], originating_state="interrupted",
+               originating_status_sha256="e" * 64, attestation_sha256="f" * 64)
+    write_json(first, one)
+    write_json(second, two)
+    pins = [file_hash(first), file_hash(second)]
+    assert campaign.main(["merge", "--profile", campaign.FINAL, "--destination", str(result),
+                          "--session-path", str(first), "--session-path", str(second),
+                          "--session-digest", pins[0], "--session-digest", pins[1]]) == 0
+    index = read_json(result.read_bytes())
+    assert index["operations"]["B09"]["audit_status"] == "complete/audited"
+    assert index["operations"]["B05"]["audit_status"] == "partial/audited"
+    assert "B11" in index["unrepresented_operations"] and "B05" not in index["unrepresented_operations"]
+    assert capsys.readouterr().err == ""
+
+    second.write_bytes(encode(dict(two, registration_sha256="9" * 64)))
+    with pytest.raises(ValueError, match="trusted digest"):
+        approved_campaign.merge_replays([first, second], pins)
+    with pytest.raises(ValueError, match="frozen registration"):
+        approved_campaign.merge_replays([first, second], [pins[0], file_hash(second)])
+    second.write_bytes(encode(dict(two, originating_status_sha256=one["originating_status_sha256"])))
+    with pytest.raises(ValueError, match="overlap"):
+        approved_campaign.merge_replays([first, second], [pins[0], file_hash(second)])

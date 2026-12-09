@@ -544,6 +544,27 @@
       "expired_preflight_refused_before_launch": true,
       "windows_python_tests_passed": 379
     },
+    "published_paired_recovery_fixture": {
+      "revision": "7cfc6c9219cc0d6cae8a1c213e4737cb192c8d8e",
+      "local_qualification_status_sha256": "9b161873f23fe1ad85b8aa3a57e4072b4fa2de7ce7ba1532ec8d7bc98daed14b",
+      "fixture_routes": ["Recovery and audit tampering", "Cloud platform qualification"],
+      "exit_code": 3,
+      "remaining_job_processes": 0
+    },
+    "named_replay_index_and_archive_fixture": {
+      "scope": "synthetic audited-shape protected reports",
+      "separate_approval_and_partial_state_preserved": true,
+      "substituted_registration_and_duplicate_origin_rejected": true,
+      "registered_archive_cases_passed": 8,
+      "independently_verified_junit_sha256": "22368795d0729e5b5988154bef11f4be65e016bae2561957ef1dc95194aa5383"
+    },
+    "hosted_windows_debug_timeout_retry": {
+      "revision": "ff817ca87c62328ba7550250621ec8687b98598d",
+      "workflow_run": 48329405982,
+      "first_attempt": "one legacy stalled-process fixture exceeded its Python capture timeout",
+      "same_revision_debug_retry": "PASS",
+      "local_exact_test_repeats_passed": 4
+    },
     "minimum_whole_unit_qualification_preview": {
       "revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
       "five_hour_entries_scheduled": 43,
