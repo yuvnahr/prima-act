@@ -1229,7 +1229,7 @@ def main(argv=None):
                 result = verify_feasibility(project_root(), args.bundle, args.trusted_digest,
                                             args.session_path, args.session_digest, native)
             durable_json(args.destination, result)
-        elif args.profile == FINAL and args.mode == "reproduce" and args.phase in {"C", "F"}:
+        elif args.profile == FINAL and args.mode == "reproduce" and args.phase in {"C", "E", "F"}:
             paths = config(args.config).get("final_operations", {})
             require(args.operation in paths and args.run_path and args.destination and not args.destination.exists(),
                     "offline operation replay requires a configured operation, run and new report destination")

@@ -455,6 +455,14 @@
       "real_inputs_missing_approval": "all five rejected during plan",
       "rejected_plan_created_run": false,
       "rejected_plan_recorded_exposure": false
+    },
+    "phase_e_reproduction": {
+      "scope": "production grids with synthetic fixtures and offline scoring",
+      "cells": {"B09": 18, "B10": 11, "B11": 10},
+      "interrupted_factorial_planned_cells": 11,
+      "interrupted_factorial_audited_cells": 10,
+      "altered_full_receipts_refused": true,
+      "alternate_model_and_tokenizer_measurements": "not run"
     }
   }
 }

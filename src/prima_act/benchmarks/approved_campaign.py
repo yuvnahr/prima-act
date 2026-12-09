@@ -1,4 +1,5 @@
 """Dispatch explicitly selected campaign operations through the protected CLI."""
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
@@ -48,7 +49,7 @@ OPERATIONS = {
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
 OFFLINE_REPLAY = {"protected-calibration", "B04-scifact", "B04-nfcorpus", "B04-fiqa",
-                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b", "B12"}
+                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b", "B09", "B10", "B11", "B12"}
 
 
 def bindings(value, base):
@@ -352,6 +353,75 @@ def reproduce_natural(out, args, *, complete):
     return result
 
 
+def reproduce_secondary(out, args, *, complete):
+    from .pilot import wiki_labels
+    from .secondary import FACTORIAL_ANALYSIS, alternate_factor, reference_prompts, secondary_factorial, secondary_grid, secondary_score
+    from .terminal_audit import partial_terminal_rows
+
+    settings = read_json(args.registration.read_bytes())
+    grid_path = out / "grid.json"
+    captured = read_json(grid_path.read_bytes())
+    alternate = role = None
+    if args.alternate_models:
+        alternate = next((row["model"] for row in captured if row["worker"] == "alternate"), None)
+        role = alternate_factor(read_json(args.models.read_bytes()), read_json(args.alternate_models.read_bytes()))
+        require(alternate and alternate["manifest_sha256"] == file_hash(args.alternate_models)
+                and alternate["worker_sha256"] == settings["model"]["worker_sha256"]
+                and alternate["device"] == settings["model"]["device"], "secondary alternate capture differs from the approved assets")
+    grid, corpus = secondary_grid(args.card, args.prepared, settings, alternate_model=alternate, alternate_role=role)
+    require(encode(grid) == grid_path.read_bytes(), "secondary grid differs from the approved schedule or model")
+    truth = args.prepared / "final.truth.json"
+    require(file_hash(truth) == settings["data"][truth.name], "secondary truth differs from the frozen schedule")
+    labels = wiki_labels(truth)
+    planned, audited = defaultdict(Counter), []
+    factorial = []
+    for spec in grid:
+        path = out / spec["key"]
+        inputs = path / "inputs.json"
+        if complete or inputs.is_file():
+            require(inputs.read_bytes() == encode(spec), "secondary cell inputs differ from the approved grid")
+        arm = planned[spec["arm_name"]]
+        arm["planned_offers"] += len(spec["demands"])
+        if complete or (path / "sealed.json").is_file():
+            cell = secondary_score(path, spec, corpus, labels, persist=False)
+            audited.append(cell)
+            arm["audited_offers"] += cell["offered"]
+            if args.card == "B10":
+                factorial.append(cell)
+        else:
+            terminals = partial_terminal_rows(path, spec)
+            arm["unsealed_terminals"] += len(terminals)
+            if args.card == "B10":
+                rows = [dict(id=demand["id"], group=demand["group"], used=None,
+                             success=False if demand["id"] in terminals and terminals[demand["id"]]["artifact"] is None else None)
+                        for demand in spec["demands"]]
+                factorial.append(dict(arm=spec["arm_name"], block=spec["block"], seed=spec["seed"], rows=rows))
+    result = dict(status="complete/audited" if complete else "partial/audited", cells=len(audited), planned_cells=len(grid),
+                  grid_sha256=file_hash(grid_path), arms={name: dict(counts) for name, counts in planned.items()})
+    if args.card == "B10":
+        effects, interaction = secondary_factorial(factorial, settings)
+        result.update(factorial_analysis=FACTORIAL_ANALYSIS, toggle_effects=effects, retrieval_x_retry=interaction)
+    if complete:
+        receipt = read_json((out / "receipt.json").read_bytes())
+        require(receipt["card"] == args.card and receipt["cells"] == audited, "secondary receipt differs from rebuilt scores and timing")
+        if args.card == "B10":
+            for key in ("factorial_analysis", "toggle_effects", "retrieval_x_retry"):
+                require(encode(receipt[key]) == encode(result[key]), "secondary factorial contrast differs from the independently rebuilt grid")
+        if role == "reader":
+            tokenizer = receipt["tokenizer"]
+            require(tokenizer["alternate_manifest_sha256"] == alternate["manifest_sha256"], "secondary tokenizer differs from the approved model")
+            counts = {}
+            for row, (reference, _) in zip(tokenizer["rows"], reference_prompts(out, audited), strict=True):
+                tokens = row["alternate_tokens"]
+                require(type(tokens) is int and tokens > 0 and row == reference | {"alternate_tokens": tokens}
+                        and counts.setdefault(reference["prompt_sha256"], tokens) == tokens,
+                        "secondary tokenizer evidence differs from the captured reference prompt")
+            result["alternate_tokenizer"] = dict(retained_observations=len(tokenizer["rows"]), distinct_prompts=len(counts))
+        else:
+            require("tokenizer" not in receipt, "secondary receipt claims an unregistered tokenizer comparison")
+    return result
+
+
 def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
@@ -376,6 +446,8 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
                     "complete protected calibration lacks its full audited cohort")
     elif spec.command == "natural":
         result = reproduce_natural(evidence, parsed, complete=receipt["exit_code"] == 0)
+    elif spec.command == "secondary":
+        result = reproduce_secondary(evidence, parsed, complete=receipt["exit_code"] == 0)
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
         if spec.command == "musique":

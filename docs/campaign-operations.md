@@ -171,6 +171,8 @@ Phase C calibration and Phase F BEIR, HotpotQA, MuSiQue, VersionQA Software, Ver
 
 The same Phase F replay accepts `-Operation B12`. A complete capture rebuilds the original and accelerated timing grids and paired contrasts from the exact independent review and trace. For an interrupted capture it verifies the original schedule and scores the sealed cells, leaving the remaining offers visible in each timing denominator.
 
+Phase E replay accepts `B09`, `B10` and `B11`. It rebuilds the approved grid, validates the sealed traces and recomputes the offline scores. Interrupted runs preserve each arm's planned denominator and any verified terminal prefix. B10 also reports the factorial contrast bounds with missing outcomes. B11 binds any retained alternate-tokenizer counts to the exact captured prompts and authorized alternate model.
+
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `
     -Config .\operator.local.json -RunPath $musiqueRun -TrustedDigest $trustedStatusDigest -Destination $offlineReplay

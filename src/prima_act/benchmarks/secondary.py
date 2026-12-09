@@ -345,18 +345,14 @@ def experiment_specs(card, units, registration, count, alternate=None):
     return specs
 
 
-def run_secondary(card, prepared, registration, out, serving, *, alternate_model=None, alternate_role=None,
-                  start_alternate=None):
+def secondary_grid(card, prepared, registration, *, alternate_model=None, alternate_role=None):
     require(registration["status"] == "frozen", "secondary evaluation requires frozen registration")
-    require(serving.worker.provenance == registration["model"], "running model differs from registration")
     if alternate_model:
-        require(card == "B11" and start_alternate is not None and alternate_role in ("reader", "reranker")
+        require(card == "B11" and alternate_role in ("reader", "reranker")
                 and alternate_model["manifest_sha256"] == registration["secondary"]["alternate_manifest_sha256"],
                 "alternate model does not match the frozen B11 plan")
-    prepared, out = Path(prepared), Path(out)
-    out.mkdir(parents=True, exist_ok=True)
+    prepared = Path(prepared)
     public_path = prepared / "final.public.json"
-    truth_path = prepared / "final.truth.json"
     corpus_path = prepared / "corpus.public.json"
     for path in (public_path, corpus_path):
         require(file_hash(path) == registration["data"][path.name], f"frozen input changed: {path.name}")
@@ -382,7 +378,37 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
             spec["model"] = alternate_model
             spec["settings"]["changed_role"] = alternate_role
         else:
-            spec["model"] = serving.worker.provenance
+            spec["model"] = registration["model"]
+    return specs, corpus
+
+
+def secondary_score(path, spec, corpus, label, *, persist=True):
+    score = score_cell(path, cell_corpus(spec, corpus), cell_labels(spec, label), persist=persist)
+    rows = score["rows"]
+    queue = [row["queue_ns"] for row in rows]
+    terminal = [row["terminal_ns"] for row in rows]
+    return dict(key=spec["key"], arm=spec["arm_name"], settings=spec["settings"], seed=spec["seed"], block=spec["block"],
+                rows=rows, successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],
+                queue_p50_ns=quantile(queue, 0.50), queue_p95_ns=quantile(queue, 0.95),
+                terminal_p50_ns=quantile(terminal, 0.50), terminal_p95_ns=quantile(terminal, 0.95),
+                producer_admission_lag_ns=score["producer_admission_lag_ns"],
+                failure_counts=score["failure_counts"], sha256=file_hash(path / "sealed.json"))
+
+
+def secondary_factorial(results, registration):
+    primary = registration["primary"]
+    return factorial_contrasts(results, draws=primary.get("bootstrap_draws", 10_000),
+                               seed=primary.get("bootstrap_seed", 20261201), analysis=FACTORIAL_ANALYSIS)
+
+
+def run_secondary(card, prepared, registration, out, serving, *, alternate_model=None, alternate_role=None,
+                  start_alternate=None):
+    require(serving.worker.provenance == registration["model"], "running model differs from registration")
+    require(not alternate_model or start_alternate is not None, "running alternate model is unavailable")
+    specs, corpus = secondary_grid(card, prepared, registration, alternate_model=alternate_model, alternate_role=alternate_role)
+    truth_path = Path(prepared) / "final.truth.json"
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
     grid_path = out / "grid.json"
     if grid_path.exists():
         require(grid_path.read_bytes() == encode(specs), "secondary expected grid changed")
@@ -399,26 +425,11 @@ def run_secondary(card, prepared, registration, out, serving, *, alternate_model
         materialize_cell(path, spec, cell_corpus(spec, corpus), engine)
     require(file_hash(truth_path) == registration["data"][truth_path.name], "frozen secondary truth changed")
     label = wiki_labels(truth_path)
-    results = []
-    for spec in specs:
-        path = out / spec["key"]
-        score = score_cell(path, cell_corpus(spec, corpus), cell_labels(spec, label))
-        rows = score["rows"]
-        queue = [row["queue_ns"] for row in rows]
-        terminal = [row["terminal_ns"] for row in rows]
-        results.append(dict(key=spec["key"], arm=spec["arm_name"], settings=spec["settings"], seed=spec["seed"], block=spec["block"],
-                            rows=rows, successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],
-                            queue_p50_ns=quantile(queue, 0.50), queue_p95_ns=quantile(queue, 0.95),
-                            terminal_p50_ns=quantile(terminal, 0.50), terminal_p95_ns=quantile(terminal, 0.95),
-                            producer_admission_lag_ns=score["producer_admission_lag_ns"],
-                            failure_counts=score["failure_counts"], sha256=file_hash(path / "sealed.json")))
+    results = [secondary_score(out / spec["key"], spec, corpus, label) for spec in specs]
     receipt = dict(card=card, cells=results)
     if card == "B10":
-        primary = registration["primary"]
         receipt["factorial_analysis"] = FACTORIAL_ANALYSIS
-        receipt["toggle_effects"], receipt["retrieval_x_retry"] = factorial_contrasts(
-            results, draws=primary.get("bootstrap_draws", 10_000), seed=primary.get("bootstrap_seed", 20261201),
-            analysis=FACTORIAL_ANALYSIS)
+        receipt["toggle_effects"], receipt["retrieval_x_retry"] = secondary_factorial(results, registration)
     elif card == "B11":
         receipt["coverage_reason"] = "second model and tokenizer measurements unavailable"
         if alternate and alternate_role == "reader":

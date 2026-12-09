@@ -1122,7 +1122,7 @@ def test_legacy_secondary_defers_truth_until_the_whole_grid_is_sealed(tmp_path, 
 
     monkeypatch.setattr(secondary, "materialize_cell", capture)
     monkeypatch.setattr(secondary, "wiki_labels", labels)
-    monkeypatch.setattr(secondary, "score_cell", lambda *_: dict(rows=[dict(queue_ns=0, terminal_ns=1)],
+    monkeypatch.setattr(secondary, "score_cell", lambda *_, **__: dict(rows=[dict(queue_ns=0, terminal_ns=1)],
         successes=0, offered=1, goodput_per_second=0, producer_admission_lag_ns=[], failure_counts={}))
     serving = SimpleNamespace(worker=SimpleNamespace(provenance=model))
     output = tmp_path / "run"
@@ -1133,6 +1133,52 @@ def test_legacy_secondary_defers_truth_until_the_whole_grid_is_sealed(tmp_path, 
         with pytest.raises(ValueError, match="secondary truth changed"):
             secondary.run_secondary("B09", prepared, registration, output, serving)
         assert calls == ["B", "C"] and not (output / "receipt.json").exists()
+
+
+@pytest.mark.parametrize(("card", "cells"), [("B09", 18), ("B10", 11), ("B11", 10)])
+def test_protected_secondary_replay_regenerates_the_grid_and_bounded_missingness(tmp_path, card, cells):
+    from prima_act.benchmarks import approved_campaign, secondary
+
+    initial = source("p", "1", "Profile is P1.", "2022-01-01")
+    changed = source("p", "2", "Profile is P2.", "2023-01-01")
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    write_json(prepared / "corpus.public.json", [initial])
+    write_json(prepared / "final.public.json", {"units": [dict(id="p", group="p", initial=initial, edit=changed,
+                                                               question="What is the profile?")]})
+    write_json(prepared / "final.truth.json", {"units": [dict(id="p", provenance="fixture", labels=[
+        dict(aliases=[answer], support_sets=[[citation(record)]]) for answer, record in (("P1", initial), ("P2", changed))])]})
+    registered = dict(status="frozen", model={"device": "cpu"}, seeds=[17], reference_rate=1000, caps=LIMITS,
+                      data={path.name: file_hash(path) for path in prepared.iterdir()}, secondary={"count": 1},
+                      primary=dict(fixed="full100", rate=1000, deadline_ns=10_000_000, bootstrap_draws=24))
+    registration = tmp_path / "registration.json"
+    write_json(registration, registered)
+    engine = SimpleNamespace(worker=SimpleNamespace(provenance=registered["model"]), prepare_cell=lambda _: None,
+        attempt=lambda demand, visible, snapshot, *_: dict(frontier=snapshot, dense_pool=sorted(visible),
+                    charges={}, approved=None, reason="fixture_decline"))
+    out = tmp_path / "captured"
+    secondary.run_secondary(card, prepared, registered, out, engine)
+    args = SimpleNamespace(card=card, prepared=prepared, registration=registration, alternate_models=None)
+    replayed = approved_campaign.reproduce_secondary(out, args, complete=True)
+    assert replayed["cells"] == replayed["planned_cells"] == cells
+    assert sum(row["audited_offers"] for row in replayed["arms"].values()) == cells
+    if card == "B10":
+        grid = json.loads((out / "grid.json").read_bytes())
+        absent = next(row for row in grid if row["arm_name"] == "000")
+        (out / absent["key"]).rename(tmp_path / "interrupted-cell")
+        partial = approved_campaign.reproduce_secondary(out, args, complete=False)
+        assert partial["cells"] == cells - 1 and partial["planned_cells"] == cells
+        assert partial["arms"]["000"].get("audited_offers", 0) == 0
+        lower, upper = partial["retrieval_x_retry"]["bounds"]
+        assert lower < upper
+    receipt = out / "receipt.json"
+    saved = json.loads(receipt.read_bytes())
+    saved["cells"][0]["goodput"] += 1
+    receipt.write_bytes(encode(saved))
+    if card == "B10":
+        (tmp_path / "interrupted-cell").rename(out / absent["key"])
+    with pytest.raises(ValueError, match="rebuilt scores and timing"):
+        approved_campaign.reproduce_secondary(out, args, complete=True)
 
 
 def test_power_requires_empirical_support_for_the_target_gain():
