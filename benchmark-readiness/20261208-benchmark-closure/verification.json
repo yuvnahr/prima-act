@@ -490,6 +490,36 @@
       "B12_revision_rows": 1016,
       "B12_packet_sha256": "c9a93797b20c2e12616b08f0b032119ac2a2634fd92bc3aacc9fd890a7ea2742",
       "independent_reviews": 0
+    },
+    "latest_readiness_on_windows": {
+      "runtime_source_revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
+      "isolated_model_profile": {
+        "outcome": "deadline",
+        "cap_seconds": 55,
+        "elapsed_seconds": 54.7591051,
+        "remaining_job_processes": 0,
+        "receipt_sha256": "ee4ce025440908bc5536196c941490cf46108f66dc6a88eaa807c7c886e7804b",
+        "inference_offers": 0,
+        "conservative_cumulative_model_job_wall_seconds": 3595.7024369
+      },
+      "qualification_plan_only": {
+        "scheduled_entries": 41,
+        "presently_executable_stage_seconds": 39481,
+        "overflow_followup_budgets_seconds": {"certificate-dev-v1-stress": 8812, "BEIR timing sweep": 16705},
+        "paired_rehearsal_blocked_for_missing_current_profile": true,
+        "run_directory_created": false,
+        "launch_readiness": "PARTIAL",
+        "named_protected_offline_operations": 15
+      },
+      "detached_powershell_campaign": {
+        "qualification_scope": "synthetic CPU simulation interrupted by a separate Stop command",
+        "launch_parent_exited_before_stop": true,
+        "verified_checkpoint_and_cleanup": true,
+        "status_sha256": "9dc50562ab67e220ea79c116016a921626e4093fbd58daf4363db08bf869bc16",
+        "watchdog_sha256": "449d57fb6c0fe18aba6f59c110ee148e2921964671323a23cbe7499b8f112583",
+        "remaining_job_processes": 0,
+        "initial_detached_powershell_invocation": "no checkpoint; hidden noninteractive launch verified on retry"
+      }
     }
   }
 }
