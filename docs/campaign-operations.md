@@ -28,6 +28,8 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 
 `-Mode Verify` checks the entire roster against the launch plan, reconciles the counts and verifies each completed route's evidence. Pass `-TrustedDigest` with the independently retained SHA-256 of `status.json` when verifying a copied qualification run.
 
+The `scope_coverage` fields report how many requested families supplied verified software checks, real samples or full workloads. A targeted fixture session can verify every requested software check while overall qualification remains partial. Verification recomputes these counts from the retained route receipts.
+
 When the owner authorizes the timed qualification, use a new private run directory with the same configuration and target assets as the preview.
 
 ```powershell

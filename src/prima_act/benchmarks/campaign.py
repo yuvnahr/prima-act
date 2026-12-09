@@ -96,6 +96,9 @@ OPERATIONAL_FIXTURES = REVIEWED_FIXTURES | {
 FIXTURES = {"B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering", "Guarded simulations", *OPERATIONAL_FIXTURES}
 FIVE_HOURS = 18_000
 EXIT_INCOMPLETE, EXIT_INVALID, EXIT_FAILED, EXIT_TIMEOUT = 3, 2, 1, 124
+REAL_QUALIFICATION = {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"}
+QUALIFICATION_DECISIONS = dict(software_coverage="PARTIAL", real_route_coverage="PARTIAL", full_workload_coverage="PARTIAL",
+                               scientific_eligibility="UNVERIFIED", launch_readiness="PARTIAL")
 PAIRED_REHEARSAL = "Crossed paired-study"
 DEVELOPMENT = "Dedicated final-development"
 DEVELOPMENT_PLAN = "configs/final-development-v1.json"
@@ -887,6 +890,14 @@ def receipt_status(route, variant=None):
     return None
 
 
+def scoped_coverage(rows, requested):
+    scope = [row for row in rows if not requested or row["route"] in requested]
+    accepted = REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}
+    return dict(requested_families=len(scope), verified_software_checks=sum(row["status"] in accepted for row in scope),
+                real_sample_or_full_families=sum(row["status"] in REAL_QUALIFICATION for row in scope),
+                full_workload_families=sum(row["status"] == "REAL_AUDITED_FULL" for row in scope))
+
+
 def verify_qualification(root, out, trusted_status_sha256=None):
     raw = (out / "status.json").read_bytes()
     require(trusted_status_sha256 is None or digest(raw) == trusted_status_sha256,
@@ -900,13 +911,19 @@ def verify_qualification(root, out, trusted_status_sha256=None):
     require(result["profile"] == plan["profile"] == QUALIFICATION and result["budget_seconds"] == plan["budget_seconds"]
             and [row["route"] for row in rows] == [row["route"] for row in plan["rows"]]
             == [row["route"] for row in required]
+            and result["requested_followup_routes"] == plan["requested_followup_routes"]
             and result["counts"] == dict(Counter(row["status"] for row in rows)),
             "qualification terminal roster or counts differ from the plan")
     parity = result["parity"]
     require(parity["required_route_families"] == len(rows)
-            and parity["real_audited_route_families"] == sum(row["status"] in {"REAL_AUDITED_FULL", "REAL_AUDITED_SAMPLE"} for row in rows)
+            and parity["real_audited_route_families"] == sum(row["status"] in REAL_QUALIFICATION for row in rows)
+            and parity["audited_samples"] == {row["route"]: row["tested_variant"] for row in rows if row["status"] == "REAL_AUDITED_SAMPLE"}
             and parity["without_verified_variant_parity"] == [row["route"] for row in rows if row["status"] != "REAL_AUDITED_FULL"],
             "qualification coverage summary disagrees with the terminal roster")
+    require(result["decisions"] == QUALIFICATION_DECISIONS, "qualification verdict exceeds the verified project scope")
+    if "scope_coverage" in result:
+        require(result["scope_coverage"] == scoped_coverage(rows, result["requested_followup_routes"]),
+                "qualification scope counts disagree with the terminal roster")
     for row, planned in zip(rows, plan["rows"], strict=True):
         route = row["route"]
         keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
@@ -915,7 +932,7 @@ def verify_qualification(root, out, trusted_status_sha256=None):
         if row["status"] == "PARTIAL" and route == BEIR_SWEEP and "receipt" in row:
             require(route_receipt(out, route, row["tested_variant"], partial=True)
                     == {key: row[key] for key in ("receipt", "receipt_sha256")}, "partial BEIR qualification receipt changed")
-        if row["status"] not in {"FIXTURE_ONLY", "REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL", "NEGATIVE_GATE_ONLY"}:
+        if row["status"] not in REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
             continue
         require(row["status"] == receipt_status(route, row.get("tested_variant")), f"qualification evidence class is invalid: {route}")
         name, pin = row["receipt"], row["receipt_sha256"]
@@ -1111,21 +1128,20 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
         code = EXIT_INCOMPLETE
 
         def checkpoint(state):
-            observed = sum(row["status"] in {"REAL_AUDITED_SAMPLE", "REAL_AUDITED_FULL"} for row in rows)
+            observed = sum(row["status"] in REAL_QUALIFICATION for row in rows)
             elapsed = clock() - entered
             durable_json(status, dict(state=state, profile=QUALIFICATION, budget_seconds=original,
                                      plan_sha256=plan_sha256,
                                      elapsed_ns=spent + elapsed, session_elapsed_ns=elapsed, rows=rows,
                                      counts=dict(Counter(row["status"] for row in rows)),
                                      requested_followup_routes=plan["requested_followup_routes"],
+                                     scope_coverage=scoped_coverage(rows, plan["requested_followup_routes"]),
                                      parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
                                                  audited_samples={row["route"]: row["tested_variant"] for row in rows
                                                                   if row["status"] == "REAL_AUDITED_SAMPLE"},
                                                  without_verified_variant_parity=[route for route, row in stages.items()
                                                                                   if row["status"] != "REAL_AUDITED_FULL"]),
-                                     decisions=dict(software_coverage="PARTIAL", real_route_coverage="PARTIAL",
-                                                    full_workload_coverage="PARTIAL", scientific_eligibility="UNVERIFIED",
-                                                    launch_readiness="PARTIAL")))
+                                     decisions=QUALIFICATION_DECISIONS))
 
         checkpoint("running")
         positions = {row["route"]: index for index, row in enumerate(rows)}

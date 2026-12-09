@@ -494,10 +494,20 @@ def test_bounded_fixture_supervision_reports_incomplete_and_recovers_stage_statu
     status = read_json((run / "status.json").read_bytes())
     assert status["elapsed_ns"] == NS and status["counts"]["FIXTURE_ONLY"] == 1
     assert status["decisions"]["real_route_coverage"] == "PARTIAL"
+    assert status["scope_coverage"] == dict(requested_families=1, verified_software_checks=1,
+                                             real_sample_or_full_families=0, full_workload_families=0)
     assert status["parity"]["required_route_families"] == len(status["parity"]["without_verified_variant_parity"]) == 45
     status_file = run / "status.json"
     pin = file_hash(status_file)
     assert verify_qualification(ROOT, run, pin) == status
+    for field, replacement, message in (
+        ("decisions", status["decisions"] | {"launch_readiness": "PASS"}, "verdict exceeds"),
+        ("scope_coverage", status["scope_coverage"] | {"real_sample_or_full_families": 1}, "scope counts disagree"),
+        ("parity", status["parity"] | {"audited_samples": {"B03": {"case": "invented"}}}, "coverage summary disagrees"),
+    ):
+        durable_json(status_file, status | {field: replacement})
+        with pytest.raises(ValueError, match=message):
+            verify_qualification(ROOT, run)
     status["rows"].pop()
     status["counts"]["NOT_RUN"] -= 1
     durable_json(status_file, status)
