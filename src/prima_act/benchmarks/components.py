@@ -135,8 +135,6 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
     dense_build_ns = perf_counter_ns() - started
     by_key = {(r["source_id"], r["revision"]): r for r in records}
     policies = beir_arms(profile)
-    runs = {name: [] for name in (*policies, "dense", "bm25", "rrf", "depth_matched", "dense_tail")}
-    rows, live = [], []
     capture_path = out / "public-ranking.jsonl"
     cache_path = out / "logits.jsonl"
     with cache_path.open("xb") as cache, capture_path.open("xb") as capture:
@@ -182,19 +180,41 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
     if protected_scope is not None:
         captures["protected_scope"] = protected_scope
     seal(out, "inference.json", captures)
-    capture_pins = dict(cached_sha256=captures["cached_sha256"], inference_sha256=file_hash(out / "inference.json"),
-                        timing_profile=profile)
+    pins = dict(cached_sha256=captures["cached_sha256"], inference_sha256=file_hash(out / "inference.json"),
+                timing_profile=profile, lexical_index_build_ns=lexical_build_ns, dense_index_build_ns=dense_build_ns)
+    return score_beir_capture(records, queries, qrels, out, out, pins)
+
+
+def score_beir_capture(records, queries, qrels, source, out, pins, *, check_rankings=False):
+    capture = verify_beir_capture(source, pins)
+    require(capture is not None and capture["offered"] == sorted(queries),
+            "BEIR inference capture differs from the approved offers")
+    profile, matched, stride = (capture[key] for key in ("profile", "matched", "live_stride"))
+    timing = {name: pins[name] for name in ("lexical_index_build_ns", "dense_index_build_ns")}
+    require(all(type(value) is int and value >= 0 for value in timing.values()), "invalid BEIR index timing")
+    capture_pins = {name: pins[name] for name in ("cached_sha256", "inference_sha256", "timing_profile")}
     qrels = qrels() if callable(qrels) else qrels
     require(queries.keys() == qrels.keys(), "offline BEIR judgments differ from the sealed offers")
-    verify_beir_capture(out, capture_pins)
-    with cache_path.open("rb") as cache, capture_path.open("rb") as capture:
-        for public_line, cache_line, query_id in zip(capture, cache, sorted(queries), strict=True):
+    by_key = {(r["source_id"], r["revision"]): r for r in records}
+    policies = beir_arms(profile)
+    index = Lexical(records) if check_rankings else None
+    runs = {name: [] for name in (*policies, "dense", "bm25", "rrf", "depth_matched", "dense_tail")}
+    rows, live = [], []
+    with (source / "logits.jsonl").open("rb") as cache, (source / "public-ranking.jsonl").open("rb") as stream:
+        for ordinal, (public_line, cache_line, query_id) in enumerate(zip(stream, cache, sorted(queries), strict=True)):
             public, matched_scores = read_json(public_line), read_json(cache_line)
             require(public["query"] == matched_scores["query"] == query_id, "BEIR capture coverage changed")
             pool = [tuple(key) for key in matched_scores["pool"]]
             dense, raw, tail, lengths, cap = (matched_scores[key] for key in
                 ("dense", "logits", "tail", "reranker_lengths", "reranker_max_length"))
             question, truth = queries[query_id], qrels[query_id]
+            expected = beir_timing_order(policies, ordinal // stride, profile) if stride and ordinal % stride == 0 else []
+            require([arm["arm"] for arm in public["live"]] == expected, "BEIR live arms differ from the registered order")
+            if index is not None:
+                require(len(set(pool)) == len(raw) == len(dense) == len(lengths) == 100 and set(pool) <= by_key.keys()
+                        and [tuple(key) for key in public["lexical"]] == index.rank(question)
+                        and encode(tail) == encode(index.tail(question, pool)),
+                        "BEIR lexical or dense-pool capture differs from the pinned corpus")
             rankings = {}
             paid = {}
             replayed = {}
@@ -301,8 +321,7 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                                                               for ref, row in paired]) for metric in ("recall", "ndcg")}}
     receipt = dict(queries=len(rows), corpus=len(records), unjudged="zero_gain", fixtures=metrics_summary,
                    group_sizes=dict(Counter(Counter(groups.values()).values())),
-                   **capture_pins, live=live, rows=rows, quality_margin=-0.01,
-                   lexical_index_build_ns=lexical_build_ns, dense_index_build_ns=dense_build_ns,
+                   **capture_pins, **timing, live=live, rows=rows, quality_margin=-0.01,
                    no_positive_queries=sum(not row["positives"] for row in rows),
                    pool_recall=sum(row["pool_recall"] for row in rows) / len(rows))
     write_json(out / "receipt.json", receipt)

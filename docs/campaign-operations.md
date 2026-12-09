@@ -159,7 +159,7 @@ Generate a pending request on the intended clean Windows target. It provides the
 .\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase E -RunPath $newB09Run
 ```
 
-Phase C calibration and Phase F MuSiQue, VersionQA Software, VersionQA Legal and LongMemEval support offline score replay. Use the exact approved inputs and source revision, the retained run and its independently trusted status digest. Calibration replays retained logits and bounds any missing observations. MuSiQue validates the pinned cohort and reruns the upstream scorer. The VersionQA and LongMemEval audit reuses the original schedule and scorer with sealed traces, compares each rebuilt artifact and reports the matched-family denominators and bounds. Put its output beside the archive on an approved private volume with room to rebuild the artifacts.
+Phase C calibration and Phase F BEIR, MuSiQue, VersionQA Software, VersionQA Legal and LongMemEval support offline score replay. Use the exact approved inputs and source revision, the retained run and its independently trusted status digest. Calibration replays retained logits and bounds any missing observations. BEIR rebuilds lexical controls, rankings, judgments and the timing ledger from the approved cohort and sealed capture. MuSiQue validates the pinned cohort and reruns the upstream scorer. The VersionQA and LongMemEval audit reuses the original schedule and scorer with sealed traces, compares each rebuilt artifact and reports the matched-family denominators and bounds. Put the output beside the archive on an approved private volume with room to rebuild the artifacts.
 
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `

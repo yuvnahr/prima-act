@@ -649,6 +649,46 @@ def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monke
     assert probe["domains"] == 1 and not probe["efficient_on_all_three"]
 
 
+@pytest.mark.parametrize("stride", [0, 1])
+def test_protected_beir_replay_rebuilds_scores_from_pinned_test_judgments(tmp_path, stride):
+    from zipfile import ZipFile
+
+    from prima_act.benchmarks import approved_campaign, components
+
+    name = "scifact"
+    archive = tmp_path / "source.zip"
+    docs = [{"_id": f"d{i:03d}", "text": f"Evidence {i}"} for i in range(100)]
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr(f"{name}/corpus.jsonl", b"\n".join(map(encode, docs)))
+        bundle.writestr(f"{name}/queries.jsonl", encode({"_id": "query", "text": "Evidence 99"}))
+        bundle.writestr(f"{name}/qrels/test.tsv", "query-id\tcorpus-id\tscore\nquery\td099\t2\n")
+    args = SimpleNamespace(dataset=archive, name=name, matched="fixed64", live_stride=stride,
+                           timing_profile="counterbalanced-v2", study_attestation_sha256="approval")
+    exposure = dict(registry_sha256="registry", journal_sha256="journal",
+                    panels={f"BEIR {name}": {"source_sha256": file_hash(archive), "frame_sha256": "frame"}})
+    scope = approved_campaign.inference_scope(args, exposure, f"BEIR {name}")
+
+    class Worker:
+        def rank(self, question, records, limit):
+            return [(i, float(limit - i)) for i in range(limit)]
+
+        def rerank(self, question, texts, *, details=False):
+            values = [float(text.split()[-1]) for text in texts]
+            return dict(logits=values, lengths=[8] * len(values), max_length=64) if details else values
+
+    out = tmp_path / "captured"
+    inputs = components.beir_inputs(archive, name, defer_qrels=True, selected_ids=["query"])
+    receipt = retrieval_panel(*inputs, Worker(), out, live_stride=stride,
+                              profile=args.timing_profile, protected_scope=scope)
+    audit = approved_campaign.reproduce_beir(out, args, exposure, ["query"], tmp_path)
+    assert audit["offered"] == 1 and audit["metrics"]["full100"]["mrr"] == 1
+    assert audit["metrics"]["full100"].get("live_offers", 0) == stride
+    receipt["fixtures"]["full100"]["mrr"] = 0
+    (out / "receipt.json").write_bytes(encode(receipt))
+    with pytest.raises(ValueError, match="scores or timing ledger differ"):
+        approved_campaign.reproduce_beir(out, args, exposure, ["query"], tmp_path)
+
+
 def test_beir_counterbalanced_capture_precedes_scoring_and_rejects_altered_ledger(tmp_path, monkeypatch):
     from prima_act.benchmarks import beir_audit
     from prima_act.benchmarks.components import beir_arms, beir_timing_order

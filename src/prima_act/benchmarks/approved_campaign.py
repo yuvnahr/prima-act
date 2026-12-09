@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ..wire import digest, read_json, require
+from ..wire import digest, encode, read_json, require
 from .__main__ import (authorize_protected, inference_scope, parse_operation, protected_operation_binding,
                        protected_transfer, transfer_exposure_receipt)
 from .data import file_hash, write_json
@@ -47,7 +47,8 @@ OPERATIONS = {
                                   confirmation=True),
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
-OFFLINE_REPLAY = {"protected-calibration", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
+OFFLINE_REPLAY = {"protected-calibration", "B04-scifact", "B04-nfcorpus", "B04-fiqa",
+                  "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
 
 
 def bindings(value, base):
@@ -263,6 +264,33 @@ def reproduce_transfer(out, args, exposure, schedule, scratch):
                 inference_sha256=result["inference_sha256"])
 
 
+def reproduce_beir(out, args, exposure, locked, scratch):
+    from tempfile import TemporaryDirectory
+
+    from .beir_audit import audit_rankings
+    from .components import beir_inputs, score_beir_capture, verify_beir_capture
+
+    scope = inference_scope(args, exposure, f"BEIR {args.name}")
+    receipt = read_json((out / "receipt.json").read_bytes())
+    capture = verify_beir_capture(out, receipt)
+    require(capture is not None and capture["protected_scope"] == scope and capture["offered"] == sorted(locked)
+            and (capture["matched"], capture["live_stride"], capture["profile"])
+            == (args.matched, args.live_stride, args.timing_profile), "BEIR capture differs from the approved cohort or controls")
+    records, queries, qrels = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=locked,
+                                         expected_sha256=scope["source_sha256"])
+    if args.live_stride:
+        audit_rankings(out, receipt, queries)
+    with TemporaryDirectory(prefix="prima-beir-audit-", dir=scratch) as folder:
+        replay = Path(folder)
+        result = score_beir_capture(records, queries, qrels, out, replay, receipt, check_rankings=True)
+        require(encode(result) == encode(receipt), "offline BEIR scores or timing ledger differ from the sealed measurement")
+        for path in replay.glob("*.trec"):
+            require(path.read_text(encoding="utf-8") == (out / path.name).read_text(encoding="utf-8"),
+                    "offline BEIR rankings differ from the sealed measurement")
+    return dict(status="complete/audited", corpus=args.name, offered=result["queries"], metrics=result["fixtures"],
+                inference_sha256=result["inference_sha256"])
+
+
 def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
@@ -287,8 +315,12 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
                     "complete protected calibration lacks its full audited cohort")
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
-        result = (reproduce_musique(evidence, parsed, exposure, locked) if spec.command == "musique" else
-                  reproduce_transfer(evidence, parsed, exposure, locked, scratch))
+        if spec.command == "musique":
+            result = reproduce_musique(evidence, parsed, exposure, locked)
+        elif spec.command == "beir":
+            result = reproduce_beir(evidence, parsed, exposure, locked, scratch)
+        else:
+            result = reproduce_transfer(evidence, parsed, exposure, locked, scratch)
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)
