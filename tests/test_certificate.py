@@ -161,9 +161,12 @@ def test_crossed_study_executes_and_audits_all_registered_arms(tmp_path):
 
 
 def test_crossed_anchored_windows_watchdog_restarts_interrupted_arm_eight(tmp_path, monkeypatch):
+    import ctypes
     import os
     from pathlib import Path
+    from shutil import copytree
     import sys
+    from time import perf_counter_ns
 
     from prima_act.benchmarks.data import file_hash
     from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
@@ -187,12 +190,20 @@ def test_crossed_anchored_windows_watchdog_restarts_interrupted_arm_eight(tmp_pa
         path.write_bytes(encode(data))
     approval = "a" * 64
     initial = paired_study.initialize_execution(public, registration, out, approval, anchor)["head_sha256"]
+    tick = ctypes.WinDLL("kernel32").GetTickCount64
+    tick.restype = ctypes.c_uint64
+    entered = perf_counter_ns() - 2_000_000_000
+    boot_tick = (tick() - 2000) & 0xFFFFFFFF
+    with pytest.raises(ValueError, match="no paired work time remains"):
+        paired_study.supervise_study(public, registration, out, 2, approval, [], anchor=anchor, trusted_head=initial,
+                                     campaign_clock=(entered, boot_tick))
     test_folder = str(Path(__file__).resolve().parent)
     script = f"""import sys
 from pathlib import Path
 from time import sleep
 sys.path.insert(0, {test_folder!r})
 from test_certificate import crossed_fixture, Serving, Native, paired_study
+from prima_act.benchmarks.campaign import main
 from prima_act.wire import read_json
 public, registration, out, anchor = map(Path, sys.argv[1:5])
 public, registration = read_json(public.read_bytes()), read_json(registration.read_bytes())
@@ -201,15 +212,17 @@ paired_study.verify_execution(public, registration, out, approval, anchor, head,
 original = paired_study.materialize_cell
 def cell(path, spec, *args, **kwargs):
     if spec['storage'][1] == '7' and stop == 'yes':
-        (out / 'stop.request').touch()
+        assert main(['stop', '--profile', 'final-campaign-v1', '--phase', 'D', '--run-path', str(out)]) == 0
         sleep(60)
     return original(path, spec, *args, **kwargs)
 paired_study.materialize_cell = cell
 paired_study.run_study(public, registration, out, Serving(crossed_fixture()[3](), Native()), session)
 """
     modes = iter(("yes", "no"))
+    deadlines = []
 
     def launch(_argv, deadline, log, **kwargs):
+        deadlines.append(deadline)
         active, = (row for row in (read_json(p.read_bytes()) for p in (out / "executions").glob("*.json"))
                    if "exit_code" not in row)
         head = file_hash(sorted(anchor.glob("*.json"))[-1])
@@ -220,14 +233,25 @@ paired_study.run_study(public, registration, out, Serving(crossed_fixture()[3]()
     with pytest.raises(SystemExit) as stopped:
         paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=initial)
     assert stopped.value.code == 124
-    assert (out / "stop.request").is_file()
-    (out / "stop.request").unlink()
     first_head = file_hash(sorted(anchor.glob("*.json"))[-1])
     partial = paired_study.verify_execution(public, registration, out, approval, anchor, first_head)
     assert partial["status"] == "interrupted" and partial["audited_cells"] == 0 and partial["sessions"] == 1
     first_session, = (out / "b/000000").iterdir()
     assert len(list(first_session.glob("*/sealed.json"))) == 7
-    result = paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=first_head)
+    marker = f"stop.{first_session.name}.request"
+    assert (out / marker).is_file()
+    out = copytree(out, tmp_path / "restored run Ω")
+    anchor = copytree(anchor, tmp_path / "restored witness")
+    entered = perf_counter_ns() - 2_000_000_000
+    boot_tick = (tick() - 2000) & 0xFFFFFFFF
+    result = paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=first_head,
+                                         campaign_clock=(entered, boot_tick))
+    assert deadlines[-1] == entered + 22_500_000_000
+    terminal, = (read_json(path.read_bytes()) for path in (out / "executions").glob("*.json") if path.stem != first_session.name)
+    assert terminal["elapsed_ns"] >= 2_000_000_000
+    assert (out / marker).is_file()
+    with pytest.raises(ValueError, match="one active execution"):
+        paired_study.request_study_stop(out)
     options = dict(approval=approval, anchor=anchor, trusted_head=result["head_sha256"])
     marker = out / "measurement.json"
     raw = marker.read_bytes()

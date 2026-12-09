@@ -125,6 +125,8 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 .\Run-PrimaAct.ps1 -Mode InitializeAnchor -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
 # Set execution_anchor_sha256 in the local config from the independent checkpoint.
 .\Run-PrimaAct.ps1 -Mode Run -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds -EnableFinalMeasurement
+# In a separate terminal, stop the active attempt when needed.
+.\Run-PrimaAct.ps1 -Mode Stop -Profile final-campaign-v1 -Phase D -RunPath $run
 .\Run-PrimaAct.ps1 -Mode Verify -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run
 # For an interrupted run, obtain the latest checkpoint and a remaining approved allocation.
 .\Run-PrimaAct.ps1 -Mode Resume -Profile final-campaign-v1 -Phase D -Config .\operator.local.json -RunPath $run -BudgetSeconds $allocationSeconds -EnableFinalMeasurement
@@ -135,6 +137,10 @@ Follow [crossed registration](paired-registration.md) and obtain the exact indep
 ```
 
 The private return preserves the sealed run, execution ledger, schedule, truth, approval receipts and exposure evidence. It identifies external model and native assets by digest. Reproduction verifies the trusted archive, approval and checkpoint and recomputes closed results from the exact source revision. Keep the archive outside published results.
+
+The stop request applies to the active attempt. A resumed attempt uses a fresh session identifier and its own stop request. Retain the prior checkpoint and spent wall before changing the run directory or restoring it to another path.
+
+The Phase D launcher counts preflight, execution and cleanup against the same monotonic allocation. It reserves 10% of the allocation for finalization, with a floor of two seconds and a cap of ten minutes. Use the remaining approved allocation when resuming.
 
 On the separately authorized replay host, run the same `Reproduce` command with `-Phase H`. The launcher writes `independent-replay.json` after reproducing the closed report and confirming a distinct captured installation identity. The original host can still verify the archive with standalone `Reproduce`. A legacy archive without an originating installation pin can produce a private verification result. Keep the independent receipt and its digest for the publication approval.
 

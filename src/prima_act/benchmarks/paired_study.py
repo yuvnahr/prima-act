@@ -20,7 +20,7 @@ from .data import connected_groups, file_hash, normalize, validate_source
 from .packing import RANKED_CONTEXT
 from .paired_analysis import reference as reference_estimates
 from .paired_design import CROSSED_ARMS, INTERACTION, NINE_ARMS, POLICIES, paired_contrasts, validate_design
-from .paired_inventory import ExecutionInventory, durable_json, output_inventory, path_pair
+from .paired_inventory import SESSION, ExecutionInventory, durable_json, output_inventory, path_pair
 from .paired_registration import require_pins
 from .quick_plan import V2_POLICY
 from .quick_process import NS, monotonic_clock, run_owned
@@ -368,18 +368,44 @@ def recover_execution(out, grid, inventory):
     return inventory.append("terminal", receipt=terminal, files=output_inventory(out))
 
 
+def request_study_stop(out):
+    require((out / "grid.json").is_file(), "an initialized paired run is required")
+    active = []
+    for path in (out / "executions").glob("*.json"):
+        if SESSION.fullmatch(path.stem):
+            receipt = read_json(path.read_bytes())
+            if receipt["session"] == path.stem and "exit_code" not in receipt:
+                active.append(path.stem)
+    require(len(active) == 1, "paired study stop requires one active execution")
+    session = active[0]
+    (out / f"stop.{session}.request").touch(exist_ok=True)
+    return dict(state="stop-requested", session=session)
+
+
 def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
-                    owned_command=None):
+                    owned_command=None, campaign_clock=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
-    tick = ctypes.WinDLL("kernel32").GetTickCount64
-    tick.restype = ctypes.c_uint64
-    clock = monotonic_clock(start, tick())
+    if campaign_clock is not None:
+        entered, tick = campaign_clock
+        require(0 < entered <= start and -(2**31) <= tick < 2**32, "invalid paired campaign entry clock")
+        start = entered
+    else:
+        boot_milliseconds = ctypes.WinDLL("kernel32").GetTickCount64
+        boot_milliseconds.restype = ctypes.c_uint64
+        tick = boot_milliseconds()
+    clock = monotonic_clock(start, tick)
     execution = registration["execution"]
     maximum, free = execution["wall_seconds"], execution["minimum_output_free_bytes"]
     require(type(maximum) is int and type(seconds) is int and 1 <= seconds <= maximum and type(free) is int and free > 0,
             "paired study needs an approved wall and disk budget")
+    deadline = start + seconds * NS
+    anchored = registration.get("design_schema") == 1
+    reserve = (min(600 * NS, max(2 * NS, seconds * NS // 10)) if campaign_clock is not None
+               else min(2 * NS, seconds * NS // 10) if anchored else 0)
+    worker_deadline = deadline - reserve
+    require(clock() < worker_deadline, "no paired work time remains after campaign preflight")
     grid = study_grid(public, registration)
     out.mkdir(parents=True, exist_ok=True)
     require(disk_usage(out).free >= free, "study output volume lacks the approved headroom")
@@ -388,7 +414,6 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         require_unscored(out)
         sealed_grid = out / "grid.json"
         require(not sealed_grid.exists() or sealed_grid.read_bytes() == encode(grid), "study resume changes the sealed schedule")
-        anchored = registration.get("design_schema") == 1
         inventory = None
         if anchored:
             out, anchor = path_pair(out, anchor)
@@ -414,7 +439,9 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
                     "recovery changes the study execution identity")
             spent += elapsed
         require(spent + seconds * NS <= maximum * NS, "recovery would exceed the approved cumulative wall")
+        require(clock() < worker_deadline, "no paired work time remains after verifying the execution checkpoint")
         session = uuid4().hex
+        stop_requested = (out / f"stop.{session}.request").is_file
         record = dict(schema=1, session=session, seconds=seconds, grid_sha256=grid_sha256, approval_sha256=approval_sha256)
         if inventory:
             complete = {spec["block"] for spec, _ in completed_cells(out, grid, sessions=inventory.sessions)}
@@ -430,11 +457,10 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         status = None
         reason = "launch-or-verification-failed"
         try:
-            worker_deadline = start + seconds * NS - (min(2 * NS, seconds * NS // 10) if inventory else 0)
             env = os.environ | {"PRIMA_STAGE_RESOURCES": str(sessions / f"{session}.resources.jsonl")}
             status = run_owned(command, worker_deadline,
                                sessions / (session + ".log"), env=env, clock=clock, usage=usage,
-                               cancelled=lambda: anchored and (out / "stop.request").is_file())
+                               cancelled=lambda: anchored and stop_requested())
             if status == 0:
                 measurement = out / "measurement.json"
                 require(measurement.is_file() and read_json(measurement.read_bytes()) ==
@@ -442,11 +468,11 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
                         "worker exited before sealing every paired cell")
             if inventory:
                 require(usage.get("remaining_job_processes") == 0, "paired watchdog could not verify process cleanup")
-            reason = "operator-stop" if anchored and (out / "stop.request").is_file() else (
+            reason = "operator-stop" if anchored and stop_requested() else (
                 "deadline" if status is None else "exited")
         finally:
             files = output_inventory(out) if inventory else None
-            if inventory and (reason == "launch-or-verification-failed" or clock() >= start + seconds * NS):
+            if inventory and (reason == "launch-or-verification-failed" or clock() >= deadline):
                 status = None if status is None else 1
                 if reason != "launch-or-verification-failed":
                     reason = "cleanup-budget-exceeded"

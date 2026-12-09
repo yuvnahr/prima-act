@@ -401,6 +401,7 @@ def parse_operation(argv=None):
     paired_mode.add_argument("--verify-execution", action="store_true")
     paired_mode.add_argument("--export-archive", type=Path, help="write a trusted private paired-study archive to a new path")
     paired_mode.add_argument("--wall-seconds", type=int)
+    paired.add_argument("--campaign-clock", nargs=2, type=int, help=argparse.SUPPRESS)
     paired.add_argument("--archive-storage-bytes", type=int, default=2 * 1024**3)
     paired.add_argument("--execution-anchor", type=Path, help="execution ledger independently retained outside the run directory")
     paired.add_argument("--execution-anchor-sha256", help="latest head digest obtained from the independent custodian")
@@ -480,6 +481,8 @@ def parse_operation(argv=None):
     if args.command == "paired-study" and not any((args.plan_only, args.audit_only, args.init_execution_anchor,
                                                    args.verify_execution, args.export_archive, args.wall_seconds is not None)):
         parser.error("select an explicit paired-study operation")
+    if args.command == "paired-study" and args.campaign_clock is not None and args.wall_seconds is None:
+        parser.error("campaign clock requires a wall-bounded paired execution")
     return parser, args
 
 
@@ -550,7 +553,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
                 result = export_study(args)
             else:
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
-                                         approval, sys.argv[1:], anchor=anchor, trusted_head=head)
+                                         approval, sys.argv[1:], anchor=anchor, trusted_head=head, campaign_clock=args.campaign_clock)
         elif args.command == "beir":
             protected_scope = inference_scope(args, transfer_binding, f"BEIR {args.name}")
             inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule,

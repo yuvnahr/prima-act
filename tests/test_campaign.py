@@ -82,6 +82,17 @@ def test_paired_measurement_requires_explicit_owner_enablement(tmp_path, capsys,
     assert not out.exists()
 
 
+def test_paired_command_passes_the_launcher_clock_to_the_supervisor(tmp_path):
+    from types import SimpleNamespace
+
+    from prima_act.benchmarks import campaign
+
+    fields = campaign.PAIRED_PATHS | campaign.PAIRED_DIGESTS | {"device"}
+    args = SimpleNamespace(mode="resume", budget_seconds=31, entered_ns=1_000_000, boot_tick=-17, run_path=tmp_path)
+    command = campaign.paired_command({"paired": dict.fromkeys(fields, "fixture")}, args)
+    assert command[-5:] == ["--wall-seconds", "31", "--campaign-clock", "1000000", "-17"]
+
+
 def test_reviewed_sample_plan_admits_whole_approved_groups_without_journaling(tmp_path, monkeypatch):
     from prima_act.benchmarks import campaign, quick_panels, reviewed_qualification
     from prima_act.wire import digest, encode

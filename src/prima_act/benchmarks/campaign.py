@@ -653,6 +653,8 @@ def paired_command(paths, args):
         command.append("--init-execution-anchor")
     elif args.mode in {"run", "resume"}:
         command.extend(("--wall-seconds", str(args.budget_seconds)))
+        if args.entered_ns is not None and args.boot_tick is not None:
+            command.extend(("--campaign-clock", str(args.entered_ns), str(args.boot_tick)))
     elif args.mode in {"status", "verify"}:
         command.append("--verify-execution")
     elif args.mode == "closeandscore":
@@ -1312,9 +1314,10 @@ def main(argv=None):
                         "protected campaign execution requires explicit owner enablement on Windows")
             return subprocess.run(paired_command(config(args.config), args), cwd=project_root()).returncode
         elif args.profile == FINAL and args.mode == "stop":
-            require(args.run_path and (args.run_path / "grid.json").is_file(), "an initialized paired run is required")
-            (args.run_path / "stop.request").touch(exist_ok=True)
-            result = dict(state="stop-requested")
+            from .paired_study import request_study_stop
+
+            require(args.phase in {None, "D"} and args.run_path is not None, "an initialized paired run is required")
+            result = request_study_stop(args.run_path.resolve())
         elif args.mode in {"status", "stop", "verify"}:
             require(args.run_path and (args.run_path / "status.json").is_file(), "an existing qualification run is required")
             if args.mode == "verify":

@@ -525,7 +525,24 @@
       "terminal_states": ["complete", "interrupted", "failed"],
       "trusted_status_watchdog_and_external_input_pins_verified": true,
       "changed_resource_receipt_and_archive_digest_refused": true,
-      "completed_local_windows_python_tests": 378
+      "clean_windows_revision": "ff817ca87c62328ba7550250621ec8687b98598d",
+      "completed_local_windows_python_tests": 378,
+      "native_ctest_tests_passed": 2,
+      "phase_a_sha256": "d25473fa1e1f82d1eea863a31b668fbee123c58c6e2912fd09840cfacf9dcc80"
+    },
+    "relocated_paired_resume": {
+      "scope": "Windows Job Object and real campaign stop command with synthetic inference",
+      "stopped_during_arm": 8,
+      "sealed_cells_in_abandoned_attempt": 7,
+      "credited_cells_before_resume": 0,
+      "relocated_run_and_anchor_on_same_host": true,
+      "earlier_stop_request_retained": true,
+      "audited_cells_after_resume": 9,
+      "contrasts_recomputed": 13,
+      "altered_terminal_evidence_refused": true,
+      "launcher_preflight_wall_included_in_session_charge": true,
+      "expired_preflight_refused_before_launch": true,
+      "windows_python_tests_passed": 379
     },
     "minimum_whole_unit_qualification_preview": {
       "revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
