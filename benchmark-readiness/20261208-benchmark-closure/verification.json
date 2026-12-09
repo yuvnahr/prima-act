@@ -447,6 +447,14 @@
       "packers": 3,
       "rebuilt_cells": 12,
       "substituted_family_refused": true
+    },
+    "reviewed_qualification_routes": {
+      "status_sha256": "326fdd88795010c42d83211f153162fb8d6d9e39a85c46c2c54379d79c7ac5f3",
+      "fixture_routes": ["B05", "B08a-Software", "B08a-Legal", "B08b", "B12"],
+      "qualification_verify_exit": 0,
+      "real_inputs_missing_approval": "all five rejected during plan",
+      "rejected_plan_created_run": false,
+      "rejected_plan_recorded_exposure": false
     }
   }
 }

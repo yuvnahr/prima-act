@@ -875,31 +875,38 @@ def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatc
         campaign_report(run, tmp_path / "tampered-report")
 
 
-def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_path, monkeypatch):
+@pytest.mark.parametrize("domain", ["software", "legal"])
+def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_path, monkeypatch, domain):
     from prima_act.benchmarks import approved_campaign, versionqa_sources
 
     raw = tmp_path / "raw"
     raw.mkdir()
     for name in ("evaluation.csv", "chunks.parquet", "audit_sample.csv", "final_labels.csv"):
         (raw / name).write_text(name, encoding="utf-8")
-    record = source("docker/compose/0", "2.0", "New option.", "2023-02-01")
-    question = dict(id="q", question="What does Docker Compose 2.0 say?", category="content", archive=True)
-    metadata = {"chunk": record | {"group": "docker_compose", "document": "docker_compose"}}
+    legal = domain == "legal"
+    group = "data_protection_act_2018" if legal else "docker_compose"
+    version = "2023-02-01" if legal else "2.0"
+    lineage = "ukpga/2018/12" if legal else "software:docker_compose"
+    record = source(f"{group}/0", version, "New option.", "2023-02-01")
+    question = dict(id="q", question=f"What does the source at {version} say?", category="content", archive=True)
+    metadata = {"chunk": record | {"group": group, "document": group}}
     monkeypatch.setattr(transfer, "versionqa_corpus", lambda *_: ([record], metadata, Counter()))
     monkeypatch.setattr(transfer, "versionqa_audit", lambda *_: {})
-    out = tmp_path / "run" / "B08a-Software"
-    original_name = "corpus/changelog/docker_compose_releases/source.md"
+    out = tmp_path / "run" / f"B08a-{domain.title()}"
+    source_group = group if legal else group + "_releases"
+    original_name = (f"corpus/{source_group}/snapshots/source.md" if legal else f"corpus/changelog/{source_group}/source.md")
+    url = ("https://www.legislation.gov.uk/ukpga/2018/12/section/1/2023-02-01" if legal else "https://docs.docker.com")
     original = raw / "originals" / original_name
     original.parent.mkdir(parents=True)
     text = "prefix\nNew option.\n"
     original.write_bytes(text.encode())
     sources = raw / "originals/SOURCES.md"
-    sources.write_bytes(b"| docker_compose_releases | 1 | https://docs.docker.com |\n")
+    sources.write_bytes(f"| {source_group} | 1 | {url} |\n".encode())
     mapping = raw / "original-coordinates.json"
     write_json(mapping, dict(revision="fixture-release", source_inventory_sha256=file_hash(sources), license_inventory_sha256="fixture",
         documents={original_name: dict(
-        sha256=file_hash(original), license="fixture-license", url="https://example.invalid/source")},
-        chunks={"chunk": versionqa_sources.locate(text, record["text"]) | {"path": original_name, "version": "2.0"}}))
+        sha256=file_hash(original), license="fixture-license", url=url, version=version)},
+        chunks={"chunk": versionqa_sources.locate(text, record["text"]) | {"path": original_name, "version": version}}))
     monkeypatch.setattr(versionqa_sources, "verify_saved", lambda *_: dict(release="fixture-release", sha256=file_hash(mapping)))
 
     offline_replay = False
@@ -919,18 +926,19 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
         approved=dict(request=demand["id"], frontier=snapshot, answer="New option",
                       claims=["New option."], citations=[citation(record, 0, 3)]), reason="approved"))
     registration = dict(primary=dict(fixed="full100", deadline_ns=replay.NS), caps=LIMITS)
-    result = transfer.versionqa_panel(raw, out, engine, registration, legal=False, count=1, public_schedule={"q": {}})
+    result = transfer.versionqa_panel(raw, out, engine, registration, legal=legal, count=1, public_schedule={"q": {}})
     assert len(result["rows"]) == 10 and (out / "public-grid.json").exists()
     retained = out / "original-citations.json"
-    projected = versionqa_sources.project_run("versionqa-software", raw, out)
+    projected = versionqa_sources.project_run(f"versionqa-{domain}", raw, out)
     assert projected["citation_status"] == {"exact": 10}
     assert projected["authority_status"] == {"bound": 10}
     assert result["original_citations_sha256"] == file_hash(retained) and json.loads(retained.read_bytes()) == projected
     settings = tmp_path / "registration.json"
     write_json(settings, registration)
     args = SimpleNamespace(command="versionqa", study_attestation_sha256="test", registration=settings,
-                           count=1, annotations=None, dataset=raw, legal=False, versionrag_results=None)
-    exposure = dict(registry_sha256="registry", journal_sha256="journal", panels={"VersionQA Software": {"frame_sha256": "frame"}})
+                           count=1, annotations=None, dataset=raw, legal=legal, versionrag_results=None)
+    exposure = dict(registry_sha256="registry", journal_sha256="journal",
+                    panels={f"VersionQA {domain.title()}": {"frame_sha256": "frame"}})
     write_json(out / "exposure.json", approved_campaign.transfer_exposure_receipt(args, exposure))
     offline_replay = True
     rebuilt = approved_campaign.reproduce_transfer(out, args, exposure, {"q": {}}, tmp_path)
@@ -942,7 +950,7 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     tables = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]
     rows = tables["versionqa_original_coordinates"]
     assert all(row["codepoints"] == row["bytes"] == [7, 10] for row in rows) and len(rows) == 10
-    assert {row["authority"]["lineage"] for row in rows} == {"software:docker_compose"}
+    assert {row["authority"]["lineage"] for row in rows} == {lineage}
     assert all(row["offered_pairs"] == row["missing_pairs"] == 1 for row in tables["transfer_paired"])
     (out / "receipt.json").rename(out / "fixture-completed-receipt.json")
     campaign_report(out.parent, tmp_path / "partial-report")
@@ -1741,7 +1749,7 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     from prima_act.benchmarks import __main__ as benchmark_cli
     from prima_act.benchmarks.natural_review import (REVIEW_MANIFEST, approved_inputs, authorized_inputs,
                                                    validate_reviews, verify_natural_inputs)
-    from prima_act.benchmarks.quick_panels import run_natural
+    from prima_act.benchmarks.quick_panels import natural_sample_plan, run_natural
 
     origin = "2023-01-01T00:00:00Z"
     before = source("page", "101", "Profile is P1.", "2022-12-31T23:59:00Z")
@@ -1907,6 +1915,13 @@ def test_natural_replay_validates_original_time_and_regenerates_paired_tables(tm
     quick_design = SimpleNamespace(settings=lambda: dict(registration), rate=20)
     quick_receipt = run_natural(quick_args, {"data": tmp_path, "natural_review_manifest_sha256": trusted_import}, engine, quick_design)
     assert len(quick_receipt["cells"]) == 2 and (engine.output / "source-truth.json").is_file()
+    state = dict(data=tmp_path, source_block=None, natural_review_manifest_sha256=trusted_import)
+    combined = quick_args.__dict__ | dict(natural_modes=("natural", "accelerated"), stage_seconds=100)
+    schedule = natural_sample_plan(SimpleNamespace(**combined), state, quick_design)
+    assert len(schedule["admitted"]) == 4 and not schedule["omitted"]
+    assert {row["mode"] for row in schedule["admitted"]} == {"natural", "accelerated"}
+    denied = natural_sample_plan(SimpleNamespace(**(combined | {"stage_seconds": 1})), state, quick_design)
+    assert len(denied["omitted"]) == 4 and not denied["admitted"]
     engine.output = stage
     assert natural_panel(public, truth, registration, stage, engine) == {"cells": 12, "offered": 12}
     write_json(run / "matrix.json", [dict(id="B12", status="partial")])

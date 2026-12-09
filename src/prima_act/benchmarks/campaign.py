@@ -16,7 +16,7 @@ from xml.etree.ElementTree import ParseError
 
 from ..project import project_root
 from ..wire import digest, encode, read_json, require
-from . import approved_campaign
+from . import approved_campaign, reviewed_qualification
 from .beir_audit import HISTORICAL_TRAIN, qualification_spot, qualification_sweep, qualification_train
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
@@ -45,7 +45,22 @@ CLOUD_TARGET = "Cloud platform qualification"
 CUSTODY = "Exposure reconciliation"
 REVIEW = "Natural and B06 reviewer pipeline"
 PUBLICATION = "Publication archive and exhibits"
-OPERATIONAL_FIXTURES = {
+REVIEWED_FIXTURES = {
+    "B05": {"test_benchmarks.py": ("test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace[True]",
+                                 "test_beir_ranking_and_hotpot_unicode_offset_oracles")},
+    "B08a-Software": {
+        "test_benchmarks.py": ("test_public_versionqa_finishes_all_serving_before_opening_scoring_truth[software]",
+                              "test_versionqa_report_replays_matched_upstream_artifact")},
+    "B08a-Legal": {
+        "test_benchmarks.py": ("test_public_versionqa_finishes_all_serving_before_opening_scoring_truth[legal]",),
+        "test_final_power.py": ("test_final_release_rejects_a_resealed_versionqa_domain_swap",)},
+    "B08b": {"test_benchmarks.py": ("test_history_panel_retains_independent_prefix_and_distinguishes_abstention",
+                                  "test_history_preserves_two_offers_in_one_approved_family")},
+    "B12": {
+        "test_benchmarks.py": ("test_natural_replay_validates_original_time_and_regenerates_paired_tables",),
+        "test_research_evidence.py": ("test_natural_review_handout_omits_unassigned_cases_and_provisional_answers",)},
+}
+OPERATIONAL_FIXTURES = REVIEWED_FIXTURES | {
     CLOUD_TARGET: {
         "test_campaign.py": ("test_detached_windows_controller_survives_launcher_exit",
                              "test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child"),
@@ -139,12 +154,17 @@ def config(path):
     raw = read_json(path.read_bytes())
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= OPERATOR_PATHS | OPERATOR_GROUPS.keys() |
-            {"schema", "paired", "minimum_output_free_bytes", "beir_sweep", "certificate_stress_indices", "final_operations"},
+            {"schema", "paired", "minimum_output_free_bytes", "beir_sweep", "certificate_stress_indices", "final_operations",
+             "reviewed_samples"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
         if key == "final_operations":
             paths[key] = approved_campaign.bindings(value, path.resolve().parent)
+        elif key == "reviewed_samples":
+            require(type(value) is dict and value.keys() <= reviewed_qualification.ROUTES.keys()
+                    and all(type(item) is str and item.strip() for item in value.values()), "invalid reviewed sample manifests")
+            paths[key] = {name: (path.resolve().parent / item).resolve() for name, item in value.items()}
         elif key == "beir_sweep":
             fields = BEIR_WIRE_PATHS | {"pilot"}
             require(type(value) is dict and fields <= value.keys() <= fields | {"protocol", "corpora"}
@@ -186,6 +206,8 @@ def fixture_command(root, out, route, paths):
     if route == "Guarded simulations":
         return [python, root / "tools/verify_frozen_simulations.py", "--qualification", "--out", out / "simulations"], None
     if route in OPERATIONAL_FIXTURES:
+        if route in REVIEWED_FIXTURES and not (paths.get("native_library") and paths["native_library"].is_file()):
+            return None, "reviewed-route fixtures need the configured compatible native library"
         cases = [f"{root / 'tests' / name}::{test}" for name, tests in OPERATIONAL_FIXTURES[route].items() for test in tests]
         return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cases,
                 "--junitxml", out / f"fixture-{route.split()[0]}.xml"], None
@@ -344,11 +366,22 @@ def qualification_plan(root, out, paths, budget, routes=()):
         if selected and route not in selected:
             row.update(reason="outside this targeted follow-up", status="OUTSIDE_APPROVED_SCOPE"
                        if source["status"] == "OUTSIDE_APPROVED_SCOPE" else "NOT_RUN")
+        elif manifest := paths.get("reviewed_samples", {}).get(route):
+            try:
+                variant, *_ = reviewed_qualification.plan(manifest, route)
+                row.update(command=[sys.executable, "-B", "-m", "prima_act.benchmarks.reviewed_qualification", route,
+                                    "--manifest", str(manifest), "--manifest-sha256", variant["manifest_sha256"],
+                                    "--out", str(out / route)],
+                           allocated_seconds=variant["wall_seconds"] + 15, tested_variant=variant,
+                           evidence_class="independently approved exposed development workload")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                row.update(status="BLOCKED", reason=str(error))
         elif route in FIXTURES - {"B01"}:
             cmd, reason = fixture_command(root, out, route, paths)
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
-                       allocated_seconds=(allocation(forecast(prior[route], {})) if route in prior else
-                                          90 if route == "Guarded simulations" else 45))
+                       allocated_seconds=(90 if route in {"Guarded simulations", "B12"} else
+                                          45 if route in REVIEWED_FIXTURES or route not in prior else
+                                          allocation(forecast(prior[route], {}))))
             if route == "Guarded simulations":
                 row["tested_variant"] = dict(scope="synthetic planning", shared_scenarios=6, shared_trials=3,
                                              shared_planned_blocks=12, shared_bootstrap_draws=160)
@@ -629,10 +662,15 @@ def paired_command(paths, args):
     return command
 
 
-def route_receipt(out, route, variant=None, *, partial=False):
+def route_receipt(out, route, variant=None, *, partial=False, independent=True):
     from xml.etree import ElementTree
 
-    if route == "B00":
+    if route in reviewed_qualification.ROUTES and variant and variant.get("scope") == "reviewed development reservation":
+        directory = out / route
+        path = reviewed_qualification.verify(directory, route, variant) if independent else directory / "qualification-audit.json"
+        receipt = read_json(path.read_bytes())
+        require(receipt["variant"] == variant and receipt["cells"] == variant["cells"], "reviewed sample receipt differs from the plan")
+    elif route == "B00":
         path = out / "B00/receipt.json"
         row = read_json(path.read_bytes())
         require([(row["fixtures"][name]["numerator"], row["fixtures"][name]["denominator"])
@@ -830,7 +868,8 @@ def receipt_status(route, variant=None):
         return "REAL_AUDITED_FULL"
     if route == BEIR_SWEEP and variant and variant.get("corpora") == list(BEIR_SWEEP_OFFERS):
         return "REAL_AUDITED_FULL"
-    if route in REAL_SAMPLES:
+    if route in REAL_SAMPLES or route in reviewed_qualification.ROUTES and variant and (
+            variant.get("scope") == "reviewed development reservation"):
         return "REAL_AUDITED_SAMPLE"
     if route == DEVELOPMENT:
         return "REAL_AUDITED_SAMPLE" if variant and variant.get("scope") == "historical replay" else "REAL_AUDITED_FULL"
@@ -1127,7 +1166,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                             code = EXIT_FAILED
                     else:
                         variant = row.get("tested_variant")
-                        row.update(**route_receipt(out, route, variant), status=receipt_status(route, variant))
+                        row.update(**route_receipt(out, route, variant, independent=False), status=receipt_status(route, variant))
                 except (OSError, ValueError, KeyError, ParseError, subprocess.SubprocessError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:

@@ -65,7 +65,7 @@ def ordered(ids, namespace):
     return sorted(ids, key=lambda id: (digest(encode([SEED, namespace, id])), id))
 
 
-def panel_selection(state, name, raw, count):
+def panel_selection(state, name, raw, count, *, record=True):
     require(state["panels"], f"{name} needs a reserved development panel")
     manifest = read(Path(state["panels"]))
     require(manifest["kind"] == "prima-act-development-reservations" and manifest["seed"] == SEED,
@@ -93,7 +93,8 @@ def panel_selection(state, name, raw, count):
         require((legacy or current) and binding.get("panels", {}).get(name, {}).get("frame_sha256") == frame
                 and selected.keys() <= campaign_exclusions(registration, name, raw),
                 f"{name} has no exact exclusion receipt outside the locked campaign")
-    record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, list(selected))
+    if record:
+        record_development_use(state.get("development_use_journal"), approval, approval_sha256, name, frame, list(selected))
     return selected
 
 
@@ -150,7 +151,7 @@ def beir_development(data, name, state, count, *, defer_qrels=False, skip_groups
     return path, split, corpus, {id: questions[id] for id in sorted(selected)}, qrels if defer_qrels else qrels()
 
 
-def run_natural(args, state, serving, design):
+def natural_sample_plan(args, state, design):
     directory = Path(state["data"]) / "natural"
     manifest_sha = state.get("natural_review_manifest_sha256")
     manifest = verify_natural_inputs(directory, manifest_sha)
@@ -174,7 +175,7 @@ def run_natural(args, state, serving, design):
     admitted, omitted = [], []
     seconds = args.stage_seconds
     pair_costs = {}
-    for mode in (args.natural_mode,):
+    for mode in getattr(args, "natural_modes", None) or (args.natural_mode,):
         matching = [spec for spec in specs if spec["mode"] == mode and spec["seed"] == SEED]
         blocks = {spec["block"] for spec in matching}
         if args.source_block:
@@ -191,28 +192,36 @@ def run_natural(args, state, serving, design):
             else:
                 omitted.extend(dict(key=spec["key"], mode=mode, reason="source window and model work do not fit",
                                     paired_forecast_seconds=cost) for spec in pair)
+    return dict(admitted=admitted, omitted=omitted, pair_forecasts=pair_costs, manifest_sha=manifest_sha,
+                public=public_raw, dataset=dataset, attribution=attribution, settings=settings, records=records,
+                truth_path=truth, truth_sha256=manifest["files"][truth.name])
+
+
+def run_natural(args, state, serving, design):
+    plan = natural_sample_plan(args, state, design)
     args.out.mkdir()
-    (args.out / "source-public.json").write_bytes(public_raw)
-    if attribution:
-        (args.out / "source-attribution.json").write_bytes(attribution)
-    write_json(args.out / "coverage.json", dict(omitted=omitted, pair_forecasts=pair_costs, review_manifest_sha256=manifest_sha))
-    require(admitted, "neither accelerated nor natural pair fits this stage budget")
+    (args.out / "source-public.json").write_bytes(plan["public"])
+    if plan["attribution"]:
+        (args.out / "source-attribution.json").write_bytes(plan["attribution"])
+    write_json(args.out / "coverage.json", dict(omitted=plan["omitted"], pair_forecasts=plan["pair_forecasts"],
+                                                review_manifest_sha256=plan["manifest_sha"]))
+    require(plan["admitted"], "neither accelerated nor natural pair fits this stage budget")
     label = None
 
     def labels_for(_):
         nonlocal label
         if label is None:
-            raw_truth = truth.read_bytes()
-            require(digest(raw_truth) == manifest["files"][truth.name], "development review truth changed after inference")
+            raw_truth = plan["truth_path"].read_bytes()
+            require(digest(raw_truth) == plan["truth_sha256"], "development review truth changed after inference")
             labels = read_json(raw_truth)
-            natural_grid(dataset, labels, settings, digest(public_raw))
+            natural_grid(plan["dataset"], labels, plan["settings"], digest(plan["public"]))
             (args.out / "source-truth.json").write_bytes(raw_truth)
             label = natural_label(labels)
         return label
 
-    items = execute_grid(args.out, admitted, lambda spec: records[spec["block"]], labels_for, serving)
-    return dict(cells=items, omitted=omitted, review_manifest_sha256=manifest_sha,
-                natural_cells=sum(spec["mode"] == "natural" for spec in admitted))
+    items = execute_grid(args.out, plan["admitted"], lambda spec: plan["records"][spec["block"]], labels_for, serving)
+    return dict(cells=items, omitted=plan["omitted"], review_manifest_sha256=plan["manifest_sha"],
+                natural_cells=sum(spec["mode"] == "natural" for spec in plan["admitted"]))
 
 
 def run_panel(args, worker, serving, design):

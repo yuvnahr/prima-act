@@ -11,7 +11,7 @@ from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS
 from prima_act.benchmarks.campaign import (BEIR_SWEEP, BEIR_WIRE, BEIR_WIRE_PATHS, CERTIFICATE_REFERENCE, CERTIFICATE_TIMINGS,
                                             CLOUD_TARGET, CUSTODY, DEVELOPMENT, DEVELOPMENT_PATHS, DEVELOPMENT_PLAN, DEVELOPMENT_SAMPLE_PATHS,
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
-                                            PRIVATE_REPLAY, PUBLICATION, RELEASE_PIN, REVIEW, VERSIONQA,
+                                            PRIVATE_REPLAY, PUBLICATION, RELEASE_PIN, REVIEW, REVIEWED_FIXTURES, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
                                             reproduce_build, route_receipt, verify_qualification)
 from prima_act.benchmarks.quick_panels import BEIR_SWEEP_OFFERS
@@ -33,7 +33,8 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
     paths["native_library"].touch()
     no_room = qualification_plan(ROOT, tmp_path / "run", paths, 20)
     assert no_room["short_conflict"] and no_room["all_route_minimum_seconds"] is None
-    assert no_room["overflow_routes"] == ["B00", "B01", "B03", "Registration negative controls", "Recovery and audit tampering",
+    assert no_room["overflow_routes"] == ["B00", "B01", "B03", *REVIEWED_FIXTURES,
+                                          "Registration negative controls", "Recovery and audit tampering",
                                           "Guarded simulations", CUSTODY, REVIEW, *GATES, CLOUD_TARGET, PUBLICATION]
     assert [route for group in no_room["overflow_followups"] for route in group["routes"]] == no_room["overflow_routes"]
     for group in no_room["overflow_followups"]:
@@ -69,6 +70,49 @@ def test_operator_schema_matches_registered_input_groups():
         assert set(properties[name]["properties"]) == fields | (
             {"source_checkout"} if name in {"dedicated_development", "packing_development"} else set())
     assert set(properties["final_operations"]["properties"]) == approved_campaign.OPERATIONS.keys()
+
+
+def test_reviewed_sample_plan_admits_whole_approved_groups_without_journaling(tmp_path, monkeypatch):
+    from prima_act.benchmarks import campaign, quick_panels, reviewed_qualification
+    from prima_act.wire import digest, encode
+
+    data = tmp_path / "data"
+    data.mkdir()
+    source = data / "public-hotpot.json"
+    source.write_bytes(b"fixture")
+    files = {key: tmp_path / key for key in reviewed_qualification.ASSETS - {"data"}}
+    for key in ("worker_python", "models", "library"):
+        files[key].write_bytes(key.encode())
+    model = dict(device="cpu", manifest_sha256=file_hash(files["models"]),
+                 worker_sha256=file_hash(ROOT / "tools/model_worker.py"))
+    write_json(files["model_check"], {"status": "model_callbacks_verified", "model": model})
+    manifest = dict(kind="prima-act-development-reservations", seed=quick_panels.SEED,
+                    panels={"HotpotQA": dict(source_sha256=file_hash(source), groups={"linked": ["q1", "q2"]})})
+    write_json(files["panels"], manifest)
+    frame = "a" * 64
+    write_json(files["development_approval"], dict(schema=1, purpose="development_only",
+               status="authorized_development_reservation", reservations_sha256=digest(encode(manifest)),
+               frames={"HotpotQA": frame}, study="synthetic test", custodian="synthetic test",
+               approved_utc="2026-12-01T00:00:00+00:00", allow_oversized=False))
+    profile = tmp_path / "profile.json"
+    write_json(profile, {name: str(path) for name, path in files.items()} | dict(schema=1, route="B05", data=str(data),
+               fixed="full100", deadline_ns=4 * NS, service_rate=0.25, groups=1, wall_seconds=150,
+               approval_sha256=file_hash(files["development_approval"])))
+    monkeypatch.setattr(reviewed_qualification, "pinned", lambda *_: source)
+    monkeypatch.setattr(quick_panels, "verify_panel", lambda *_, **__: ({}, frame))
+    operator = tmp_path / "operator.json"
+    write_json(operator, {"schema": 1, "reviewed_samples": {"B05": profile.name}})
+    out = tmp_path / "qualification"
+    result = qualification_plan(ROOT, out, campaign.config(operator), 300, ["B05"])
+    row, = (row for row in result["rows"] if row["route"] == "B05")
+    assert row["allocated_seconds"] == 165 and row["tested_variant"]["cells"] == 12
+    assert row["tested_variant"]["offers"] == 2 and row["tested_variant"]["groups"] == 1
+    assert campaign.receipt_status("B05", row["tested_variant"]) == "REAL_AUDITED_SAMPLE"
+    assert not out.exists() and not files["development_use_journal"].exists()
+    files["development_approval"].write_bytes(b"{}")
+    rejected = qualification_plan(ROOT, out, campaign.config(operator), 300, ["B05"])
+    row, = (row for row in rejected["rows"] if row["route"] == "B05")
+    assert row["status"] == "BLOCKED" and "independently supplied digest" in row["reason"]
 
 
 def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monkeypatch):

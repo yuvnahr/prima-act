@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from prima_act.benchmarks import approved_campaign, campaign
+from prima_act.benchmarks import approved_campaign, campaign, reviewed_qualification
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.quick_panels import BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS
 from prima_act.project import project_root
@@ -36,6 +36,7 @@ def schema():
                               minimum_output_free_bytes={"type": "integer", "minimum": 1},
                               certificate_stress_indices=dict(type="array", minItems=1, uniqueItems=True,
                                                               items={"type": "integer", "enum": campaign.ALL_STRESS_INDICES}),
+                              reviewed_samples=fields(reviewed_qualification.ROUTES),
                               final_operations=dict(type="object", additionalProperties=False, properties={
                                   name: fields(operation.options | approved_campaign.APPROVAL, value={"type": ["string", "number"]})
                                   for name, operation in approved_campaign.OPERATIONS.items()}))

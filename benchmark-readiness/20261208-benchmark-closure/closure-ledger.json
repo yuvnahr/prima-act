@@ -206,8 +206,8 @@
           "source-balanced-v1"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {"result": "Windows qualification audited both tracks and all three packers on a scoped fixture. Measured execution requires an independently bound Hotpot development reservation."}
     },
     {
       "appendix_id": 10,
@@ -303,8 +303,8 @@
           "support-span"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {"result": "Windows qualification verified the Software serving and offline original-citation path. Measured execution requires the independent development reservation and scoped truth."}
     },
     {
       "appendix_id": 14,
@@ -324,8 +324,8 @@
           "support-span"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {"result": "Windows qualification verified the Legal serving, Act lineage and offline span path on fixtures. Measured execution requires independent reservation and reviewed effective times and support."}
     },
     {
       "appendix_id": 15,
@@ -344,8 +344,8 @@
           "stream"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {"result": "Windows qualification verified retained original and retimed question behavior and shared-family bounds on fixtures. Measured execution requires authenticated exposed-replication authority or an independent frame."}
     },
     {
       "appendix_id": 16,
@@ -447,8 +447,8 @@
           "unresolved"
         ]
       },
-      "status": "NOT_RUN",
-      "evidence": null
+      "status": "FIXTURE_ONLY",
+      "evidence": {"result": "Windows qualification verified original and accelerated timing, retained complete and partial denominators, and rejection of a substituted review. Independently adjudicated real windows remain pending."}
     },
     {
       "appendix_id": 20,
