@@ -823,7 +823,7 @@ def test_versionqa_report_replays_matched_upstream_artifact(tmp_path, monkeypatc
 
 
 def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_path, monkeypatch):
-    from prima_act.benchmarks import versionqa_sources
+    from prima_act.benchmarks import approved_campaign, versionqa_sources
 
     raw = tmp_path / "raw"
     raw.mkdir()
@@ -849,13 +849,16 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
         chunks={"chunk": versionqa_sources.locate(text, record["text"]) | {"path": original_name, "version": "2.0"}}))
     monkeypatch.setattr(versionqa_sources, "verify_saved", lambda *_: dict(release="fixture-release", sha256=file_hash(mapping)))
 
+    offline_replay = False
+
     def queries(*_, include_truth=True):
         if include_truth:
             assert len(list((out / "traces").glob("*.json"))) == 10
             assert (out / "transfer-inference.json").is_file()
             return [question.copy()], {"q": "New option"}, Counter()
-        assert not list((out / "traces").glob("*.json"))
-        assert not (out / "transfer-inference.json").exists()
+        if not offline_replay:
+            assert not list((out / "traces").glob("*.json"))
+            assert not (out / "transfer-inference.json").exists()
         return [question.copy()], {}, Counter()
 
     monkeypatch.setattr(transfer, "versionqa_questions", queries)
@@ -870,6 +873,17 @@ def test_public_versionqa_finishes_all_serving_before_opening_scoring_truth(tmp_
     assert projected["citation_status"] == {"exact": 10}
     assert projected["authority_status"] == {"bound": 10}
     assert result["original_citations_sha256"] == file_hash(retained) and json.loads(retained.read_bytes()) == projected
+    settings = tmp_path / "registration.json"
+    write_json(settings, registration)
+    args = SimpleNamespace(command="versionqa", study_attestation_sha256="test", registration=settings,
+                           count=1, annotations=None, dataset=raw, legal=False, versionrag_results=None)
+    exposure = dict(registry_sha256="registry", journal_sha256="journal", panels={"VersionQA Software": {"frame_sha256": "frame"}})
+    write_json(out / "exposure.json", approved_campaign.transfer_exposure_receipt(args, exposure))
+    offline_replay = True
+    rebuilt = approved_campaign.reproduce_transfer(out, args, exposure, {"q": {}}, tmp_path)
+    assert rebuilt["status"] == "complete/audited" and rebuilt["cells"] == 10
+    with pytest.raises(ValueError, match="approved schedule"):
+        approved_campaign.reproduce_transfer(out, args, exposure, {"q": {"stream_after": ["document", "version"]}}, tmp_path)
     write_json(out.parent / "matrix.json", [dict(id=out.name, status="partial")])
     campaign_report(out.parent, tmp_path / "report")
     tables = json.loads((tmp_path / "report" / "summary.json").read_bytes())["tables"]
@@ -949,6 +963,8 @@ def test_history_panel_retains_independent_prefix_and_distinguishes_abstention(t
 
 
 def test_history_preserves_two_offers_in_one_approved_family(tmp_path):
+    from prima_act.benchmarks import approved_campaign
+
     item = dict(question_id="q1", question="What was said?", question_type="knowledge-update",
                 question_date="2023/05/30 (Tue) 23:40", haystack_session_ids=["shared"],
                 haystack_dates=["2023/05/20 (Sat) 02:21"],
@@ -968,6 +984,20 @@ def test_history_preserves_two_offers_in_one_approved_family(tmp_path):
     campaign_report(out.parent, tmp_path / "report")
     summary = json.loads((tmp_path / "report" / "summary.json").read_bytes())
     assert {row["known_groups"] for row in summary["tables"]["transfer"]} == {1}
+    settings = tmp_path / "registration.json"
+    write_json(settings, registration)
+    args = SimpleNamespace(command="history", study_attestation_sha256="test", registration=settings,
+                           count=2, annotations=None, exposure=None, dataset=raw, oracle=None)
+    exposure = dict(registry_sha256="registry", journal_sha256="journal", panels={"LongMemEval": {"frame_sha256": "frame"}})
+    write_json(out / "exposure.json", approved_campaign.transfer_exposure_receipt(args, exposure))
+    rebuilt = approved_campaign.reproduce_transfer(out, args, exposure, scope, tmp_path)
+    assert rebuilt["status"] == "complete/audited" and rebuilt["cells"] == 8
+    assert all(row["independent_groups"] == 1 and row["strict_delta_bounds"] == [-1, 1] for row in rebuilt["pairs"])
+    result["rows"][0]["published"] = True
+    (out / "receipt.json").write_bytes(encode(result))
+    with pytest.raises(ValueError, match="outputs differ"):
+        approved_campaign.reproduce_transfer(out, args, exposure, scope, tmp_path)
+    result["rows"][0]["published"] = False
     result["rows"][0]["group"] = "invented-family"
     (out / "receipt.json").write_bytes(encode(result))
     with pytest.raises(ValueError, match="splits a public family"):

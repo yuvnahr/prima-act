@@ -1197,7 +1197,8 @@ def main(argv=None):
             out, destination = args.run_path.resolve(), args.destination.resolve()
             require(not any(destination.is_relative_to(path) for path in (out, out.with_name(out.name + ".watchdog"))),
                     "offline replay destination must be outside the captured run and watchdog")
-            result = approved_campaign.reproduce(out, args.phase, args.operation, paths[args.operation], args.trusted_digest)
+            result = approved_campaign.reproduce(out, args.phase, args.operation, paths[args.operation],
+                                                 args.trusted_digest, scratch=destination.parent)
             write_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce

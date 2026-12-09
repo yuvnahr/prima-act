@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 from ..wire import digest, read_json, require
-from .__main__ import authorize_protected, inference_scope, parse_operation, protected_operation_binding, protected_transfer
+from .__main__ import (authorize_protected, inference_scope, parse_operation, protected_operation_binding,
+                       protected_transfer, transfer_exposure_receipt)
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .quick_process import NS, run_owned
@@ -46,7 +47,7 @@ OPERATIONS = {
                                   confirmation=True),
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
-OFFLINE_REPLAY = {"protected-calibration", "B05-MuSiQue"}
+OFFLINE_REPLAY = {"protected-calibration", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
 
 
 def bindings(value, base):
@@ -237,7 +238,32 @@ def reproduce_musique(out, args, exposure, locked):
     return dict(status="complete/audited", **result)
 
 
-def reproduce(out, phase, name, binding, trusted):
+def reproduce_transfer(out, args, exposure, schedule, scratch):
+    from tempfile import TemporaryDirectory
+
+    from .transfer import history_panel, scoped_transfer_pairs, versionqa_panel
+
+    require(read_json((out / "exposure.json").read_bytes()) == transfer_exposure_receipt(args, exposure),
+            "transfer evidence differs from the authenticated exposure receipt")
+    settings = read_json(args.registration.read_bytes())
+    expected = inventory(out)
+    expected.pop("exposure.json")
+    with TemporaryDirectory(prefix="prima-transfer-audit-", dir=scratch) as folder:
+        replay = Path(folder) / "evidence"
+        options = dict(count=args.count, annotations=args.annotations, public_schedule=schedule, replay=out)
+        if args.command == "versionqa":
+            result = versionqa_panel(args.dataset, replay, None, settings, legal=args.legal,
+                                     versionrag_results=args.versionrag_results, **options)
+        else:
+            upstream = read_json(args.exposure.read_bytes()) if args.exposure else []
+            result = history_panel(args.dataset, replay, None, settings, upstream=upstream, oracle=args.oracle, **options)
+        require(inventory(replay) == expected, "offline transfer outputs differ from the sealed measurement")
+    return dict(status="complete/audited", cases=len(schedule), cells=len(result["rows"]),
+                strict_offers=result["strict_offers"], pairs=list(scoped_transfer_pairs(result["rows"])),
+                inference_sha256=result["inference_sha256"])
+
+
+def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
     _, parsed = operation_command(phase, name, binding, out)
@@ -260,8 +286,9 @@ def reproduce(out, phase, name, binding, trusted):
             require(result["status"] == "complete/audited" and result["full_cohort"],
                     "complete protected calibration lacks its full audited cohort")
     else:
-        require(receipt["exit_code"] == 0, "MuSiQue independent scoring needs a closed inference capture")
-        result = reproduce_musique(evidence, parsed, exposure, locked)
+        require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
+        result = (reproduce_musique(evidence, parsed, exposure, locked) if spec.command == "musique" else
+                  reproduce_transfer(evidence, parsed, exposure, locked, scratch))
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)

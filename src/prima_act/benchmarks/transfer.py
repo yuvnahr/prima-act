@@ -293,7 +293,7 @@ def transfer_case(corpus, demand, expected, serving, arm, caps, deadline, *, str
     elif annotation is not None and public_scope is None:
         transfer_label(annotation, {(row["source_id"], row["revision"]): row for row in corpus})
 
-    attempt = serving.attempt
+    attempt = serving.attempt if captured is None else None
     revisions = set()
     if version_graph is not None:
         def attempt(demand, visible, snapshot, arm, caps, account, phase):
@@ -396,7 +396,27 @@ def load_transfer_trace(out, captured, key):
     row = captured[key]
     raw = (out / row["trace_path"]).read_bytes()
     require(digest(raw) == row["trace_sha256"], "sealed transfer trace changed before scoring")
-    return read_json(raw)
+    trace = read_json(raw)
+    require(type(trace) is dict, "sealed transfer trace is not an object")
+    return trace
+
+
+def transfer_capture(out, schedule, cells, replay):
+    grid = dict(scope=schedule, cells=[list(key) for key in cells])
+    seal(out, "public-grid.json", grid)
+    if replay is None:
+        return {}
+    receipt = read_json((replay / "receipt.json").read_bytes())
+    plan = read_json((replay / "transfer-plan.json").read_bytes())
+    verify_transfer_inference(replay, receipt, plan)
+    require(read_json((replay / "public-grid.json").read_bytes()) == grid,
+            "retained transfer grid differs from the original approved schedule")
+    captured = {}
+    for key, row in zip(cells, receipt["rows"], strict=True):
+        name = "traces/" + digest(encode(list(key))) + ".json"
+        require(row["trace_path"] == name, "noncanonical transfer capture path")
+        captured[key] = row
+    return captured
 
 
 def transfer_labels(path):
@@ -484,7 +504,9 @@ def published_versionrag(raw, data, answers, queries, audited):
 
 
 def versionqa_panel(root, out, serving, registration, *, legal, annotations=None, count=None, versionrag_results=None,
-                    panel_ids=None, public_schedule=None):
+                    panel_ids=None, public_schedule=None, replay=None):
+    require(replay is None or (serving is None and public_schedule and panel_ids is None),
+            "offline VersionQA scoring requires a sealed public schedule")
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     raw_files = {name: file_hash(Path(root) / name)
@@ -562,10 +584,11 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         return retain_transfer_trace(out, dict(row, track=track, arm=name))
 
     if public_schedule is not None:
-        seal(out, "public-grid.json", dict(scope=public_schedule, cells=[[query["id"], track, name] for query, track, name in cells]))
-        for i, (query, track, name) in enumerate(cells, 1):
-            print(f"Progress {i}/{len(cells)} VersionQA {track} {name}", flush=True)
-            captured[query["id"], track, name] = run_cell(query, track, name)
+        captured = transfer_capture(out, public_schedule, [(query["id"], track, name) for query, track, name in cells], replay)
+        if replay is None:
+            for i, (query, track, name) in enumerate(cells, 1):
+                print(f"Progress {i}/{len(cells)} VersionQA {track} {name}", flush=True)
+                captured[query["id"], track, name] = run_cell(query, track, name)
         inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         require(all(file_hash(Path(root) / name) == pin for name, pin in raw_files.items()),
                 "VersionQA release bytes changed after the public grid was captured")
@@ -610,7 +633,8 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
         if track == "stream" and label and (label["time_semantics"] != "static_and_stream" or public_schedule is not None
                                             and label.get("stream_after") != public_schedule[key].get("stream_after")):
             label = None
-        row = run_cell(query, track, name, answers.get(key), label, load_transfer_trace(out, captured, (key, track, name)))
+        row = run_cell(query, track, name, answers.get(key), label,
+                       load_transfer_trace(replay or out, captured, (key, track, name)))
         rows.append(dict(row, released_reference_audit=audited.get(key)))
     receipt = dict(domain="legal" if legal else "software", queries=len(queries), strict_labeled=len(provided), rows=rows,
                    published_versionrag=published, **transfer_coverage(rows, annotation_sha256), **inference)
@@ -653,7 +677,9 @@ def history_oracle(raw, cases):
 
 
 def history_panel(raw, out, serving, registration, *, count=200, upstream=(), annotations=None, oracle=None,
-                  panel_ids=None, public_schedule=None):
+                  panel_ids=None, public_schedule=None, replay=None):
+    require(replay is None or (serving is None and public_schedule and panel_ids is None),
+            "offline LongMemEval scoring requires a sealed public schedule")
     out.mkdir(parents=True)
     (out / "traces").mkdir()
     raw_bytes = Path(raw).read_bytes()
@@ -723,17 +749,18 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
         return question, retimed
 
     if public_schedule is not None:
-        seal(out, "public-grid.json", dict(scope=public_schedule,
-            cells=[[demand["id"], track, name] for _, demand, _, _ in cases for track in ("static", "stream") for name in arms]))
-        for i, (records, demand, _, _) in enumerate(cases, 1):
-            print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
-            scope = public_schedule[demand["id"]]
-            for track in ("static", "stream"):
-                question, _ = timed_question(demand, track, scope)
-                for name, arm in arms.items():
-                    row = transfer_case(records, question, None, serving, arm, registration["caps"],
-                                        registration["primary"]["deadline_ns"], stream=track == "stream", public_scope=scope)
-                    captured[demand["id"], track, name] = retain_transfer_trace(out, dict(row, track=track, arm=name))
+        cells = [(demand["id"], track, name) for _, demand, _, _ in cases for track in ("static", "stream") for name in arms]
+        captured = transfer_capture(out, public_schedule, cells, replay)
+        if replay is None:
+            for i, (records, demand, _, _) in enumerate(cases, 1):
+                print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
+                scope = public_schedule[demand["id"]]
+                for track in ("static", "stream"):
+                    question, _ = timed_question(demand, track, scope)
+                    for name, arm in arms.items():
+                        row = transfer_case(records, question, None, serving, arm, registration["caps"],
+                                            registration["primary"]["deadline_ns"], stream=track == "stream", public_scope=scope)
+                        captured[demand["id"], track, name] = retain_transfer_trace(out, dict(row, track=track, arm=name))
         inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         labels, annotation_sha256 = transfer_labels(annotations)
         require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")
@@ -783,7 +810,8 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
             for name, arm in arms.items():
                 row = transfer_case(records, question, offline["answer"], serving, arm, registration["caps"],
                                     registration["primary"]["deadline_ns"], stream=track == "stream", annotation=label,
-                                    public_scope=scope, captured=load_transfer_trace(out, captured, (demand["id"], track, name)))
+                                    public_scope=scope,
+                                    captured=load_transfer_trace(replay or out, captured, (demand["id"], track, name)))
                 terminal, = row["trace"]["rows"]
                 last = terminal["attempts"][-1] if terminal["attempts"] else {}
                 ranked = {key for key, _ in last.get("ranking", [])}

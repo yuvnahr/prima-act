@@ -263,6 +263,12 @@ def inference_scope(args, binding, name):
                 journal_sha256=binding["journal_sha256"])
 
 
+def transfer_exposure_receipt(args, binding):
+    return dict(schema=1, study_attestation_sha256=args.study_attestation_sha256,
+                registry_sha256=binding["registry_sha256"], journal_sha256=binding["journal_sha256"],
+                frames={name: panel["frame_sha256"] for name, panel in binding["panels"].items()})
+
+
 def serving_worker(args, manifest=None, *, script=None, log=None):
     script = script or project_root() / "tools/model_worker.py"
     log = log or args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
@@ -623,9 +629,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
                                                    source_manifest=args.source_manifest,
                                                    review_manifest=args.public.parent / REVIEW_MANIFEST)
         if args.command in {"hotpot", "versionqa", "history"}:
-            seal(args.out, "exposure.json", dict(schema=1, study_attestation_sha256=args.study_attestation_sha256,
-                registry_sha256=transfer_binding["registry_sha256"], journal_sha256=transfer_binding["journal_sha256"],
-                frames={panel: row["frame_sha256"] for panel, row in transfer_binding["panels"].items()}))
+            seal(args.out, "exposure.json", transfer_exposure_receipt(args, transfer_binding))
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         parser.exit(1, f"{args.command} failed: {exc}\n")
     print(json.dumps(result, indent=2))
