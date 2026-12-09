@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from ..wire import digest, encode, read_json, require
-from .__main__ import (authorize_protected, inference_scope, parse_operation, protected_operation_binding,
+from .__main__ import (authorize_protected, freeze_registered_inputs, inference_scope, parse_operation, protected_operation_binding,
                        protected_transfer, transfer_exposure_receipt)
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
@@ -44,12 +44,14 @@ OPERATIONS = {
     "B12": Operation("F", "natural", WORKER |
                     {"public", "truth", "registration", "source_manifest", "natural_review_manifest_sha256"}),
     "historical-freeze": Operation("G", "freeze", WIKI |
-                                  {"pilot", "calibration", "race_gate", "study", "approved_by", "count", "design_effect"},
+                                  {"pilot", "calibration", "race_gate", "study", "approved_by", "count", "design_effect",
+                                   "alternate_models", "natural_public", "natural_truth", "natural_review_manifest_sha256"},
                                   confirmation=True),
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
 OFFLINE_REPLAY = {"protected-calibration", "B04-scifact", "B04-nfcorpus", "B04-fiqa",
-                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b", "B09", "B10", "B11", "B12"}
+                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b", "B09", "B10", "B11", "B12",
+                  "historical-freeze", "historical-primary"}
 
 
 def bindings(value, base):
@@ -152,16 +154,16 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
                   operation=plan["operation"], budget_seconds=seconds)
     durable_json(status, dict(record, state="running"))
     usage = {}
+    error = None
     try:
         code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage,
                       cancelled=(out / "stop.request").is_file)
-    except OSError as error:
-        durable_json(status, dict(record, state="failed", error=str(error), resources=usage))
-        return 1
+    except OSError as failure:
+        code, error = None, str(failure)
     elapsed = clock() - entered
     cleaned = usage.get("remaining_job_processes") == 0
-    result = (124 if cleaned and (code is None or elapsed >= seconds * NS) else
-              1 if not cleaned or code != 0 else 0)
+    result = (1 if error is not None or not cleaned else
+              124 if code is None or elapsed >= seconds * NS else 1 if code != 0 else 0)
     state = {0: "measured-awaiting-independent-audit", 1: "failed", 124: "interrupted"}[result]
     if result == 0 and plan["operation"] == "historical-freeze":
         state = "frozen-awaiting-independent-audit"
@@ -171,8 +173,9 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
             state, result = "failed", 1
     else:
         files = None
+    diagnostic = {"error": error} if error is not None else {}
     durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
-                             process_exit=code, exit_code=result, evidence=files))
+                             process_exit=code, exit_code=result, evidence=files, **diagnostic))
     return 124 if clock() >= deadline else result
 
 
@@ -422,6 +425,68 @@ def reproduce_secondary(out, args, *, complete):
     return result
 
 
+def reproduce_historical_freeze(out, args, approval, exposure, scratch):
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(prefix="prima-confirmation-audit-", dir=scratch) as folder:
+        output = Path(folder) / "registration.json"
+        rebuilt = freeze_registered_inputs(args, approval, exposure, output=output)
+        require((out / "registration.json").read_bytes() == output.read_bytes(),
+                "historical confirmation registration differs from the approved inputs")
+    return dict(status="frozen/audited", study=rebuilt["study"], registration_sha256=rebuilt["sha256"], power=rebuilt["power"])
+
+
+def reproduce_historical_primary(out, args, *, complete):
+    from .cells import primary_cell, primary_grid, score_cell
+    from .pilot import wiki_labels
+    from .report import primary_observations
+    from .statistics import PRIMARY_ANALYSIS, paired_primary
+    from .terminal_audit import partial_terminal_rows
+
+    settings = read_json(args.registration.read_bytes())
+    grid, corpus = primary_grid(args.prepared, settings)
+    grid_path = out / "grid.json"
+    require(grid_path.read_bytes() == encode(grid), "historical confirmation capture differs from the frozen grid")
+    truth = args.prepared / "final.truth.json"
+    require(file_hash(truth) == settings["data"][truth.name], "historical confirmation truth differs from the frozen inputs")
+    labels = wiki_labels(truth)
+    audited, verified, missing = [], {}, []
+    for spec in grid:
+        key = spec["key"]
+        path = out / key
+        inputs = path / "inputs.json"
+        if complete or inputs.is_file():
+            require(inputs.read_bytes() == encode(spec), "historical confirmation cell differs from the frozen grid")
+        if complete or (path / "sealed.json").is_file():
+            score = score_cell(path, corpus, labels, persist=False)
+            cell = primary_cell(path, spec, score)
+            verified[key] = (spec, score, cell["seal_sha256"])
+            audited.append(cell)
+        else:
+            terminals = partial_terminal_rows(path, spec)
+            rows = []
+            for demand in spec["demands"]:
+                failure = demand["id"] in terminals and terminals[demand["id"]]["artifact"] is None
+                rows.append(dict(id=demand["id"], group=demand["group"], stratum=demand["stratum"], missing=not failure,
+                                 success=False if failure else None, published=False, fresh=None, timely=None,
+                                 reader_cuda_stream_ns=None))
+            missing.append(dict(key=key, arm=spec["arm_name"], block=spec["block"], seed=spec["seed"], rows=rows))
+    if complete:
+        receipt = read_json((out / "receipt.json").read_bytes())
+        require(encode(receipt) == encode(dict(status="complete/audited", cells=audited)),
+                "historical confirmation receipt differs from the rebuilt scores")
+    config = settings["primary"]
+    support = config.get("decision_support", {})
+    observations = primary_observations(out, audited, verified, measure_cuda=settings["model"]["device"] == "cuda")
+    analysis = support.get("decision_rule", PRIMARY_ANALYSIS) if complete else PRIMARY_ANALYSIS
+    statistics = paired_primary(observations + missing, draws=config.get("bootstrap_draws", 10_000),
+                                seed=config.get("bootstrap_seed", 20261201), mixture=config.get("mixture"),
+                                point_gain=config.get("point_gain", 0.03), efficiency=config.get("efficiency"),
+                                analysis=analysis, decision_support=support, claim_resolution=False)
+    return dict(status="complete/audited" if complete else "partial/audited", cells=len(audited), planned_cells=len(grid),
+                grid_sha256=file_hash(grid_path), analysis=analysis, statistics=statistics)
+
+
 def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
@@ -433,7 +498,10 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     receipt = verify(out, phase, trusted, require_watchdog=True)
     plan = read_json((out / "plan.json").read_bytes())
     allowance = approved["plan"]["operations"][spec.command].get("campaign_execution", {})
-    require(receipt["operation"] == name and receipt["state"] in {"measured-awaiting-independent-audit", "interrupted"}
+    states = ({"frozen-awaiting-independent-audit"} if spec.command == "freeze" else
+              {"measured-awaiting-independent-audit", "interrupted"})
+    require(receipt["operation"] == name and receipt["state"] in states
+            and (not spec.confirmation or approved["mode"] == "confirmation")
             and plan["source_revision"] == approved["source_revision"] and plan["scope"] == approved["scope"]
             and plan["purpose"] == approved["mode"] and plan["attestation_sha256"] == parsed.study_attestation_sha256
             and (allowance.get("phase"), allowance.get("operation"), allowance.get("wall_seconds"))
@@ -448,6 +516,10 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
         result = reproduce_natural(evidence, parsed, complete=receipt["exit_code"] == 0)
     elif spec.command == "secondary":
         result = reproduce_secondary(evidence, parsed, complete=receipt["exit_code"] == 0)
+    elif spec.command == "freeze":
+        result = reproduce_historical_freeze(evidence, parsed, approved, exposure, scratch)
+    elif spec.command == "primary":
+        result = reproduce_historical_primary(evidence, parsed, complete=receipt["exit_code"] == 0)
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
         if spec.command == "musique":

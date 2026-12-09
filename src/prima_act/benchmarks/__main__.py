@@ -269,6 +269,15 @@ def transfer_exposure_receipt(args, binding):
                 frames={name: panel["frame_sha256"] for name, panel in binding["panels"].items()})
 
 
+def freeze_registered_inputs(args, approval, binding, *, output=None):
+    return freeze(args.prepared, args.pilot, args.calibration, output or args.out, study=args.study, approved_by=args.approved_by,
+                  code_revision=approval["source_revision"], count=args.count, design_effect=args.design_effect,
+                  estimation_only=args.estimation_only, race_gate=args.race_gate,
+                  alternate_models=args.alternate_models, natural_public=args.natural_public, natural_truth=args.natural_truth,
+                  transfer_development=binding, natural_review_sha256=args.natural_review_manifest_sha256,
+                  decision_support=approval.get("verified_decision_support"))
+
+
 def serving_worker(args, manifest=None, *, script=None, log=None):
     script = script or project_root() / "tools/model_worker.py"
     log = log or args.out.with_suffix(f".{uuid4().hex[:8]}.worker.log")
@@ -518,14 +527,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
             else:
                 result = score_cell(args.cell, corpus, cell_labels(spec, wiki_labels(args.truth)))
         elif args.command == "freeze":
-            code = authorization[0]["source_revision"]
-            result = freeze(args.prepared, args.pilot, args.calibration, args.out, study=args.study, approved_by=args.approved_by,
-                            code_revision=code, count=args.count, design_effect=args.design_effect,
-                            estimation_only=args.estimation_only, race_gate=args.race_gate,
-                            alternate_models=args.alternate_models, natural_public=args.natural_public,
-                            natural_truth=args.natural_truth, transfer_development=transfer_binding,
-                            natural_review_sha256=args.natural_review_manifest_sha256,
-                            decision_support=authorization[0].get("verified_decision_support"))
+            result = freeze_registered_inputs(args, authorization[0], transfer_binding)
         elif args.command == "secondary":
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = secondary_run(args)

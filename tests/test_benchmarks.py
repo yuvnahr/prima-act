@@ -1135,8 +1135,8 @@ def test_legacy_secondary_defers_truth_until_the_whole_grid_is_sealed(tmp_path, 
         assert calls == ["B", "C"] and not (output / "receipt.json").exists()
 
 
-@pytest.mark.parametrize(("card", "cells"), [("B09", 18), ("B10", 11), ("B11", 10)])
-def test_protected_secondary_replay_regenerates_the_grid_and_bounded_missingness(tmp_path, card, cells):
+@pytest.mark.parametrize(("card", "cell_count"), [("B07", 12), ("B09", 18), ("B10", 11), ("B11", 10)])
+def test_protected_score_replay_regenerates_the_grid_and_bounded_missingness(tmp_path, card, cell_count):
     from prima_act.benchmarks import approved_campaign, secondary
 
     initial = source("p", "1", "Profile is P1.", "2022-01-01")
@@ -1150,24 +1150,39 @@ def test_protected_secondary_replay_regenerates_the_grid_and_bounded_missingness
         dict(aliases=[answer], support_sets=[[citation(record)]]) for answer, record in (("P1", initial), ("P2", changed))])]})
     registered = dict(status="frozen", model={"device": "cpu"}, seeds=[17], reference_rate=1000, caps=LIMITS,
                       data={path.name: file_hash(path) for path in prepared.iterdir()}, secondary={"count": 1},
-                      primary=dict(fixed="full100", rate=1000, deadline_ns=10_000_000, bootstrap_draws=24))
+                      primary=dict(fixed="full100", rate=1000, deadline_ns=10_000_000, bootstrap_draws=24,
+                                   contrast=["C", "B"], count=1, block_size=1))
     registration = tmp_path / "registration.json"
     write_json(registration, registered)
     engine = SimpleNamespace(worker=SimpleNamespace(provenance=registered["model"]), prepare_cell=lambda _: None,
         attempt=lambda demand, visible, snapshot, *_: dict(frontier=snapshot, dense_pool=sorted(visible),
                     charges={}, approved=None, reason="fixture_decline"))
     out = tmp_path / "captured"
-    secondary.run_secondary(card, prepared, registered, out, engine)
     args = SimpleNamespace(card=card, prepared=prepared, registration=registration, alternate_models=None)
-    replayed = approved_campaign.reproduce_secondary(out, args, complete=True)
-    assert replayed["cells"] == replayed["planned_cells"] == cells
-    assert sum(row["audited_offers"] for row in replayed["arms"].values()) == cells
+    if card == "B07":
+        cells.run_primary(prepared, registered, out, engine)
+        verify = approved_campaign.reproduce_historical_primary
+    else:
+        secondary.run_secondary(card, prepared, registered, out, engine)
+        verify = approved_campaign.reproduce_secondary
+    replayed = verify(out, args, complete=True)
+    assert replayed["cells"] == replayed["planned_cells"] == cell_count
+    if card == "B07":
+        assert replayed["statistics"]["contrast"]["observed_pairs"] == 3
+        pending = next(row for row in json.loads((out / "grid.json").read_bytes()) if row["arm_name"] == "C")
+        (out / pending["key"]).rename(tmp_path / "interrupted-primary")
+        partial = verify(out, args, complete=False)
+        assert partial["cells"] == cell_count - 1 and partial["statistics"]["contrast"]["observed_pairs"] == 2
+        assert partial["statistics"]["contrast"]["offered_pairs"] == 3
+        (tmp_path / "interrupted-primary").rename(out / pending["key"])
+    else:
+        assert sum(row["audited_offers"] for row in replayed["arms"].values()) == cell_count
     if card == "B10":
         grid = json.loads((out / "grid.json").read_bytes())
         absent = next(row for row in grid if row["arm_name"] == "000")
         (out / absent["key"]).rename(tmp_path / "interrupted-cell")
-        partial = approved_campaign.reproduce_secondary(out, args, complete=False)
-        assert partial["cells"] == cells - 1 and partial["planned_cells"] == cells
+        partial = verify(out, args, complete=False)
+        assert partial["cells"] == cell_count - 1 and partial["planned_cells"] == cell_count
         assert partial["arms"]["000"].get("audited_offers", 0) == 0
         lower, upper = partial["retrieval_x_retry"]["bounds"]
         assert lower < upper
@@ -1177,8 +1192,8 @@ def test_protected_secondary_replay_regenerates_the_grid_and_bounded_missingness
     receipt.write_bytes(encode(saved))
     if card == "B10":
         (tmp_path / "interrupted-cell").rename(out / absent["key"])
-    with pytest.raises(ValueError, match="rebuilt scores and timing"):
-        approved_campaign.reproduce_secondary(out, args, complete=True)
+    with pytest.raises(ValueError, match="rebuilt scores"):
+        verify(out, args, complete=True)
 
 
 def test_power_requires_empirical_support_for_the_target_gain():
@@ -1228,13 +1243,24 @@ def test_inconclusive_pilot_freezes_for_estimation_and_reports_archived_assumpti
     assert json.loads((tmp_path / "report" / "summary.json").read_bytes())["power"] == design["power"]
 
     support = dict(decision_rule="guarded-v2", minimum_independent_blocks=30, available_independent_blocks=43, simulation_sha256="1" * 64)
-    confirmation = tmp_path / "confirmation.json"
+    confirmation = tmp_path / "frozen-capture" / "registration.json"
     with pytest.raises(ValueError, match="independently justified range"):
         registration_module.freeze(tmp_path, pilot, calibration, confirmation, decision_support=support, **options)
     (tmp_path / "census.json").write_bytes(encode(dict(hashes={name: file_hash(tmp_path / name) for name in names}, counts={"final": 300})))
     monkeypatch.setattr(registration_module, "audit_pilot", lambda *_a, **_kw: {"discordance": 0.031})
     registration_module.freeze(tmp_path, pilot, calibration, confirmation, decision_support=support, **(options | {"count": 300}))
     assert json.loads(confirmation.read_bytes())["primary"]["decision_support"] == support
+    from prima_act.benchmarks.approved_campaign import reproduce_historical_freeze
+
+    args = SimpleNamespace(prepared=tmp_path, pilot=pilot, calibration=calibration, study="test", approved_by="operator",
+                           count=300, design_effect=1.0, estimation_only=False, race_gate=races, alternate_models=None,
+                           natural_public=None, natural_truth=None, natural_review_manifest_sha256=None)
+    approved = dict(source_revision="a" * 40, verified_decision_support=support)
+    replay = reproduce_historical_freeze(confirmation.parent, args, approved, None, tmp_path)
+    assert replay["status"] == "frozen/audited" and replay["registration_sha256"] == file_hash(confirmation)
+    args.study = "substituted"
+    with pytest.raises(ValueError, match="registration differs"):
+        reproduce_historical_freeze(confirmation.parent, args, approved, None, tmp_path)
 
 
 def test_primary_plans_paired_schedules_before_serving(tmp_path, monkeypatch):

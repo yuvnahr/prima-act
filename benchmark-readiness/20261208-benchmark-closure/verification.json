@@ -463,6 +463,33 @@
       "interrupted_factorial_audited_cells": 10,
       "altered_full_receipts_refused": true,
       "alternate_model_and_tokenizer_measurements": "not run"
+    },
+    "phase_g_reproduction": {
+      "scope": "protected-shape synthetic registration and cells",
+      "freeze_byte_identical": true,
+      "full_primary_cells": 12,
+      "interrupted_primary_cells": 11,
+      "substituted_study_and_changed_score_refused": true,
+      "failed_stage_receipt_preserves_wall_and_cleanup": true,
+      "affected_windows_regression_tests_passed": 114
+    },
+    "clean_windows_reviewed_qualification_build": {
+      "revision": "0f5ba4d641af40b3b9086f8f6c92cf3c9cd8cf84",
+      "installed_python_tests_passed": 368,
+      "native_ctest": "PASS",
+      "phase_a_sha256": "6ac6645b6d5cbb1df99df5f0dbaf7584ed5b3d238deda65ddc8e6fa53064aa21",
+      "phase_b_sha256": "3b1e53f3dbb2e97f681a13c35f16e0a6c23d8f8cc1fccf3fb24eab25d4ce8f6e",
+      "fixture_families": 10,
+      "authorization_denial_families": 2,
+      "protected_measurement_authorized": false
+    },
+    "real_prepared_private_review_materials": {
+      "byte_identical_reproduction": true,
+      "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",
+      "prepared_cases": {"HotpotQA": 4, "VersionQA Software": 32, "VersionQA Legal": 105, "LongMemEval": 0, "B06": 13, "B12": 18},
+      "B12_revision_rows": 1016,
+      "B12_packet_sha256": "c9a93797b20c2e12616b08f0b032119ac2a2634fd92bc3aacc9fd890a7ea2742",
+      "independent_reviews": 0
     }
   }
 }

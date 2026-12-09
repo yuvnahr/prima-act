@@ -180,6 +180,32 @@ def replay_primary_scores(directory, cells, design, prepared):
                 "primary score differs from independent replay")
 
 
+def primary_observations(directory, cells, verified, *, measure_cuda, historical_analysis=False):
+    enriched = []
+    for cell in cells:
+        spec, score, _ = verified[cell["key"]]
+        demands = {row["id"]: row for row in spec["demands"]}
+        trace = read(directory / cell["key"] / "trace.json")
+        terminals = {row["id"]: row for row in trace["rows"]}
+        require(len(terminals) == len(trace["rows"]) and terminals.keys() == demands.keys(),
+                "primary trace does not reconcile scored offers")
+        rows = []
+        for scored in score["rows"]:
+            demand = demands[scored["id"]]
+            terminal = terminals[scored["id"]]
+            require(scored["group"] == demand["group"], "scored lineage differs from primary grid")
+            reader_calls = [reply for attempt in terminal["attempts"] for reply in attempt.get("reader", ())]
+            if not historical_analysis:
+                reader_calls = [reply for reply in reader_calls if "reused_sha256" not in reply]
+            times = [reply.get("cuda_stream_ns") for reply in reader_calls]
+            if not historical_analysis and any("reader_error" in attempt for attempt in terminal["attempts"]):
+                times.append(None)
+            measured = sum(times) if measure_cuda and all(type(value) is int and value >= 0 for value in times) else None
+            rows.append(dict(scored, stratum=demand.get("stratum", "all"), reader_cuda_stream_ns=measured))
+        enriched.append(dict(cell, rows=rows, window_ns=trace["observation_window_ns"]))
+    return enriched
+
+
 def hotpot_report(directory, *, legacy_partial=False, approved_cohort=None):
     panel = read(directory / "receipt.json")
     fields = ("required_coordinates", "retrieved_coordinates", "packed_coordinates", "cited_coordinates", "strict_success")
@@ -415,29 +441,8 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
             summary["primary_replay"] = "PASS" if primary_inputs is not None else "UNVERIFIABLE"
         primary_spec = design.get("primary", {})
         measure_cuda = design.get("model", {}).get("device") == "cuda"
-        enriched = []
-        for cell in cells:
-            spec, score, _ = verified["B07"][cell["key"]]
-            demands = {row["id"]: row for row in spec["demands"]}
-            trace = read(primary.parent / cell["key"] / "trace.json")
-            terminals = {row["id"]: row for row in trace["rows"]}
-            require(len(terminals) == len(trace["rows"]) and terminals.keys() == demands.keys(),
-                    "primary trace does not reconcile scored offers")
-            rows = []
-            for scored in score["rows"]:
-                demand = demands[scored["id"]]
-                terminal = terminals[scored["id"]]
-                require(scored["group"] == demand["group"], "scored lineage differs from primary grid")
-                reader_calls = [reply for attempt in terminal["attempts"] for reply in attempt.get("reader", ())]
-                if not historical_analysis:
-                    reader_calls = [reply for reply in reader_calls if "reused_sha256" not in reply]
-                times = [reply.get("cuda_stream_ns") for reply in reader_calls]
-                if not historical_analysis and any("reader_error" in attempt for attempt in terminal["attempts"]):
-                    times.append(None)
-                measured = sum(times) if measure_cuda and all(type(value) is int and value >= 0 for value in times) else None
-                rows.append(dict(scored, stratum=demand.get("stratum", "all"), reader_cuda_stream_ns=measured))
-            enriched.append(dict(cell, rows=rows, window_ns=trace["observation_window_ns"]))
-        cells = enriched
+        cells = primary_observations(primary.parent, cells, verified["B07"], measure_cuda=measure_cuda,
+                                     historical_analysis=historical_analysis)
         eligible = (design.get("inference") == "superiority_then_efficiency_then_transfer" and
                     (design.get("power", {}).get("status") != "inconclusive" if historical_analysis else
                      design.get("power", {}).get("powered") is True and design.get("unknown_overlap") == [] and primary_inputs is not None))

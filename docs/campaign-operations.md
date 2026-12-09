@@ -28,6 +28,15 @@ $fixtureRun = Join-Path $PWD 'runs\qualification-fixtures-01'
 
 `-Mode Verify` checks the entire roster against the launch plan, reconciles the counts and verifies each completed route's evidence. Pass `-TrustedDigest` with the independently retained SHA-256 of `status.json` when verifying a copied qualification run.
 
+When the owner authorizes the timed qualification, use a new private run directory with the same configuration and target assets as the preview.
+
+```powershell
+$qualification = Join-Path $PWD 'runs\qualification-five-hour'
+.\Run-PrimaAct.ps1 -Mode Plan -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 18000 -RunPath $qualification
+.\Run-PrimaAct.ps1 -Mode Run -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 18000 -RunPath $qualification -EnableFiveHour
+.\Run-PrimaAct.ps1 -Mode Verify -Profile qualification-v3 -RunPath $qualification -TrustedDigest $trustedQualificationStatus
+```
+
 The timed entry point also owns the entire Windows controller process tree. It records the controller log, elapsed wall, exit and observed cleanup in a sibling `<run>.watchdog` directory. Use that receipt when `status.json` has an unfinished stage or is absent after a hard stop. For paired recovery, supply the independently retained checkpoint before allocating more time.
 
 To resume qualification after an interruption, retain the SHA-256 of the terminal watchdog receipt independently and keep the full watchdog directory. Reuse the original configuration and clean checkout. This applies to runs created with the attempt history. The controller charges all prior attempt time against the original cap and verifies cleanup before continuing. A stage that had already started stays in the evidence as partial or failed. Use a separate named follow-up to retry that stage.
@@ -172,6 +181,8 @@ Phase C calibration and Phase F BEIR, HotpotQA, MuSiQue, VersionQA Software, Ver
 The same Phase F replay accepts `-Operation B12`. A complete capture rebuilds the original and accelerated timing grids and paired contrasts from the exact independent review and trace. For an interrupted capture it verifies the original schedule and scores the sealed cells, leaving the remaining offers visible in each timing denominator.
 
 Phase E replay accepts `B09`, `B10` and `B11`. It rebuilds the approved grid, validates the sealed traces and recomputes the offline scores. Interrupted runs preserve each arm's planned denominator and any verified terminal prefix. B10 also reports the factorial contrast bounds with missing outcomes. B11 binds any retained alternate-tokenizer counts to the exact captured prompts and authorized alternate model.
+
+Phase G replay accepts `historical-freeze` and `historical-primary` under the original confirmation approval. The freeze replay compares the rebuilt registration bytes. The primary replay verifies the original B07 grid and independently recomputes scores and contrasts, including missing-offer bounds when interrupted. Claim and publication approval remain separate.
 
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `

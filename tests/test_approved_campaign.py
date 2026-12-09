@@ -83,3 +83,17 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
     approval["plan"]["operations"]["secondary"]["campaign_execution"]["operation"] = "B10"
     with pytest.raises(ValueError, match="exact campaign phase"):
         approved_campaign.preflight("E", "B09", binding, tmp_path / "different-run", identity)
+
+
+def test_final_launch_error_preserves_a_verifiable_terminal_receipt(tmp_path):
+    out = tmp_path / "launch-failure"
+    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60)
+
+    def bad_launch(*_, usage, **__):
+        usage["remaining_job_processes"] = 0
+        raise OSError("native creation failed")
+
+    assert approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=bad_launch) == 1
+    receipt = approved_campaign.verify(out, "E", file_hash(out / "status.json"))
+    assert receipt["state"] == "failed" and receipt["error"] == "native creation failed"
+    assert receipt["elapsed_ns"] == NS and receipt["evidence"] == {} and receipt["exit_code"] == 1

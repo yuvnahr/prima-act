@@ -617,15 +617,13 @@ def score_cell(path, records, label_for, *, persist=True):
     return score
 
 
-def run_primary(prepared, registration, out, serving):
+def primary_grid(prepared, registration):
     require(registration["status"] == "frozen" and registration["primary"]["contrast"] == ["C", "B"],
             "held-out execution needs a frozen primary registration")
-    prepared, out = Path(prepared), Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    files = ("corpus.public.json", "final.public.json", "final.truth.json")
-    for name in files[:2]:
+    prepared = Path(prepared)
+    files = ("corpus.public.json", "final.public.json")
+    for name in files:
         require(file_hash(prepared / name) == registration["data"][name], f"frozen held-out bytes changed: {name}")
-    require(serving.worker.provenance == registration["model"], "running model differs from registration")
     corpus = read_json((prepared / files[0]).read_bytes())
     public = read_json((prepared / files[1]).read_bytes())
     config = registration["primary"]
@@ -635,7 +633,6 @@ def run_primary(prepared, registration, out, serving):
     arms["B"] = arms["B"] | {"retrieval": config["fixed"]}
     if config["fixed"] != "full100":
         arms["Full100"] = ARMS["Full100"]
-    rows = []
     corpus_hash = digest(encode(corpus))
     reg_hash = digest(encode(registration))
     grid = []
@@ -653,6 +650,21 @@ def run_primary(prepared, registration, out, serving):
                 grid.append(dict(key=key, block=block["id"], seed=seed, arm_name=name, arm=arms[name],
                                  demands=block["demands"], events=block["events"], caps=registration["caps"],
                                  corpus_sha256=corpus_hash, registration_sha256=reg_hash))
+    return grid, corpus
+
+
+def primary_cell(path, spec, score):
+    return dict(key=spec["key"], block=spec["block"], seed=spec["seed"], arm=spec["arm_name"],
+                strict_successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],
+                seal_sha256=file_hash(path / "sealed.json"), rows=score["rows"])
+
+
+def run_primary(prepared, registration, out, serving):
+    require(serving.worker.provenance == registration["model"], "running model differs from registration")
+    grid, corpus = primary_grid(prepared, registration)
+    truth = Path(prepared) / "final.truth.json"
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
     planned = out / "grid.json"
     if planned.exists():
         require(planned.read_bytes() == encode(grid), "existing primary grid differs from registration")
@@ -662,13 +674,8 @@ def run_primary(prepared, registration, out, serving):
         print(f"Progress {ordinal}/{len(grid)} {spec['key']}", flush=True)
         path = out / spec["key"]
         materialize_cell(path, spec, corpus, serving)
-    require(file_hash(prepared / files[2]) == registration["data"][files[2]], "frozen held-out truth changed")
-    label = wiki_labels(prepared / files[2])
-    for spec in grid:
-        path = out / spec["key"]
-        score = score_cell(path, corpus, label)
-        rows.append(dict(key=spec["key"], block=spec["block"], seed=spec["seed"], arm=spec["arm_name"],
-                         strict_successes=score["successes"], offered=score["offered"], goodput=score["goodput_per_second"],
-                         seal_sha256=file_hash(path / "sealed.json"), rows=score["rows"]))
+    require(file_hash(truth) == registration["data"][truth.name], "frozen held-out truth changed")
+    label = wiki_labels(truth)
+    rows = [primary_cell(out / spec["key"], spec, score_cell(out / spec["key"], corpus, label)) for spec in grid]
     seal(out, "receipt.json", dict(status="complete/audited", cells=rows))
     return dict(cells=len(rows), offers=sum(row["offered"] for row in rows))
