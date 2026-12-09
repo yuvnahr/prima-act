@@ -609,6 +609,30 @@
       "registered_archive_fixture_cases_passed": 9,
       "independently_verified_junit_sha256": "b908149ef4002bc4ca03b379facd681f1efdaacbc5ce793de795d0ef41371d24"
     },
+    "named_operation_request_and_admission_fixtures": {
+      "scope": "PowerShell request and plan entry points with unsigned synthetic inputs",
+      "revision": "94411b99f1a5d6b120556238bee5b1086f13a3e8",
+      "requested": {"C": 1, "E": 3, "F": 9, "G": 2},
+      "unsigned_plans_refused": 15,
+      "execution_and_custody_records_created": false,
+      "proof_sha256": "1e94b0c5ca49fb825e264ee5e6fb8eccb166dd12a56d4f50f82404e89d0f6cdd"
+    },
+    "clean_windows_full_fixture_gate": {
+      "revision": "94411b99f1a5d6b120556238bee5b1086f13a3e8",
+      "python_tests_passed": 382,
+      "native_tests_passed": 2,
+      "fixture_families_verified": 15,
+      "historical_private_projections_same_host": 2,
+      "phase_a_sha256": "7553ff7bcaa0fde84b95748b1fde419e5c126019eab301dab1a4fb12320d6a30",
+      "phase_b_sha256": "7b2aaa58defab0809afca30c6124e2e82b0ba1772acfe98bc0e2f0b9588143df",
+      "hosted_workflow_run": 48337870136,
+      "verified_remaining_processes_each_session": 0,
+      "qualification_preview_sha256": "86caf3834ed08cdf023f45c68645540667cf0315d537f7093f26838e3442fe33",
+      "final_campaign_preview_sha256": "791e40fd5dd61ea760e000465fb975084201659d81cbd2891f8a6105350c3af0",
+      "preview_run_directories_created": false,
+      "distinct_host_replay": "UNVERIFIED",
+      "protected_measurement_authorized": false
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",
