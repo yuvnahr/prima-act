@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from prima_act.benchmarks import approved_campaign
@@ -57,11 +59,13 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
     plan = approved_campaign.preflight("E", "B09", binding, out, identity)
     assert "--card=B09" in plan["argv"] and not out.exists()
 
-    def launch(argv, deadline, log, *, usage, **kwargs):
+    def launch(argv, deadline, log, *, usage, env, **kwargs):
         assert argv == plan["argv"] and deadline == 54 * NS
         data = out / "evidence"
         data.mkdir()
         write_json(data / "receipt.json", {"fixture": True})
+        log.write_text("Synthetic launch\n", encoding="utf-8")
+        Path(env["PRIMA_STAGE_RESOURCES"]).write_bytes(b'{"controller_cpu_ns":1}\n')
         usage["remaining_job_processes"] = 0
         return 0
 
@@ -76,7 +80,13 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
     watchdog.mkdir()
     write_json(watchdog / "fixture.json", dict(state="exited", exit_code=0, budget_seconds=60, elapsed_ns=NS,
                                                status_sha256=pin, process_tree={"remaining_job_processes": 0}))
-    assert approved_campaign.verify(out, "E", pin, require_watchdog=True)["state"] == "measured-awaiting-independent-audit"
+    result = approved_campaign.verify(out, "E", pin, require_watchdog=True)
+    assert result["state"] == "measured-awaiting-independent-audit"
+    assert result["diagnostics"]["stage-resources.jsonl"] == file_hash(out / "stage-resources.jsonl")
+    (out / "stage-resources.jsonl").write_bytes(b'{}\n')
+    with pytest.raises(ValueError, match="log or resource evidence changed"):
+        approved_campaign.verify(out, "E", pin, require_watchdog=True)
+    (out / "stage-resources.jsonl").write_bytes(b'{"controller_cpu_ns":1}\n')
     (out / "evidence" / "receipt.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="inventory"):
         approved_campaign.verify(out, "E", pin)
@@ -97,3 +107,67 @@ def test_final_launch_error_preserves_a_verifiable_terminal_receipt(tmp_path):
     receipt = approved_campaign.verify(out, "E", file_hash(out / "status.json"))
     assert receipt["state"] == "failed" and receipt["error"] == "native creation failed"
     assert receipt["elapsed_ns"] == NS and receipt["evidence"] == {} and receipt["exit_code"] == 1
+
+
+@pytest.mark.parametrize("worker_exit", [0, None, 1])
+def test_named_private_return_round_trip_preserves_terminal_state(tmp_path, monkeypatch, capsys, worker_exit):
+    from types import SimpleNamespace
+
+    from prima_act.benchmarks import campaign, operation_archive
+    from prima_act.wire import read_json
+
+    out = tmp_path / "original run"
+    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60, source_revision="a" * 40, scope=["B09"],
+                purpose="estimation", attestation_sha256="b" * 64)
+    approved = dict(mode=plan["purpose"], scope=plan["scope"], source_revision=plan["source_revision"],
+                    plan={"operations": {"secondary": dict(inputs={"prepared": "c" * 64},
+                                                            campaign_execution=dict(phase="E", operation="B09", wall_seconds=60))}})
+    authority = (SimpleNamespace(study_attestation_sha256=plan["attestation_sha256"]), approved, None, None)
+    monkeypatch.setattr(approved_campaign, "replay_authority", lambda *_: authority)
+
+    def launch(*_, usage, env, **kwargs):
+        (out / "evidence").mkdir()
+        write_json(out / "evidence" / "captured.json", {"sealed_cells": 1})
+        Path(env["PRIMA_STAGE_RESOURCES"]).write_bytes(b'{"controller_cpu_ns":1}\n')
+        usage["remaining_job_processes"] = 0
+        return worker_exit
+
+    code = approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=launch)
+    status = file_hash(out / "status.json")
+    watchdog = out.with_name(out.name + ".watchdog")
+    watchdog.mkdir()
+    (watchdog / "outer.log").write_bytes(b"supervisor")
+    write_json(watchdog / "outer.json", dict(state="exited", exit_code=code, budget_seconds=60, elapsed_ns=NS, log="outer.log",
+                                            status_sha256=status, process_tree={"remaining_job_processes": 0}))
+
+    def replay(evidence, args, *, complete):
+        assert read_json((evidence / "captured.json").read_bytes())["sealed_cells"] == 1
+        assert (evidence.parent / "stage-resources.jsonl").read_bytes() == b'{"controller_cpu_ns":1}\n'
+        assert complete is (worker_exit == 0)
+        assert worker_exit != 1
+        return {"status": "complete/audited" if complete else "partial/audited"}
+
+    monkeypatch.setattr(approved_campaign, "reproduce_secondary", replay)
+    cap = 64_000
+    with pytest.raises(ValueError, match="outside the run and watchdog"):
+        operation_archive.export_operation(out, "E", "B09", None, status, watchdog / "unsafe.zip", cap)
+    bundle = tmp_path / "private.zip"
+    config = tmp_path / "operator.json"
+    write_json(config, dict(schema=1, final_operations={"B09": {}}))
+    selection = ["--profile", campaign.FINAL, "--phase", "E", "--operation", "B09", "--config", str(config), "--storage-bytes", str(cap)]
+    assert campaign.main(["export", *selection, "--run-path", str(out), "--trusted-digest", status, "--destination", str(bundle)]) == 0
+    exported = read_json(capsys.readouterr().out)
+    restored = tmp_path / "restored"
+    with pytest.raises(ValueError, match="archive SHA-256 differs"):
+        operation_archive.restore_operation(bundle, "d" * 64, restored, "E", "B09", None, cap)
+    assert not restored.exists()
+    assert campaign.main(["reproduce", *selection, "--bundle", str(bundle), "--trusted-digest", exported["archive_sha256"],
+                          "--destination", str(restored)]) == 0
+    receipt = read_json(capsys.readouterr().out)
+    report = restored / "offline-replay.json"
+    assert receipt["originating_status_sha256"] == status
+    if worker_exit == 1:
+        assert receipt["status"] == "verified-diagnostic-return" and not report.exists()
+    else:
+        assert receipt["status"] == "named-operation-reproduction-verified" and receipt["report_sha256"] == file_hash(report)
+        assert receipt["result"]["status"] == ("complete/audited" if worker_exit == 0 else "partial/audited")

@@ -59,11 +59,13 @@ def verify_member_bytes(zipped, run, pins):
             require(file_digest(source, "sha256").hexdigest() == pin["sha256"], "raw archive member SHA-256 differs")
 
 
-def write_archive(destination, identity, paths, storage_bytes):
+def write_archive(destination, identity, paths, storage_bytes, *, expected_pins=None):
     require(RUN_ID.fullmatch(identity) and type(storage_bytes) is int and storage_bytes > 0, "invalid private archive identity or storage cap")
     require(not destination.exists() and not destination.is_symlink(), "private archive destination already exists")
     require(all(source.is_file() and not source.is_symlink() for source in paths.values()), "invalid private archive input member")
     pins = {name: dict(bytes=source.stat().st_size, sha256=file_hash(source)) for name, source in paths.items()}
+    require(all(name in pins and pins[name]["sha256"] == value for name, value in (expected_pins or {}).items()),
+            "private archive input differs from the trusted original inventory")
     require(sum(pin["bytes"] for pin in pins.values()) <= storage_bytes, "private raw inventory exceeds its storage cap")
     with TemporaryDirectory(prefix=".private-replay-", dir=destination.parent.resolve()) as scratch:
         pending = Path(scratch) / destination.name
@@ -76,6 +78,7 @@ def write_archive(destination, identity, paths, storage_bytes):
                 entry = ZipInfo(f"{identity}/{name}")
                 entry.create_system = 3
                 entry.compress_type = ZIP_DEFLATED
+                entry.file_size = pins[name]["bytes"]
                 with source.open("rb") as stream, zipped.open(entry, "w") as member:
                     shutil.copyfileobj(stream, member, length=1024**2)
         with ZipFile(pending) as zipped:

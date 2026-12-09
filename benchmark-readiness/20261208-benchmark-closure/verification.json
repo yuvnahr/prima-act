@@ -520,6 +520,30 @@
       "phase_d_run_and_resume_require_explicit_owner_enablement": true,
       "affected_windows_regression_tests_passed": 105
     },
+    "named_operation_private_returns": {
+      "scope": "same-host synthetic protected-shape CLI round trips",
+      "terminal_states": ["complete", "interrupted", "failed"],
+      "trusted_status_watchdog_and_external_input_pins_verified": true,
+      "changed_resource_receipt_and_archive_digest_refused": true,
+      "completed_local_windows_python_tests": 378
+    },
+    "minimum_whole_unit_qualification_preview": {
+      "revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
+      "five_hour_entries_scheduled": 43,
+      "estimated_stage_seconds": 16349,
+      "finalization_reserve_seconds": 600,
+      "dispatch_headroom_seconds": 15,
+      "overflow": [],
+      "stress_indices": [2],
+      "beir_sweep_corpora": ["scifact"],
+      "historical_replays": ["Dedicated final-development", "Equal-cap packing"],
+      "blocked_profile": "Crossed paired-study",
+      "out_of_scope_service": "Live VersionRAG",
+      "protected_gate_entries_are_denial_only": true,
+      "plan_sha256": "75587507112f65799fce91de025d916c29207e3cee25b166dedf8ec99ce69965",
+      "disjoint_followup_seconds": {"stress_levels_0_1_3_4_5": 7547, "beir_nfcorpus_and_fiqa": 12705},
+      "run_directories_created": false
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",

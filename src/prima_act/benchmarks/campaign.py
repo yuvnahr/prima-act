@@ -81,6 +81,7 @@ OPERATIONAL_FIXTURES = REVIEWED_FIXTURES | {
     },
     PUBLICATION: {
         "test_paired_archive.py": ("test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_approval",),
+        "test_approved_campaign.py": ("test_named_private_return_round_trip_preserves_terminal_state",),
         "test_research_evidence.py": ("test_raw_archive_import_rejects_traversal_and_checks_digest",
                                       "test_private_diagnostic_archive_validates_before_publishing"),
         "test_final_power.py": ("test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data",),
@@ -1231,14 +1232,22 @@ def main(argv=None):
             durable_json(args.destination, result)
         elif args.profile == FINAL and args.mode == "reproduce" and args.phase in {"C", "E", "F", "G"}:
             paths = config(args.config).get("final_operations", {})
-            require(args.operation in paths and args.run_path and args.destination and not args.destination.exists(),
-                    "offline operation replay requires a configured operation, run and new report destination")
-            out, destination = args.run_path.resolve(), args.destination.resolve()
-            require(not any(destination.is_relative_to(path) for path in (out, out.with_name(out.name + ".watchdog"))),
-                    "offline replay destination must be outside the captured run and watchdog")
-            result = approved_campaign.reproduce(out, args.phase, args.operation, paths[args.operation],
-                                                 args.trusted_digest, scratch=destination.parent)
-            write_json(args.destination, result)
+            require(args.operation in paths and args.destination and not args.destination.exists()
+                    and bool(args.run_path) != bool(args.bundle),
+                    "offline operation replay requires a configured operation, one run or private bundle, and a new destination")
+            destination = args.destination.resolve()
+            if args.bundle:
+                from .operation_archive import restore_operation
+
+                result = restore_operation(args.bundle.resolve(), args.trusted_digest, destination, args.phase, args.operation,
+                                           paths[args.operation], args.storage_bytes)
+            else:
+                out = args.run_path.resolve()
+                require(not any(destination.is_relative_to(path) for path in (out, out.with_name(out.name + ".watchdog"))),
+                        "offline replay destination must be outside the captured run and watchdog")
+                result = approved_campaign.reproduce(out, args.phase, args.operation, paths[args.operation],
+                                                     args.trusted_digest, scratch=destination.parent)
+                write_json(destination, result)
         elif args.profile == FINAL and args.mode == "reproduce":
             from .paired_archive import reproduce
 
@@ -1269,6 +1278,13 @@ def main(argv=None):
                         require(result["state"] == "running", "final campaign operation is no longer running")
                         (out / "stop.request").touch(exist_ok=True)
                         result = dict(state="stop-requested")
+            elif args.mode == "export":
+                from .operation_archive import export_operation
+
+                paths = config(args.config).get("final_operations", {})
+                require(args.operation in paths and args.destination, "named return requires a configured operation and private archive destination")
+                result = export_operation(out, args.phase, args.operation, paths[args.operation], args.trusted_digest,
+                                          args.destination.resolve(), args.storage_bytes)
             else:
                 require(args.mode in {"plan", "run", "request"} and args.operation, "select one supported final operation")
                 if args.mode == "run":

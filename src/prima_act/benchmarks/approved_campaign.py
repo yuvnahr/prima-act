@@ -1,6 +1,7 @@
 """Dispatch explicitly selected campaign operations through the protected CLI."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -140,6 +141,12 @@ def inventory(out):
     return result
 
 
+def diagnostic_inventory(out):
+    paths = [out / "operation.log", out / "stage-resources.jsonl", *out.glob("evidence.*.worker.log")]
+    require(all(not path.is_symlink() and not path.is_junction() for path in paths), "linked operation diagnostics")
+    return {path.name: file_hash(path) for path in paths if path.is_file()}
+
+
 def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
     deadline = entered + seconds * NS
@@ -155,8 +162,9 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
     durable_json(status, dict(record, state="running"))
     usage = {}
     error = None
+    env = os.environ | {"PRIMA_STAGE_RESOURCES": str(out / "stage-resources.jsonl")}
     try:
-        code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage,
+        code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage, env=env,
                       cancelled=(out / "stop.request").is_file)
     except OSError as failure:
         code, error = None, str(failure)
@@ -167,16 +175,36 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
     state = {0: "measured-awaiting-independent-audit", 1: "failed", 124: "interrupted"}[result]
     if result == 0 and plan["operation"] == "historical-freeze":
         state = "frozen-awaiting-independent-audit"
+    files = diagnostics = None
     if cleaned:
-        files = inventory(out / "evidence")
-        if result == 0 and not files:
-            state, result = "failed", 1
-    else:
-        files = None
+        try:
+            files = inventory(out / "evidence")
+            diagnostics = diagnostic_inventory(out)
+            if result == 0 and not files:
+                state, result = "failed", 1
+        except (OSError, ValueError) as failure:
+            state, result, error = "failed", 1, str(failure)
     diagnostic = {"error": error} if error is not None else {}
     durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
-                             process_exit=code, exit_code=result, evidence=files, **diagnostic))
+                             process_exit=code, exit_code=result, evidence=files,
+                             diagnostics=diagnostics, **diagnostic))
     return 124 if clock() >= deadline else result
+
+
+def operation_watchdog(out, receipt, status_pin):
+    directory = out.with_name(out.name + ".watchdog")
+    require(not directory.is_symlink() and not directory.is_junction(), "linked final operation watchdog directory")
+    matched = []
+    for path in directory.glob("*.json"):
+        require(not path.is_symlink() and not path.is_junction(), "linked final operation watchdog receipt")
+        observed = read_json(path.read_bytes())
+        if (observed.get("status_sha256") == status_pin and observed["state"] == "exited"
+                and observed["exit_code"] == receipt["exit_code"] and observed["budget_seconds"] == receipt["budget_seconds"]
+                and receipt["elapsed_ns"] <= observed["elapsed_ns"] <= receipt["budget_seconds"] * NS
+                and observed["process_tree"]["remaining_job_processes"] == 0):
+            matched.append(path)
+    require(len(matched) == 1, "final operation lacks a matching terminal watchdog receipt")
+    return matched[0]
 
 
 def verify(out, phase, trusted=None, *, require_watchdog=False):
@@ -190,17 +218,10 @@ def verify(out, phase, trusted=None, *, require_watchdog=False):
             and receipt["resources"].get("remaining_job_processes") == 0
             and 0 <= receipt["elapsed_ns"] <= receipt["budget_seconds"] * NS <= plan["wall_seconds"] * NS
             and receipt["evidence"] == inventory(out / "evidence"), "final operation inventory or wall accounting changed")
+    if "diagnostics" in receipt:
+        require(receipt["diagnostics"] == diagnostic_inventory(out), "final operation log or resource evidence changed")
     if require_watchdog:
-        matched = []
-        for path in out.with_name(out.name + ".watchdog").glob("*.json"):
-            observed = read_json(path.read_bytes())
-            if (observed.get("status_sha256") == digest(raw) and observed["state"] == "exited"
-                    and observed["exit_code"] == receipt["exit_code"]
-                    and observed["budget_seconds"] == receipt["budget_seconds"]
-                    and receipt["elapsed_ns"] <= observed["elapsed_ns"] <= receipt["budget_seconds"] * NS
-                    and observed["process_tree"]["remaining_job_processes"] == 0):
-                matched.append(path)
-        require(len(matched) == 1, "final operation lacks a matching terminal watchdog receipt")
+        operation_watchdog(out, receipt, digest(raw))
     return receipt
 
 
@@ -518,25 +539,39 @@ def reproduce_historical_primary(out, args, *, complete):
                 grid_sha256=file_hash(grid_path), analysis=analysis, statistics=statistics)
 
 
-def reproduce(out, phase, name, binding, trusted, *, scratch=None):
-    require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
-    spec = OPERATIONS[name]
+def replay_authority(out, phase, name, binding):
+    require(name in OFFLINE_REPLAY, "offline replay needs a supported operation")
     _, parsed = operation_command(phase, name, binding, out)
     authorization = authorize_protected(parsed)
     require(authorization is not None, "offline replay requires the exact original protected approval")
     approved, _ = authorization
     exposure, locked = protected_transfer(parsed, authorization)
+    return parsed, approved, exposure, locked
+
+
+def retained_operation(out, phase, name, authority, trusted):
+    require(trusted, "offline replay needs a trusted status digest")
+    parsed, approved, _, _ = authority
+    spec = OPERATIONS[name]
     receipt = verify(out, phase, trusted, require_watchdog=True)
     plan = read_json((out / "plan.json").read_bytes())
     allowance = approved["plan"]["operations"][spec.command].get("campaign_execution", {})
-    states = ({"frozen-awaiting-independent-audit"} if spec.command == "freeze" else
-              {"measured-awaiting-independent-audit", "interrupted"})
-    require(receipt["operation"] == name and receipt["state"] in states
+    complete = "frozen-awaiting-independent-audit" if spec.command == "freeze" else "measured-awaiting-independent-audit"
+    require(receipt["operation"] == name and receipt["state"] == {0: complete, 1: "failed", 124: "interrupted"}.get(receipt["exit_code"])
             and (not spec.confirmation or approved["mode"] == "confirmation")
             and plan["source_revision"] == approved["source_revision"] and plan["scope"] == approved["scope"]
             and plan["purpose"] == approved["mode"] and plan["attestation_sha256"] == parsed.study_attestation_sha256
             and (allowance.get("phase"), allowance.get("operation"), allowance.get("wall_seconds"))
             == (phase, name, plan["wall_seconds"]), "retained run differs from the approved operation")
+    return receipt, plan
+
+
+def replay_retained(out, phase, name, authority, trusted, *, scratch=None):
+    parsed, approved, exposure, locked = authority
+    spec = OPERATIONS[name]
+    receipt, plan = retained_operation(out, phase, name, authority, trusted)
+    require(receipt["exit_code"] != 1 and (spec.command != "freeze" or receipt["exit_code"] == 0),
+            "retained operation lacks a closed or interrupted inference capture")
     evidence = out / "evidence"
     if name == "protected-calibration":
         result = reproduce_calibration(evidence, parsed, exposure)
@@ -562,3 +597,9 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)
+
+
+def reproduce(out, phase, name, binding, trusted, *, scratch=None):
+    require(trusted, "offline replay needs a trusted status digest")
+    authority = replay_authority(out, phase, name, binding)
+    return replay_retained(out, phase, name, authority, trusted, scratch=scratch)

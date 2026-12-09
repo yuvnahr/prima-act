@@ -59,7 +59,7 @@ On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal
 
 The protected admission checks call the real CLI for calibration, historical confirmation and the nine transfer panels with no approval or input assets. `NEGATIVE_GATE_ONLY` records the authorization denial. The same row records whether inference is outside the approved scope.
 
-The operational fixture routes `Exposure reconciliation`, `Natural and B06 reviewer pipeline` and `Publication archive and exhibits` each run a fixed four-case test roster. They check identity substitution, masked review and adjudication, and archive and publication boundaries. Their receipts have fixture scope. Human labels, actual campaign publication and independent host replay retain their own gates.
+The operational fixture routes `Exposure reconciliation`, `Natural and B06 reviewer pipeline` and `Publication archive and exhibits` run fixed test rosters. They check identity substitution, masked review and adjudication, and archive and publication boundaries. The archive fixture includes complete, interrupted and failed named-operation returns. Human labels, actual campaign publication and independent host replay retain their own gates.
 
 The `Guarded simulations` route reproduces the frozen decision smoke and crossed precision projection. It also runs all six shared-history scenarios through the same simulator with smaller trial and block counts and verifies a known-answer receipt. For the full historical CPU reproduction, call `tools/verify_frozen_simulations.py --out $newSimulationPath` without the qualification flag and allow a separate, longer wall window.
 
@@ -108,6 +108,10 @@ With `matched_replay` and without `development_samples`, `-Route B02` independen
 The same `matched_replay` directory supports offline certificate matrices for core, gate, depth, admission, refresh, drift, policies and corpus size when `development_samples` is absent. For the observed edit-active stress level, also set `stress_replay` to the frozen extension run containing `stress` and its `execution.json`. The stress replay checks four arms and twelve offers at level 2. Keep the new GPU timings separate from historical scores. The local depth retry used the cache but hit its old cap again. The planner gives a future four-cell depth retry 924 seconds based on observed cell wall and cold setup, with a separate outer reserve.
 
 For `B04-scifact`, `B04-nfcorpus` or `B04-fiqa`, configure `beir_spots` with those same five paths and the separately pinned `pilot` receipt. The launcher runs the named, prespecified train-only spot check from the [BEIR runbook](research-beir-plan.md). The verifier reopens the official qrels and recomputes the metrics from the rankings and paid captures. A spot represents two projected queries and one timed query. The 54-projection and 27-timing sweep has a separate scope.
+
+On the local GTX 1650, a narrower five-hour preview used `certificate_stress_indices` set to `[2]`, `beir_sweep.corpora` set to `["scifact"]` under `longer-wall-v3`, and the retained `dedicated_replay` and `packing_replay` inputs. It scheduled 43 of 45 entries and reserved 16,349 seconds for stages, 15 seconds for dispatch and 600 seconds for finalization. The fresh nine-arm study needed a current worker profile. Live VersionRAG remained outside the approved scope. Protected gate entries exercised admission only.
+
+For the remaining stress and BEIR units, use separate private configs and preserve the source, host and input pins. The local previews fit stress levels `[0, 1, 3, 4, 5]` in 7,547 seconds and the NFCorpus/FiQA timing sweep in 12,705 seconds. Run `Plan` again on the target host before requesting these allocations. Keep all session receipts for merge.
 
 Use `beir_replay` with `data` and the historical run `source` containing `measured` and `recovery` when replaying the earlier timing profile. With `beir_spots` absent, the three `B04-*` routes copy the exact captured rankings and independently rescore against pinned training qrels. That replay covers 9 SciFact, 8 NFCorpus and 8 FiQA timed queries. Keep the original dataset archives available for `Verify`.
 
@@ -195,6 +199,17 @@ Phase G replay accepts `historical-freeze` and `historical-primary` under the or
     -Config .\operator.local.json -RunPath $musiqueRun -TrustedDigest $trustedStatusDigest -Destination $offlineReplay
 ```
 
+For a named operation on a VM, export its terminal capture before releasing the VM. Keep the archive and its independently retained digest on an authorized private volume. The archive includes captures, the watchdog and observed resource records. On the replay host, use the exact source revision and configure the independently approved input files. The archive records their digests so they can be verified at their new paths.
+
+```powershell
+.\Run-PrimaAct.ps1 -Mode Export -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `
+    -Config .\operator.local.json -RunPath $musiqueRun -TrustedDigest $trustedStatusDigest -Destination $privateZip
+.\Run-PrimaAct.ps1 -Mode Reproduce -Profile final-campaign-v1 -Phase F -Operation B05-MuSiQue `
+    -Config .\operator.local.json -Bundle $privateZip -TrustedDigest $trustedArchiveDigest -Destination $restoredPath
+```
+
+Successful offline scoring writes `offline-replay.json` alongside the restored payload. A terminal failure, an interrupted freeze, or an interruption before any evidence was written can produce a verified diagnostic return with no scores. Increase `-StorageBytes` only for the space available for the private capture and unpacked evidence.
+
 Retain the machine-readable independent replay result and obtain a separate publication approval for the exact projection and replay digest. Use the closed report path printed by the audit, choosing `partial-report.json` for a legitimately partial study.
 
 ```powershell
@@ -207,6 +222,12 @@ $env:PYTHONPATH = (Resolve-Path src).Path
 ```
 
 The paired compact output includes arm totals, oriented paired bounds, the depth interaction, the claim matrix and a vector figure. Separate natural, transfer and provider billing results remain unavailable in the paired compact output.
+
+## Windows VM qualification
+
+On an authorized Windows x64 guest, use the exact checkout, pinned controller and worker environments, native DLL and model assets. Keep the output and independent checkpoints on storage that remains available after the VM stops. Stage assets before starting the measured wall clock. [Windows setup](windows-collaborator.md)
+
+From the guest, record the local device profile and rerun the CPU fixture gate and `Cloud platform qualification` route before planning any CUDA workload. Use a separate terminal to stop a bounded workload, then verify the saved checkpoint and that the job has zero remaining processes. Confirm restore with the independently retained digest from the new checkout. The local fixture tests cover deadline enforcement and launcher exit. Guest-specific CUDA startup, recovery after a reboot, storage and throughput need evidence on the selected VM.
 
 ## Google Compute Engine preview
 
