@@ -7,7 +7,7 @@ import re
 
 from ..wire import digest, encode, read_json, require
 from .cells import audit_inference, score_cell
-from .components import (confirmation_totals, evidence_outcome, hotpot_inputs, hotpot_serving_id, timed_decision,
+from .components import (confirmation_totals, evidence_outcome, hotpot_cell, hotpot_inputs, hotpot_serving_id, hotpot_tracks, timed_decision,
                          verify_reviewed_correction)
 from .data import file_hash, write_json
 from .musique import musique_report
@@ -178,6 +178,119 @@ def replay_primary_scores(directory, cells, design, prepared):
     for key, (_, archived, _) in cells.items():
         require(score_cell(directory / key, records, labels, persist=False) == archived,
                 "primary score differs from independent replay")
+
+
+def hotpot_report(directory, *, legacy_partial=False, approved_cohort=None):
+    panel = read(directory / "receipt.json")
+    fields = ("required_coordinates", "retrieved_coordinates", "packed_coordinates", "cited_coordinates", "strict_success")
+    if "packing_metrics" not in panel:
+        return {"evidence": [{key: row[key] for key in ("id", "track", *fields)} for row in panel["rows"]]}
+    gold_path = directory / "gold-subset.json"
+    census_path = directory / "census.json"
+    census_pin = panel.get("census_sha256")
+    census_matches = file_hash(census_path) == census_pin or (
+        census_pin is None and legacy_partial)
+    require(file_hash(gold_path) == panel["gold_sha256"] and census_matches,
+            "Hotpot gold subset or exposure census changed")
+    gold = {item["_id"]: item for item in read(gold_path)}
+    census = read(census_path)
+    expected = {(identity, track) for identity in gold for track in ("native", "expanded")}
+    require(len(gold) == panel["offered"] and len(panel["rows"]) == len(expected)
+            and {(row["id"], row["track"]) for row in panel["rows"]} == expected
+            and len(census["offered"]) == len(gold) and set(census["offered"]) == gold.keys(),
+            "Hotpot offers and gold subset differ")
+    methods = ("closure", "sentence", "coalesced")
+    blinded = panel.get("public_grid_sha256") is not None
+    if approved_cohort is not None:
+        cases, expansion, expected_census = approved_cohort
+        require(blinded and census == expected_census
+                and read(gold_path) == [cases[key][0] for key in expected_census["offered"]],
+                "Hotpot gold and census differ from the approved release cohort")
+    if blinded:
+        grid_path = directory / "public-grid.json"
+        require(file_hash(grid_path) == panel["public_grid_sha256"] and read(grid_path) == dict(schema=1,
+            source_sha256=census["raw_sha256"], cells=[[hotpot_serving_id(key), track, method]
+            for key in census["offered"] for track in ("native", "expanded") for method in methods]),
+            "Hotpot public grid differs from its sealed roster")
+    predictions = {}
+    for track in ("native", "expanded"):
+        for method in methods:
+            name = track if method == "closure" else f"{track}.{method}"
+            path = directory / f"{name}.predictions.json"
+            require(file_hash(path) == panel["prediction_hashes"][path.name], "Hotpot prediction file changed")
+            predicted = read(path)
+            require(predicted["answer"].keys() == predicted["sp"].keys() == gold.keys(), "Hotpot predictions omit offers")
+            predictions[track, method] = predicted
+    evidence, by_arm = [], defaultdict(list)
+    for row in panel["rows"]:
+        identity, track = row["id"], row["track"]
+        item = gold[identity]
+        _, sentences, support = hotpot_inputs(item)
+        if approved_cohort is not None:
+            records = cases[identity][1]
+            public, policy = next((list(corpus.values()), policy) for name, corpus, policy in
+                                  hotpot_tracks(records, identity, expansion) if name == track)
+            demand = dict(id=hotpot_serving_id(identity), question=item["question"], arrival=0, deadline=24 * 3600 * NS)
+        require(row["arms"].keys() == set(methods) and row["group"] == census["grouped"][identity],
+                "Hotpot packing arms or paired lineage differ from the plan")
+        for method in methods:
+            arm = row["arms"][method]
+            filename = digest(encode([identity, track, method])) + ".json"
+            trace_path = directory / "traces" / filename
+            require(arm["trace"] == filename and file_hash(trace_path) == arm["trace_sha256"], "Hotpot release trace changed")
+            artifact = read(trace_path)
+            spec, trace = artifact["inputs"], artifact["trace"]
+            serving_id = hotpot_serving_id(identity) if blinded else identity
+            require(len(spec["demands"]) == 1 and spec["demands"][0]["id"] == serving_id
+                    and spec["arm"]["strict"] and spec["arm"]["packing"] == method
+                    and spec["arm"]["retrieval"] == ("native_dense" if track == "native" else "prefix")
+                    and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == artifact["audit"],
+                    "Hotpot release trace differs from its static audit")
+            if approved_cohort is not None:
+                require(spec == hotpot_cell(demand, track, policy, method, public),
+                        "Hotpot inference inputs differ from the pinned corpus, question or packer")
+                audit_inference(trace, spec, public)
+            terminal, = trace["rows"]
+            diagnostic = arm["diagnostics"].get("coalesced" if method == "coalesced" else "per_atom")
+            recomputed = evidence_outcome(terminal, item, sentences, support, diagnostic, packing=method)
+            prediction = predictions[track, method]
+            require(all(encode(arm[key]) == encode(value) for key, value in recomputed.items())
+                    and prediction["answer"][identity] == recomputed["answer"]
+                    and encode(prediction["sp"][identity]) == encode(recomputed["supports"]),
+                    "Hotpot prediction or failure attribution differs from its release trace")
+            by_arm[track, method].append(recomputed)
+            extra = ("unrestricted_coordinates", "closed_coordinates", "reader_correct", "published", "published_correct",
+                     "category", "prompt_tokens", "greedy_utility", "optimal_utility")
+            evidence.append(dict(id=identity, group=row["group"], track=track, packing=method,
+                                 **{key: recomputed[key] for key in (*fields, *extra)}))
+    rows = []
+    for (track, method), arms in sorted(by_arm.items()):
+        metrics = {key: sum(arm["metrics"][key] for arm in arms) / len(arms) for key in arms[0]["metrics"]}
+        categories = dict(Counter(arm["category"] for arm in arms))
+        strict = sum(arm["strict_success"] for arm in arms)
+        require(panel["packing_metrics"][track][method] == dict(metrics, categories=categories, strict_successes=strict),
+                "Hotpot packing totals do not reconcile")
+        rows.append(dict(track=track, packing=method, offered=len(arms), strict_successes=strict, **metrics,
+                         **{f"count_{key}": value for key, value in categories.items()}))
+    indexed = {(row["track"], row["packing"], row["id"]): row for row in evidence}
+    contrasts = []
+    for track in ("native", "expanded"):
+        for comparator in ("sentence", "coalesced"):
+            pairs = [(indexed[track, "closure", identity], indexed[track, comparator, identity]) for identity in sorted(gold)]
+            matched = [dict(block=candidate["group"], weight=1,
+                            delta=int(candidate["strict_success"]) - int(base["strict_success"]))
+                       for candidate, base in pairs if candidate["prompt_tokens"] == base["prompt_tokens"] > 0]
+            interval = bootstrap_cluster(matched) if matched else None
+            ci = interval["ci95"] if interval and interval["clusters"] > 1 else None
+            contrasts.append(dict(track=track, comparator=comparator, offered_pairs=len(pairs),
+                equal_measured_token_pairs=len(matched), independent_groups=len({row["group"] for row, _ in pairs}),
+                strict_yield_delta=sum(int(c["strict_success"]) - int(b["strict_success"]) for c, b in pairs) / len(pairs),
+                mean_prompt_token_delta=sum(c["prompt_tokens"] - b["prompt_tokens"] for c, b in pairs) / len(pairs),
+                equal_token_strict_delta=interval["point"] if interval else None,
+                equal_token_ci95_lower=ci[0] if ci else None, equal_token_ci95_upper=ci[1] if ci else None))
+    require(panel["metrics"] == {track: arms["closure"] for track, arms in panel["packing_metrics"].items()},
+            "Hotpot primary packing metrics differ from the audited arms")
+    return dict(evidence=evidence, evidence_arms=rows, evidence_comparisons=contrasts)
 
 
 def campaign_report(run, out, registration=None, *, historical_analysis=False, claim_approval=None, claim_approval_sha256=None,
@@ -559,106 +672,9 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                 if arm in ("prefix", "probe68") else None) for arm, rows in sorted(arms.items())]
     if retrieval_slices:
         summary["tables"]["retrieval_slices"] = retrieval_slices
-    packing = run / "B05" / "receipt.json"
-    if packing.is_file():
-        panel = read(packing)
-        fields = ("required_coordinates", "retrieved_coordinates", "packed_coordinates", "cited_coordinates", "strict_success")
-        if "packing_metrics" not in panel:
-            summary["tables"]["evidence"] = [{key: row[key] for key in ("id", "track", *fields)} for row in panel["rows"]]
-        else:
-            directory = packing.parent
-            gold_path = directory / "gold-subset.json"
-            census_path = directory / "census.json"
-            census_pin = panel.get("census_sha256")
-            census_matches = file_hash(census_path) == census_pin or (
-                census_pin is None and expected["B05"]["status"] == "partial")
-            require(file_hash(gold_path) == panel["gold_sha256"] and census_matches,
-                    "Hotpot gold subset or exposure census changed")
-            gold = {item["_id"]: item for item in read(gold_path)}
-            census = read(census_path)
-            expected = {(identity, track) for identity in gold for track in ("native", "expanded")}
-            require(len(gold) == panel["offered"] and len(panel["rows"]) == len(expected)
-                    and {(row["id"], row["track"]) for row in panel["rows"]} == expected
-                    and len(census["offered"]) == len(gold) and set(census["offered"]) == gold.keys(),
-                    "Hotpot offers and gold subset differ")
-            methods = ("closure", "sentence", "coalesced")
-            blinded = panel.get("public_grid_sha256") is not None
-            if blinded:
-                grid_path = directory / "public-grid.json"
-                require(file_hash(grid_path) == panel["public_grid_sha256"] and read(grid_path) == dict(schema=1,
-                    source_sha256=census["raw_sha256"], cells=[[hotpot_serving_id(key), track, method]
-                    for key in census["offered"] for track in ("native", "expanded") for method in methods]),
-                    "Hotpot public grid differs from its sealed roster")
-            predictions = {}
-            for track in ("native", "expanded"):
-                for method in methods:
-                    name = track if method == "closure" else f"{track}.{method}"
-                    path = directory / f"{name}.predictions.json"
-                    require(file_hash(path) == panel["prediction_hashes"][path.name], "Hotpot prediction file changed")
-                    predicted = read(path)
-                    require(predicted["answer"].keys() == predicted["sp"].keys() == gold.keys(), "Hotpot predictions omit offers")
-                    predictions[track, method] = predicted
-            evidence, by_arm = [], defaultdict(list)
-            for row in panel["rows"]:
-                identity, track = row["id"], row["track"]
-                item = gold[identity]
-                _, sentences, support = hotpot_inputs(item)
-                require(row["arms"].keys() == set(methods) and row["group"] == census["grouped"][identity],
-                        "Hotpot packing arms or paired lineage differ from the plan")
-                for method in methods:
-                    arm = row["arms"][method]
-                    filename = digest(encode([identity, track, method])) + ".json"
-                    trace_path = directory / "traces" / filename
-                    require(arm["trace"] == filename and file_hash(trace_path) == arm["trace_sha256"], "Hotpot release trace changed")
-                    artifact = read(trace_path)
-                    spec, trace = artifact["inputs"], artifact["trace"]
-                    serving_id = hotpot_serving_id(identity) if blinded else identity
-                    require(len(spec["demands"]) == 1 and spec["demands"][0]["id"] == serving_id
-                            and spec["arm"]["strict"] and spec["arm"]["packing"] == method
-                            and spec["arm"]["retrieval"] == ("native_dense" if track == "native" else "prefix")
-                            and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == artifact["audit"],
-                            "Hotpot release trace differs from its static audit")
-                    terminal, = trace["rows"]
-                    diagnostic = arm["diagnostics"].get("coalesced" if method == "coalesced" else "per_atom")
-                    recomputed = evidence_outcome(terminal, item, sentences, support, diagnostic, packing=method)
-                    prediction = predictions[track, method]
-                    require(all(encode(arm[key]) == encode(value) for key, value in recomputed.items())
-                            and prediction["answer"][identity] == recomputed["answer"]
-                            and encode(prediction["sp"][identity]) == encode(recomputed["supports"]),
-                            "Hotpot prediction or failure attribution differs from its release trace")
-                    by_arm[track, method].append(recomputed)
-                    extra = ("unrestricted_coordinates", "closed_coordinates", "reader_correct", "published", "published_correct",
-                             "category", "prompt_tokens", "greedy_utility", "optimal_utility")
-                    evidence.append(dict(id=identity, group=row["group"], track=track, packing=method,
-                                         **{key: recomputed[key] for key in (*fields, *extra)}))
-            rows = []
-            for (track, method), arms in sorted(by_arm.items()):
-                metrics = {key: sum(arm["metrics"][key] for arm in arms) / len(arms) for key in arms[0]["metrics"]}
-                categories = dict(Counter(arm["category"] for arm in arms))
-                strict = sum(arm["strict_success"] for arm in arms)
-                require(panel["packing_metrics"][track][method] == dict(metrics, categories=categories, strict_successes=strict),
-                        "Hotpot packing totals do not reconcile")
-                rows.append(dict(track=track, packing=method, offered=len(arms), strict_successes=strict, **metrics,
-                                 **{f"count_{key}": value for key, value in categories.items()}))
-            summary["tables"]["evidence"] = evidence
-            summary["tables"]["evidence_arms"] = rows
-            indexed = {(row["track"], row["packing"], row["id"]): row for row in evidence}
-            contrasts = []
-            for track in ("native", "expanded"):
-                for comparator in ("sentence", "coalesced"):
-                    pairs = [(indexed[track, "closure", identity], indexed[track, comparator, identity]) for identity in sorted(gold)]
-                    matched = [dict(block=candidate["group"], weight=1,
-                                    delta=int(candidate["strict_success"]) - int(base["strict_success"]))
-                               for candidate, base in pairs if candidate["prompt_tokens"] == base["prompt_tokens"] > 0]
-                    interval = bootstrap_cluster(matched) if matched else None
-                    ci = interval["ci95"] if interval and interval["clusters"] > 1 else None
-                    contrasts.append(dict(track=track, comparator=comparator, offered_pairs=len(pairs),
-                        equal_measured_token_pairs=len(matched), independent_groups=len({row["group"] for row, _ in pairs}),
-                        strict_yield_delta=sum(int(c["strict_success"]) - int(b["strict_success"]) for c, b in pairs) / len(pairs),
-                        mean_prompt_token_delta=sum(c["prompt_tokens"] - b["prompt_tokens"] for c, b in pairs) / len(pairs),
-                        equal_token_strict_delta=interval["point"] if interval else None,
-                        equal_token_ci95_lower=ci[0] if ci else None, equal_token_ci95_upper=ci[1] if ci else None))
-            summary["tables"]["evidence_comparisons"] = contrasts
+    packing = run / "B05"
+    if (packing / "receipt.json").is_file():
+        summary["tables"].update(hotpot_report(packing, legacy_partial=expected.get("B05", {}).get("status") == "partial"))
     musique = run / "B05-MuSiQue"
     if (musique / "receipt.json").is_file():
         summary["tables"]["musique_sufficiency"] = [musique_report(musique)]

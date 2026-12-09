@@ -419,5 +419,34 @@
     "cloud_api_calls": 0
   },
   "five_hour_qualification": "NOT RUN",
-  "protected_measurement": "NOT RUN"
+  "protected_measurement": "NOT RUN",
+  "additional_offline_reproduction": {
+    "versionqa_and_longmemeval": {
+      "scope": "sealed schedule and outcome fixtures",
+      "rebuilt_versionqa_cells": 10,
+      "rebuilt_longmemeval_cells": 8,
+      "longmemeval_independent_groups": 1,
+      "substituted_schedule_and_publication_refused": true
+    },
+    "beir_counterbalanced_spots": {
+      "scoring_source": "e611a9f",
+      "scope": "previously exposed genuine training captures",
+      "projected_queries": 6,
+      "timed_queries": 3,
+      "comparators_per_query": 14,
+      "byte_identical_receipts_and_trec": {
+        "scifact": "725c4abcf546e52e66e8cad9077d1ab1ea8bc8d986e0279dfbaf9426616c1f43",
+        "fiqa": "a1753f50e28d01819c93b144ead711d949573eed99f8330179ace66ca8868a52",
+        "nfcorpus": "8be1c282cd275cc3792c1081deb434d23dd347176eb92c6f035683ca0c489b46"
+      }
+    },
+    "hotpot": {
+      "scope": "synthetic authorized-shape public grid and sealed traces",
+      "cases": 2,
+      "tracks": 2,
+      "packers": 3,
+      "rebuilt_cells": 12,
+      "substituted_family_refused": true
+    }
+  }
 }

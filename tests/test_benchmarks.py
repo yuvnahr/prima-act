@@ -447,17 +447,22 @@ def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_
     run = tmp_path / "run"
     stage = run / "B05"
     count = 2 if scoped else 1
+    protected_panel = None
     if scoped:
-        from prima_act.benchmarks import components
+        from prima_act.benchmarks import approved_campaign, components
         original_support = components.hotpot_support
+        protected_panel = dict(source_sha256=file_hash(raw), frame_sha256="fixture", excluded_ids=[],
+                               locked_groups={"0": "tree-zero", "1": "tree-one"})
 
         def support(*args):
             assert len(list((stage / "traces").glob("*.json"))) == count * 6
             return original_support(*args)
 
         monkeypatch.setattr(components, "hotpot_support", support)
-    panel = hotpot_panel(raw, stage, Engine(), count=count, panel_ids=["0", "1"] if scoped else None)
-    assert panel["offered"] == count and "exposure" in panel["coverage_reason"]
+    panel = hotpot_panel(raw, stage, Engine(), count=count, panel_ids=["0", "1"] if scoped else None,
+                         protected_panel=protected_panel)
+    assert panel["offered"] == count
+    assert panel["coverage_reason"] == (None if scoped else "upstream Hotpot exposure registry unavailable")
     assert len(list((stage / "traces").glob("*.json"))) == count * 6 and len(panel["prediction_hashes"]) == 6
     write_json(run / "matrix.json", [dict(id="B05", status="partial")])
     monkeypatch.setattr("prima_act.benchmarks.plots.render_tables", lambda *_: [])
@@ -466,6 +471,14 @@ def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_
     assert len(tables["evidence"]) == count * 6 and len(tables["evidence_arms"]) == 6
     assert all(row["offered"] == row["count_retrieval_omission"] == count for row in tables["evidence_arms"])
     if scoped:
+        args = SimpleNamespace(dataset=raw, count=count, study_attestation_sha256="fixture")
+        exposure = dict(registry_sha256="registry", journal_sha256="journal", panels={"HotpotQA": protected_panel})
+        write_json(stage / "exposure.json", approved_campaign.transfer_exposure_receipt(args, exposure))
+        verified = approved_campaign.reproduce_hotpot(stage, args, exposure, ["0", "1"])
+        assert verified["cells"] == 12 and verified["arms"] == tables["evidence_arms"]
+        alternate = protected_panel | {"locked_groups": {"0": "substitution", "1": "tree-one"}}
+        with pytest.raises(ValueError, match="approved release cohort"):
+            approved_campaign.reproduce_hotpot(stage, args, exposure | {"panels": {"HotpotQA": alternate}}, ["0", "1"])
         grid = stage / "public-grid.json"
         raw_grid = grid.read_bytes()
         grid.write_bytes(b"{}")

@@ -48,7 +48,7 @@ OPERATIONS = {
     "historical-primary": Operation("G", "primary", WORKER | WIKI | {"registration"}, confirmation=True),
 }
 OFFLINE_REPLAY = {"protected-calibration", "B04-scifact", "B04-nfcorpus", "B04-fiqa",
-                  "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
+                  "B05", "B05-MuSiQue", "B08a-Software", "B08a-Legal", "B08b"}
 
 
 def bindings(value, base):
@@ -291,6 +291,20 @@ def reproduce_beir(out, args, exposure, locked, scratch):
                 inference_sha256=result["inference_sha256"])
 
 
+def reproduce_hotpot(out, args, exposure, locked):
+    from .components import hotpot_cohort
+    from .report import hotpot_report
+
+    require(read_json((out / "exposure.json").read_bytes()) == transfer_exposure_receipt(args, exposure),
+            "Hotpot evidence differs from the authenticated exposure receipt")
+    panel = exposure["panels"]["HotpotQA"]
+    cohort = hotpot_cohort(args.dataset.read_bytes(), count=args.count, external=panel["excluded_ids"], panel_ids=locked,
+                           protected_panel=panel)
+    result = hotpot_report(out, approved_cohort=cohort)
+    return dict(status="complete/audited", offered=args.count, cells=len(result["evidence"]),
+                arms=result["evidence_arms"], comparisons=result["evidence_comparisons"])
+
+
 def reproduce(out, phase, name, binding, trusted, *, scratch=None):
     require(name in OFFLINE_REPLAY and trusted, "offline replay needs a supported operation and a trusted status digest")
     spec = OPERATIONS[name]
@@ -319,6 +333,8 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
             result = reproduce_musique(evidence, parsed, exposure, locked)
         elif spec.command == "beir":
             result = reproduce_beir(evidence, parsed, exposure, locked, scratch)
+        elif spec.command == "hotpot":
+            result = reproduce_hotpot(evidence, parsed, exposure, locked)
         else:
             result = reproduce_transfer(evidence, parsed, exposure, locked, scratch)
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
