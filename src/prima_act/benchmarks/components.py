@@ -526,8 +526,17 @@ def evidence_outcome(terminal, item, sentences, support, diagnostic, *, packing)
                 greedy_utility=greedy_utility, optimal_utility=optimum[0] if optimum and diagnostic["exhaustive"] else None)
 
 
+HOTPOT_PACKERS = ("closure", "sentence", "coalesced")
+
+
 def hotpot_serving_id(key):
     return digest(encode(["hotpot-public-v1", key]))
+
+
+def hotpot_grid(census):
+    return dict(schema=1, source_sha256=census["raw_sha256"], cells=[
+        [hotpot_serving_id(key), track, packing] for key in census["offered"] for track in ("native", "expanded")
+        for packing in HOTPOT_PACKERS])
 
 
 def hotpot_cohort(raw_bytes, *, count, external, panel_ids, protected_panel=None, reserved_groups=None):
@@ -610,7 +619,7 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
     write_json(out / "census.json", census)
     scoped = panel_ids is not None
     selected, groups = census["offered"], census["grouped"]
-    methods = ("closure", "sentence", "coalesced")
+    methods = HOTPOT_PACKERS
     predictions = {(track, packing): {"answer": {}, "sp": {}}
                    for track in ("native", "expanded") for packing in methods}
     def capture(key, demand, track, policy, packing, corpus):
@@ -625,8 +634,7 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
 
     captured = {}
     if scoped:
-        seal(out, "public-grid.json", dict(schema=1, source_sha256=census["raw_sha256"], cells=[
-            [hotpot_serving_id(key), track, packing] for key in selected for track in ("native", "expanded") for packing in methods]))
+        seal(out, "public-grid.json", hotpot_grid(census))
         for ordinal, key in enumerate(selected, 1):
             item, records, _, _ = by_id[key]
             demand = dict(id=hotpot_serving_id(key), question=item["question"], arrival=0, deadline=24 * 3600 * NS)

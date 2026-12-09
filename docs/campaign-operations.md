@@ -180,6 +180,8 @@ Phase C calibration and Phase F BEIR, HotpotQA, MuSiQue, VersionQA Software, Ver
 
 For an interrupted BEIR operation, offline replay retains the approved query and timing denominators, verifies the complete prefix and reports observed paid pairs and timings. The remaining work is unobserved and the report contains no judgment scores.
 
+For interrupted HotpotQA and MuSiQue operations, offline replay verifies the sealed trace prefix against the approved public inputs. It reports each HotpotQA track and packer's planned offers, or the MuSiQue pair denominator, alongside retained terminal outcomes. Judgment scores still require completed operations.
+
 The same Phase F replay accepts `-Operation B12`. A complete capture rebuilds the original and accelerated timing grids and paired contrasts from the exact independent review and trace. For an interrupted capture it verifies the original schedule and scores the sealed cells, leaving the remaining offers visible in each timing denominator.
 
 Phase E replay accepts `B09`, `B10` and `B11`. It rebuilds the approved grid, validates the sealed traces and recomputes the offline scores. Interrupted runs preserve each arm's planned denominator and any verified terminal prefix. B10 also reports the factorial contrast bounds with missing outcomes. B11 binds any retained alternate-tokenizer counts to the exact captured prompts and authorized alternate model.

@@ -503,6 +503,15 @@
       "jagged_prefix_or_changed_paid_pairs_refused": true,
       "protected_judgments_opened_by_partial_replay": false
     },
+    "interrupted_hotpot_and_musique_reproduction": {
+      "scope": "synthetic approved-shape local capture with real trace audit",
+      "hotpot_planned_cells": 12,
+      "hotpot_retained_cells": 2,
+      "musique_planned_offers": 2,
+      "musique_retained_offers": 1,
+      "missing_grid_clipped_write_and_substituted_trace_checked": true,
+      "affected_windows_regression_tests_passed": 103
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",

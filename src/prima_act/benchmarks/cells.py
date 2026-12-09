@@ -193,6 +193,24 @@ def verify_cell(path, records):
     return _read_verified_cell(path, records)[-1]
 
 
+def sealed_trace_prefix(directory, roster):
+    observed = {path.name for path in directory.glob("*.json")}
+    prefix = roster[:len(observed)]
+    require(observed == set(prefix), "retained traces are not an exact scheduled prefix")
+    return prefix
+
+
+def audit_panel_trace(path, spec, records):
+    saved = read_json(path.read_bytes())
+    trace = saved["trace"]
+    require(encode(saved["inputs"]) == encode(spec)
+            and audit_trace(trace, spec["demands"], spec["events"], spec["arm"], spec["caps"]) == saved["audit"],
+            "retained panel trace differs from its approved inputs or static audit")
+    audit_inference(trace, spec, records)
+    terminal, = trace["rows"]
+    return terminal
+
+
 def audit_inference(trace, spec, records):
     offers = {row["id"]: row for row in spec["demands"]}
     by_event = {row["id"]: row["record"] for row in spec["events"]}

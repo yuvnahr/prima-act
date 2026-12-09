@@ -485,6 +485,25 @@ def test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace(tmp_
         with pytest.raises(ValueError, match="public grid differs"):
             campaign_report(run, tmp_path / "bad-grid")
         grid.write_bytes(raw_grid)
+        partial = tmp_path / "interrupted-hotpot"
+        prefix = approved_campaign.reproduce_hotpot(partial, args, exposure, ["0", "1"], complete=False)
+        assert prefix["planned_cells"] == 12 and prefix["retained_cells"] == 0 and prefix["public_grid_sha256"] is None
+        traces = partial / "traces"
+        traces.mkdir(parents=True)
+        (partial / "public-grid.json").write_bytes(raw_grid)
+        (partial / "census.json").write_bytes((stage / "census.json").read_bytes())
+        identities = {components.hotpot_serving_id(key): key for key in ["0", "1"]}
+        names = [digest(encode([identities[key], track, packing])) + ".json"
+                 for key, track, packing in json.loads(raw_grid)["cells"]]
+        for name in names[:2]:
+            (traces / name).write_bytes((stage / "traces" / name).read_bytes())
+        prefix = approved_campaign.reproduce_hotpot(partial, args, exposure, ["0", "1"], complete=False)
+        assert prefix["status"] == "partial/audited" and prefix["retained_cells"] == 2
+        assert [row["retained_offers"] for row in prefix["arms"]] == [1, 1, 0, 0, 0, 0]
+        assert all(row["planned_offers"] == 2 for row in prefix["arms"])
+        (traces / names[0]).unlink()
+        with pytest.raises(ValueError, match="not an exact scheduled prefix"):
+            approved_campaign.reproduce_hotpot(partial, args, exposure, ["0", "1"], complete=False)
     (stage / "expanded.predictions.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="Hotpot prediction file changed"):
         campaign_report(run, tmp_path / "edited-report")
@@ -534,23 +553,25 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
     journal = tmp_path / "use"
     offered = []
 
-    def record(records, demands, *_args, **_kwargs):
+    def attempt(demand, visible, snapshot, arm, caps, account, phase):
+        return dict(frontier=snapshot, dense_pool=sorted(visible), charges={}, reason="fixture_decline", approved=None)
+
+    def record(records, demands, *arguments, **options):
         assert research_reservations.verified_journal(journal)[1] == {"MuSiQue-Full": {"g"}}
         assert not (out / "gold-subset.jsonl").exists()
         assert all(marker not in (out / "public-inputs.jsonl").read_bytes()
                    for marker in (b"scoring-only", b"is_supporting", b"answerable", b"question_decomposition"))
         offered.append(records)
-        return {"rows": [dict(outcome="abstained", artifact=None)]}
+        return replay.run_trace(records, demands, *arguments, **options)
 
     def official(*_args, **_kwargs):
         assert (out / "inference.json").exists() and (out / "gold-subset.jsonl").exists()
         return SimpleNamespace(returncode=0, stdout=b'{"score":0}')
 
     monkeypatch.setattr(musique, "run_trace", record)
-    monkeypatch.setattr(musique, "audit_trace", lambda *_: {})
-    monkeypatch.setattr(musique, "audit_inference", lambda *_: None)
     monkeypatch.setattr(musique, "subprocess", SimpleNamespace(run=official))
-    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, split="train", use_journal=journal)
+    engine = SimpleNamespace(attempt=attempt)
+    musique.musique_panel(root, out, engine, count=1, split="train", use_journal=journal)
     assert len(offered) == 2
     assert musique.musique_report(out)["false_abstention"] == 1
     (out / "public-inputs.jsonl").write_bytes(b"{}\n")
@@ -562,10 +583,30 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
                     panels={musique.MUSIQUE_PANEL: dict(source_sha256=file_hash(archive), frame_sha256="frame")})
     scope = approved_campaign.inference_scope(args, exposure, musique.MUSIQUE_PANEL)
     monkeypatch.setattr("prima_act.benchmarks.datasets.MUSIQUE_SCORER", {})
-    musique.musique_panel(root, out, SimpleNamespace(attempt=lambda *_: None), count=1, locked_ids=["g"], protected_scope=scope)
+    musique.musique_panel(root, out, engine, count=1, locked_ids=["g"], protected_scope=scope)
     assert approved_campaign.reproduce_musique(out, args, exposure, ["g"])["false_abstention"] == 1
     with pytest.raises(ValueError, match="group count"):
         approved_campaign.reproduce_musique(out, args, exposure, ["substituted"])
+
+    partial = tmp_path / "interrupted-musique"
+    traces = partial / "traces"
+    traces.mkdir(parents=True)
+    public = (out / "public-inputs.jsonl").read_bytes()
+    (partial / "public-inputs.jsonl").write_bytes(public[:20])
+    monkeypatch.setattr(musique, "official_metrics", lambda *_: pytest.fail("partial replay opened the evaluator"))
+    audit = approved_campaign.reproduce_musique(partial, args, exposure, ["g"], complete=False)
+    assert audit["planned_groups"] == 1 and audit["retained_offers"] == 0 and audit["public_inputs_sha256"] is None
+    (partial / "public-inputs.jsonl").write_bytes(public)
+    key = digest(encode(["g", 1])) + ".json"
+    (traces / key).write_bytes((out / "traces" / key).read_bytes())
+    audit = approved_campaign.reproduce_musique(partial, args, exposure, ["g"], complete=False)
+    assert audit["status"] == "partial/audited" and audit["planned_offers"] == 2
+    assert audit["retained_offers"] == 1 and audit["retained_complete_groups"] == 0
+    assert sum(audit["outcomes"].values()) == 1
+    assert approved_campaign.reproduce_musique(out, args, exposure, ["g"], complete=False)["retained_complete_groups"] == 1
+    (traces / key).write_bytes((out / "traces" / (digest(encode(["g", 2])) + ".json")).read_bytes())
+    with pytest.raises(ValueError, match="differs from its approved inputs"):
+        approved_campaign.reproduce_musique(partial, args, exposure, ["g"], complete=False)
 
 
 def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeypatch):

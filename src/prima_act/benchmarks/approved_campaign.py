@@ -216,26 +216,35 @@ def reproduce_calibration(out, args, exposure):
     return calibration_report(out)
 
 
-def reproduce_musique(out, args, exposure, locked):
+def reproduce_musique(out, args, exposure, locked, *, complete=True):
     from zipfile import ZipFile
 
     from .datasets import MUSIQUE_SCORER, checksum
-    from .musique import MUSIQUE_PANEL, musique_report, official_metrics, paired_musique
+    from .musique import MUSIQUE_PANEL, musique_prefix, musique_report, official_metrics, paired_musique, public_musique
 
     scope = inference_scope(args, exposure, MUSIQUE_PANEL)
-    receipt = read_json((out / "receipt.json").read_bytes())
-    require(receipt["protected_scope"] == scope and receipt["groups"] == args.count and receipt["inference_sha256"],
-            "MuSiQue capture differs from the approved cohort or protected scope")
+    if complete:
+        receipt = read_json((out / "receipt.json").read_bytes())
+        require(receipt["protected_scope"] == scope and receipt["groups"] == args.count
+                and file_hash(out / "inference.json") == receipt["inference_sha256"],
+                "MuSiQue capture differs from the approved cohort or protected scope")
+    approved = set(locked)
+    archive_path = args.dataset_root / "musique/release.zip"
+    require(len(locked) == len(approved) == args.count and file_hash(archive_path) == scope["source_sha256"],
+            "MuSiQue group count or release differs from the approved cohort")
+    with ZipFile(archive_path) as archive, archive.open("data/musique_full_v1.0_dev.jsonl") as stream:
+        rows = (read_json(line) for line in stream if line.strip())
+        rows = (row for row in rows if row["id"] in approved)
+        original = paired_musique(rows if complete else map(public_musique, rows), args.count, public=not complete)
+    require({row["id"] for row in original} == approved, "MuSiQue retained group count differs from the approved cohort")
+    if not complete:
+        return dict(status="partial/audited", **musique_prefix(out, original, scope))
+
     scorer = args.dataset_root / "musique/scorer"
     require(all(checksum(scorer / name, "git_blob") == pin for name, pin in MUSIQUE_SCORER.items()),
             "MuSiQue evaluator differs from the pinned upstream code")
     gold = out / "gold-subset.jsonl"
-    approved = set(locked)
-    with ZipFile(args.dataset_root / "musique/release.zip") as archive, archive.open("data/musique_full_v1.0_dev.jsonl") as stream:
-        rows = (read_json(line) for line in stream if line.strip())
-        original = paired_musique((row for row in rows if row["id"] in approved), args.count)
-    require({row["id"] for row in original} == approved
-            and original == [read_json(line) for line in gold.read_bytes().splitlines()],
+    require(original == [read_json(line) for line in gold.read_bytes().splitlines()],
             "MuSiQue retained gold differs from the pinned release cohort")
     result = musique_report(out)
     require(official_metrics(scorer, out / "predictions.jsonl", gold) == receipt["metrics"],
@@ -306,15 +315,19 @@ def reproduce_beir(out, args, exposure, locked, scratch, *, complete=True):
                 inference_sha256=result["inference_sha256"])
 
 
-def reproduce_hotpot(out, args, exposure, locked):
+def reproduce_hotpot(out, args, exposure, locked, *, complete=True):
     from .components import hotpot_cohort
-    from .report import hotpot_report
+    from .report import hotpot_prefix, hotpot_report
 
-    require(read_json((out / "exposure.json").read_bytes()) == transfer_exposure_receipt(args, exposure),
-            "Hotpot evidence differs from the authenticated exposure receipt")
+    receipt = out / "exposure.json"
+    if complete or receipt.is_file():
+        require(read_json(receipt.read_bytes()) == transfer_exposure_receipt(args, exposure),
+                "Hotpot evidence differs from the authenticated exposure receipt")
     panel = exposure["panels"]["HotpotQA"]
     cohort = hotpot_cohort(args.dataset.read_bytes(), count=args.count, external=panel["excluded_ids"], panel_ids=locked,
                            protected_panel=panel)
+    if not complete:
+        return dict(status="partial/audited", **hotpot_prefix(out, cohort))
     result = hotpot_report(out, approved_cohort=cohort)
     return dict(status="complete/audited", offered=args.count, cells=len(result["evidence"]),
                 arms=result["evidence_arms"], comparisons=result["evidence_comparisons"])
@@ -533,14 +546,13 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
         result = reproduce_historical_primary(evidence, parsed, complete=receipt["exit_code"] == 0)
     elif spec.command == "beir":
         result = reproduce_beir(evidence, parsed, exposure, locked, scratch, complete=receipt["exit_code"] == 0)
+    elif spec.command == "hotpot":
+        result = reproduce_hotpot(evidence, parsed, exposure, locked, complete=receipt["exit_code"] == 0)
+    elif spec.command == "musique":
+        result = reproduce_musique(evidence, parsed, exposure, locked, complete=receipt["exit_code"] == 0)
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
-        if spec.command == "musique":
-            result = reproduce_musique(evidence, parsed, exposure, locked)
-        elif spec.command == "hotpot":
-            result = reproduce_hotpot(evidence, parsed, exposure, locked)
-        else:
-            result = reproduce_transfer(evidence, parsed, exposure, locked, scratch)
+        result = reproduce_transfer(evidence, parsed, exposure, locked, scratch)
     return dict(schema=1, phase=phase, operation=name, source_revision=plan["source_revision"],
                 originating_status_sha256=trusted, attestation_sha256=plan["attestation_sha256"],
                 mode="offline-score-replay", result=result)

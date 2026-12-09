@@ -6,9 +6,9 @@ from pathlib import Path, PurePosixPath
 import re
 
 from ..wire import digest, encode, read_json, require
-from .cells import audit_inference, score_cell
-from .components import (confirmation_totals, evidence_outcome, hotpot_cell, hotpot_inputs, hotpot_serving_id, hotpot_tracks, timed_decision,
-                         verify_reviewed_correction)
+from .cells import audit_inference, audit_panel_trace, score_cell, sealed_trace_prefix
+from .components import (HOTPOT_PACKERS, confirmation_totals, evidence_outcome, hotpot_cell, hotpot_grid, hotpot_inputs, hotpot_serving_id,
+                         hotpot_tracks, timed_decision, verify_reviewed_correction)
 from .data import file_hash, write_json
 from .musique import musique_report
 from .natural import natural_tables
@@ -206,6 +206,33 @@ def primary_observations(directory, cells, verified, *, measure_cuda, historical
     return enriched
 
 
+def hotpot_prefix(directory, cohort):
+    cases, expansion, census = cohort
+    grid_path, traces = directory / "public-grid.json", directory / "traces"
+    grid = hotpot_grid(census)
+    planned = census["offered"]
+    has_grid = grid_path.is_file()
+    if has_grid:
+        require(read(grid_path) == grid and read(directory / "census.json") == census,
+                "interrupted Hotpot public grid or census differs from the approved cohort")
+    keys = {hotpot_serving_id(key): key for key in planned}
+    filenames = [digest(encode([keys[key], track, packing])) + ".json" for key, track, packing in grid["cells"]]
+    prefix = sealed_trace_prefix(traces, filenames if has_grid else [])
+    outcomes = {(track, packing): Counter() for track in ("native", "expanded") for packing in HOTPOT_PACKERS}
+    for (key, track, packing), filename in zip(grid["cells"], prefix):
+        identity = keys[key]
+        item, records, _, _ = cases[identity]
+        corpus, policy = next((list(corpus.values()), policy) for name, corpus, policy in
+                              hotpot_tracks(records, identity, expansion) if name == track)
+        demand = dict(id=key, question=item["question"], arrival=0, deadline=24 * 3600 * NS)
+        terminal = audit_panel_trace(traces / filename, hotpot_cell(demand, track, policy, packing, corpus), corpus)
+        outcomes[track, packing][terminal["outcome"]] += 1
+    return dict(planned_offers=len(planned), planned_cells=len(filenames), retained_cells=len(prefix),
+                public_grid_sha256=file_hash(grid_path) if has_grid else None,
+                arms=[dict(track=track, packing=packing, planned_offers=len(planned),
+                           retained_offers=sum(counts.values()), outcomes=dict(counts)) for (track, packing), counts in outcomes.items()])
+
+
 def hotpot_report(directory, *, legacy_partial=False, approved_cohort=None):
     panel = read(directory / "receipt.json")
     fields = ("required_coordinates", "retrieved_coordinates", "packed_coordinates", "cited_coordinates", "strict_success")
@@ -225,7 +252,7 @@ def hotpot_report(directory, *, legacy_partial=False, approved_cohort=None):
             and {(row["id"], row["track"]) for row in panel["rows"]} == expected
             and len(census["offered"]) == len(gold) and set(census["offered"]) == gold.keys(),
             "Hotpot offers and gold subset differ")
-    methods = ("closure", "sentence", "coalesced")
+    methods = HOTPOT_PACKERS
     blinded = panel.get("public_grid_sha256") is not None
     if approved_cohort is not None:
         cases, expansion, expected_census = approved_cohort
@@ -234,9 +261,7 @@ def hotpot_report(directory, *, legacy_partial=False, approved_cohort=None):
                 "Hotpot gold and census differ from the approved release cohort")
     if blinded:
         grid_path = directory / "public-grid.json"
-        require(file_hash(grid_path) == panel["public_grid_sha256"] and read(grid_path) == dict(schema=1,
-            source_sha256=census["raw_sha256"], cells=[[hotpot_serving_id(key), track, method]
-            for key in census["offered"] for track in ("native", "expanded") for method in methods]),
+        require(file_hash(grid_path) == panel["public_grid_sha256"] and read(grid_path) == hotpot_grid(census),
             "Hotpot public grid differs from its sealed roster")
     predictions = {}
     for track in ("native", "expanded"):

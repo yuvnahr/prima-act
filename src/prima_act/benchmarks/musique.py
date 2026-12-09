@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from .._vendor.runtime import Source, atomize
 from ..wire import digest, encode, read_json, require
-from .cells import audit_inference, seal
+from .cells import audit_inference, audit_panel_trace, seal, sealed_trace_prefix
 from .data import file_hash, source
 from .datasets import MUSIQUE_SCORER, checksum, sources
 from .replay import NS, run_trace
@@ -62,6 +62,13 @@ def musique_prediction(identity, terminal, indices):
     return dict(id=identity, predicted_answer=payload["answer"] if payload else "",
                 predicted_support_idxs=sorted({indices[span["source_id"]] for span in payload["citations"]}) if payload else [],
                 predicted_answerable=payload is not None)
+
+
+def musique_cell(item, ordinal, arm, deadline_ns):
+    records, indices = musique_paragraphs(item)
+    key = digest(encode([item["id"], ordinal]))
+    demand = dict(id=key, question=item["question"], arrival=0, deadline=deadline_ns)
+    return records, indices, dict(demands=[demand], events=[], caps=LIMITS, arm=arm, corpus_sha256=digest(encode(records)))
 
 
 def musique_counts(gold, predictions):
@@ -124,16 +131,13 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
         arm["candidate_order"] = candidate_order
     for i, item in enumerate(public, 1):
         print(f"Progress {i}/{len(public)} MuSiQue group {(i + 1) // 2}", flush=True)
-        records, indices = musique_paragraphs(item)
-        key = digest(encode([item["id"], i]))
-        demand = dict(id=key, question=item["question"], arrival=0, deadline=deadline_ns)
-        spec = dict(demands=[demand], events=[], caps=LIMITS, arm=arm, corpus_sha256=digest(encode(records)))
+        records, indices, spec = musique_cell(item, i, arm, deadline_ns)
         trace = run_trace(records, spec["demands"], [], serving.attempt, arm, LIMITS, drain=False, ready_delay_ns=0)
         audit = audit_trace(trace, spec["demands"], [], arm, LIMITS)
         audit_inference(trace, spec, records)
         terminal, = trace["rows"]
         predictions.append(musique_prediction(item["id"], terminal, indices))
-        filename = f"{key}.json"
+        filename = spec["demands"][0]["id"] + ".json"
         seal(trace_root, filename, dict(inputs=spec, trace=trace, audit=audit))
         ledger.append(dict(id=item["id"], trace=filename, trace_sha256=file_hash(trace_root / filename),
                            outcome=terminal["outcome"]))
@@ -158,6 +162,36 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
                    **scope)
     seal(out, "receipt.json", receipt)
     return {"groups": count, "counts": receipt["counts"], "metrics": metrics}
+
+
+def musique_prefix(directory, public, scope):
+    public_path = directory / "public-inputs.jsonl"
+    expected = b"".join(encode(item) + b"\n" for item in public)
+    raw = public_path.read_bytes() if public_path.is_file() else b""
+    require(expected.startswith(raw), "interrupted MuSiQue public inputs differ from the approved cohort")
+    roster = [digest(encode([item["id"], ordinal])) + ".json" for ordinal, item in enumerate(public, 1)]
+    traces = directory / "traces"
+    prefix = sealed_trace_prefix(traces, roster if raw == expected else [])
+    outcomes, ledger, predictions = Counter(), [], []
+    arm = ARMS["C"] | {"retrieval": "native_dense"}
+    for ordinal, (item, name) in enumerate(zip(public, prefix), 1):
+        records, indices, spec = musique_cell(item, ordinal, arm, 24 * 3600 * NS)
+        path = traces / name
+        terminal = audit_panel_trace(path, spec, records)
+        outcomes[terminal["outcome"]] += 1
+        ledger.append(dict(id=item["id"], trace=name, trace_sha256=file_hash(path), outcome=terminal["outcome"]))
+        predictions.append(musique_prediction(item["id"], terminal, indices))
+    inference = directory / "inference.json"
+    groups = len(public) // 2
+    if inference.is_file():
+        predicted = b"".join(encode(row) + b"\n" for row in predictions)
+        require(len(prefix) == len(public) and (directory / "predictions.jsonl").read_bytes() == predicted
+                and read_json(inference.read_bytes()) == dict(schema=1, profile="public-first-v2", groups=groups,
+                    source_sha256=scope["source_sha256"], public_sha256=digest(expected), predictions_sha256=digest(predicted),
+                    ledger=ledger, protected_scope=scope), "interrupted MuSiQue inference seal differs from its capture")
+    return dict(planned_groups=groups, retained_complete_groups=len(prefix) // 2, planned_offers=len(public),
+                retained_offers=len(prefix), outcomes=dict(outcomes), public_inputs_sha256=digest(raw) if raw == expected else None,
+                inference_sha256=file_hash(inference) if inference.is_file() else None)
 
 
 def support_loss(item, terminal, records):
