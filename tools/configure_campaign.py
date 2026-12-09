@@ -38,8 +38,11 @@ def schema():
                                                               items={"type": "integer", "enum": campaign.ALL_STRESS_INDICES}),
                               reviewed_samples=fields(reviewed_qualification.ROUTES),
                               final_operations=dict(type="object", additionalProperties=False, properties={
-                                  name: fields(operation.options | approved_campaign.APPROVAL, value={"type": ["string", "number"]})
+                                  name: fields(operation.options | approved_campaign.APPROVAL | {approved_campaign.ANCHOR},
+                                               value={"type": ["string", "number"]})
                                   for name, operation in approved_campaign.OPERATIONS.items()}))
+    for operation in spec["properties"]["final_operations"]["properties"].values():
+        operation["properties"][approved_campaign.ANCHOR] = path
     return spec
 
 

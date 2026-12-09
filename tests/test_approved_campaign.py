@@ -35,11 +35,16 @@ def test_offline_replay_checks_approval_before_the_capture(tmp_path, monkeypatch
 
 
 def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch):
+    from prima_act.benchmarks.named_custody import path_pin
+
+    anchor = tmp_path / "custody"
+    anchor.mkdir()
     options = dict(worker_python="worker.exe", models="models.json", library="fixture.dll", prepared="prepared",
                    registration="registration.json", device="cuda", study_attestation="attestation.json",
-                   study_attestation_sha256="a" * 64)
+                   study_attestation_sha256="a" * 64, execution_anchor=anchor.name)
     identity = dict(revision="b" * 40, host_sha256="d" * 64, controller_sha256="e" * 64)
-    terms = dict(phase="E", operation="B09", wall_seconds=60, host_sha256="d" * 64, controller_sha256="e" * 64)
+    terms = dict(phase="E", operation="B09", wall_seconds=60, host_sha256="d" * 64, controller_sha256="e" * 64,
+                 custody_path_sha256=path_pin(anchor))
     approval = dict(mode="estimation", scope=["B09"], source_revision="b" * 40,
                     plan={"operations": {"secondary": {"campaign_execution": terms}}})
 
@@ -58,6 +63,12 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
     assert pending["operations"]["secondary"] == dict(action, campaign_execution=terms)
     plan = approved_campaign.preflight("E", "B09", binding, out, identity)
     assert "--card=B09" in plan["argv"] and not out.exists()
+    assert plan["custody_path_sha256"] == path_pin(anchor)
+    another_anchor = tmp_path / "another custody"
+    another_anchor.mkdir()
+    wrong = (tmp_path, dict(options, execution_anchor=another_anchor.name))
+    with pytest.raises(ValueError, match="exact campaign phase"):
+        approved_campaign.preflight("E", "B09", wrong, out, identity)
 
     def launch(argv, deadline, log, *, usage, env, **kwargs):
         assert argv == plan["argv"] and deadline == 54 * NS
@@ -70,9 +81,9 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
         return 0
 
     with pytest.raises(ValueError, match="approved wall cap"):
-        approved_campaign.run(0, tmp_path, out, plan, 61, clock=lambda: 0, launch=launch)
+        approved_campaign.run(0, tmp_path, out, plan, 61, clock=lambda: 0, launch=launch, anchor=anchor)
     assert not out.exists()
-    assert approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=launch) == 0
+    assert approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=launch, anchor=anchor) == 0
     pin = file_hash(out / "status.json")
     with pytest.raises(ValueError, match="matching terminal watchdog receipt"):
         approved_campaign.verify(out, "E", pin, require_watchdog=True)
@@ -109,31 +120,135 @@ def test_final_launch_error_preserves_a_verifiable_terminal_receipt(tmp_path):
     assert receipt["elapsed_ns"] == NS and receipt["evidence"] == {} and receipt["exit_code"] == 1
 
 
+def test_named_custody_keeps_the_reservation_after_parent_loss(tmp_path):
+    from prima_act.benchmarks import named_custody
+
+    anchor = tmp_path / "custody"
+    anchor.mkdir()
+    out = tmp_path / "first"
+    plan = dict(phase="E", operation="B09", wall_seconds=60, attestation_sha256="a" * 64,
+                custody_path_sha256=named_custody.path_pin(anchor))
+    start, terminal, _ = named_custody.reserve(out, plan, 30, anchor)
+    assert start.is_file() and not terminal.exists() and not out.exists()
+    with pytest.raises(ValueError, match="already reserved"):
+        named_custody.reserve(tmp_path / "another output", plan, 30, anchor)
+
+
+def test_named_hard_deadline_return_preserves_raw_evidence_without_scoring(tmp_path, monkeypatch):
+    import os
+    import sys
+    from time import perf_counter_ns
+    from types import SimpleNamespace
+
+    from prima_act.benchmarks import named_custody, operation_archive
+    from prima_act.benchmarks.campaign_watchdog import supervise
+
+    out = tmp_path / "original"
+    anchor = tmp_path / "custody"
+    anchor.mkdir()
+    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60, source_revision="a" * 40,
+                scope=["B09"], purpose="estimation", attestation_sha256="b" * 64, custody_path_sha256=named_custody.path_pin(anchor))
+    terms = {key: plan[key] for key in ("phase", "operation", "wall_seconds", "custody_path_sha256")}
+    approval = dict(mode="estimation", scope=["B09"], source_revision=plan["source_revision"],
+                    plan=dict(operations={"secondary": dict(inputs={}, campaign_execution=terms)}))
+    authority = (SimpleNamespace(study_attestation_sha256=plan["attestation_sha256"]), approval, None, None)
+    monkeypatch.setattr(approved_campaign, "replay_authority", lambda *_: authority)
+    monkeypatch.setattr(approved_campaign, "replay_retained", lambda *_a, **_k: pytest.fail("unsealed evidence reached scoring"))
+
+    watchdog = out.with_name(out.name + ".watchdog")
+    if os.name == "nt":
+        fixture = tmp_path / "plan-fixture.json"
+        write_json(fixture, plan)
+        program = """import sys
+from pathlib import Path
+from time import perf_counter_ns, sleep
+from prima_act.benchmarks.approved_campaign import run
+from prima_act.wire import read_json
+fixture, out, anchor = map(Path, sys.argv[1:4])
+def interrupted(*args, **kwargs):
+    (out / 'evidence').mkdir()
+    (out / 'evidence/in-progress.jsonl').write_bytes(b'{"realized_fixture_prefix":')
+    sleep(60)
+run(int(sys.argv[4]), fixture.parent, out, read_json(fixture.read_bytes()), 8, clock=perf_counter_ns,
+    launch=interrupted, anchor=anchor)
+"""
+        entered = perf_counter_ns()
+        command = [sys.executable, "-B", "-c", program, str(fixture), str(out), str(anchor), str(entered)]
+        assert supervise(command, watchdog, entered, 8, run=out) == 124
+        receipt, = watchdog.glob("*.json")
+    else:
+        def interrupted(*_, **kwargs):
+            (out / "evidence").mkdir()
+            (out / "evidence/in-progress.jsonl").write_bytes(b'{"realized_fixture_prefix":')
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            approved_campaign.run(0, tmp_path, out, plan, 8, clock=lambda: NS, launch=interrupted, anchor=anchor)
+        watchdog.mkdir()
+        receipt = watchdog / "owned.json"
+        write_json(receipt, dict(state="hard-deadline", exit_code=None, status_sha256=file_hash(out / "status.json"), elapsed_ns=7 * NS,
+                                 budget_seconds=8, process_tree={"remaining_job_processes": 0}))
+    original = file_hash(out / "status.json")
+    package = tmp_path / "private.zip"
+    with pytest.raises(ValueError, match="final operation inventory"):
+        operation_archive.export_operation(out, "E", "B09", None, original, package, 64_000)
+    report = operation_archive.export_operation(out, "E", "B09", None, file_hash(receipt), package, 64_000)
+    target = tmp_path / "restored"
+    restored = operation_archive.restore_operation(package, report["archive_sha256"], target, "E", "B09", None, 64_000)
+    assert restored["status"] == "verified-diagnostic-return" and restored["run_state"] == "watchdog-deadline-unsealed"
+    assert original == restored["originating_status_sha256"] and not (target / "offline-replay.json").exists()
+    raw, = target.glob("*/run/evidence/in-progress.jsonl")
+    assert raw.read_bytes() == b'{"realized_fixture_prefix":'
+
+
 @pytest.mark.parametrize("worker_exit", [0, None, 1], ids=["complete", "interrupted", "failed"])
 def test_named_private_return_round_trip_preserves_terminal_state(tmp_path, monkeypatch, capsys, worker_exit):
     from types import SimpleNamespace
 
-    from prima_act.benchmarks import campaign, operation_archive
+    from prima_act.benchmarks import campaign, named_custody, operation_archive
     from prima_act.wire import read_json
 
     out = tmp_path / "original run"
+    custody = tmp_path / "independent custody"
+    custody.mkdir()
     plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60, source_revision="a" * 40, scope=["B09"],
-                purpose="estimation", attestation_sha256="b" * 64)
+                purpose="estimation", attestation_sha256="b" * 64, custody_path_sha256=named_custody.path_pin(custody))
+    terms = {key: plan[key] for key in ("phase", "operation", "wall_seconds", "custody_path_sha256")}
     approved = dict(mode=plan["purpose"], scope=plan["scope"], source_revision=plan["source_revision"],
                     plan={"id": "fixture-study", "operations": {"secondary": dict(inputs={"prepared": "c" * 64},
-                                                            campaign_execution=dict(phase="E", operation="B09", wall_seconds=60))}})
+                                                                                 campaign_execution=terms)}})
     authority = (SimpleNamespace(study_attestation_sha256=plan["attestation_sha256"]), approved, None, None)
     monkeypatch.setattr(approved_campaign, "replay_authority", lambda *_: authority)
 
+    actual = SimpleNamespace(command="secondary", out=out / "evidence", study_attestation_sha256=plan["attestation_sha256"])
+    monkeypatch.delenv("PRIMA_OPERATION_RESERVATION", raising=False)
+    with pytest.raises(ValueError, match="owned custody reservation"):
+        named_custody.require_active(actual, (approved, None))
+
     def launch(*_, usage, env, **kwargs):
+        monkeypatch.setenv("PRIMA_OPERATION_RESERVATION", env["PRIMA_OPERATION_RESERVATION"])
+        named_custody.require_active(actual, (approved, None))
         (out / "evidence").mkdir()
         write_json(out / "evidence" / "captured.json", {"sealed_cells": 1})
         Path(env["PRIMA_STAGE_RESOURCES"]).write_bytes(b'{"controller_cpu_ns":1}\n')
         usage["remaining_job_processes"] = 0
         return worker_exit
 
-    code = approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=launch)
+    code = approved_campaign.run(0, tmp_path, out, plan, 60, clock=lambda: NS, launch=launch, anchor=custody)
     status = file_hash(out / "status.json")
+    with pytest.raises(ValueError, match="outside its authorized custody reservation"):
+        named_custody.require_active(actual, (approved, None))
+    another = tmp_path / "second run"
+    with pytest.raises(ValueError, match="already reserved"):
+        approved_campaign.run(0, tmp_path, another, plan, 60, clock=lambda: NS, launch=launch, anchor=custody)
+    assert not another.exists()
+    start, terminal = named_custody.filenames(custody, plan)
+    assert start.read_bytes() == (out / named_custody.START).read_bytes()
+    assert terminal.read_bytes() == (out / named_custody.TERMINAL).read_bytes()
+    (out / named_custody.TERMINAL).write_bytes(b"{}")
+    with pytest.raises(ValueError, match="custody receipts differ"):
+        approved_campaign.verify(out, "E", status)
+    (out / named_custody.TERMINAL).write_bytes(terminal.read_bytes())
     watchdog = out.with_name(out.name + ".watchdog")
     watchdog.mkdir()
     (watchdog / "outer.log").write_bytes(b"supervisor")

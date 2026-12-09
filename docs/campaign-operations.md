@@ -173,6 +173,8 @@ The feasibility report retains the individual session verdicts and every outstan
 
 The final campaign plan lists the supported operations in phases C, E, F and G. Each configured operation uses a distinct entry in `final_operations` in the private operator config. Use the protected CLI option names with underscores, including its `study_attestation` and `study_attestation_sha256`. For example, the B09 entry supplies `prepared`, `registration`, `reservation_data`, `exposure_registry`, `development_use_journal`, `worker_python`, `models`, `library` and `device`. The launcher selects the card or corpus itself. It refuses development-only switches.
 
+Set `execution_anchor` in the named operation's config to an existing custodian-controlled directory outside the run and watchdog trees. The approval binds its path and the target host. The launcher reserves one attempt before starting the worker and commits the terminal status there when possible. Preserve both custody receipts independently. If the terminal receipt is lost, the existing reservation stays charged and a subsequent measurement requires new authorization. Keep the custody directory on storage that survives loss of the guest and its mutable run directory.
+
 Generate a pending request on the intended clean Windows target. It provides the exact `plan.operations` entry, including input pins, parameters, phase, operation, host, controller and wall cap. Give the request to the independent approver for review and add the resulting attestation and trusted digest to the config before planning. Historical freeze and primary require an attestation in confirmation mode. Run only the explicitly approved operation. The Windows watchdog and the operation's own reservation both enforce the selected budget. `Verify` checks terminal inventory and wall records. The measured result still needs independent scoring and review.
 
 ```powershell
@@ -215,6 +217,8 @@ For a named operation on a VM, export its terminal capture before releasing the 
 ```
 
 Successful offline scoring writes `offline-replay.json` alongside the restored payload. A terminal failure, an interrupted freeze, or an interruption before any evidence was written can produce a verified diagnostic return with no scores. Increase `-StorageBytes` only for the space available for the private capture and unpacked evidence.
+
+If the outer watchdog reached a hard deadline before the controller sealed its terminal status, pass the independently retained watchdog receipt digest to `Export` in place of the status digest. The watchdog must bind the retained status and report zero remaining processes. The restored package carries the raw bytes and reservation as diagnostic evidence. The reservation remains charged.
 
 Build a private evidence index from separately authorized named operations after offline replay. Supply each report's independently retained digest. The merger checks the study, purpose, exact source and any shared frozen registration. It preserves interrupted status and lists the operations that still need evidence. Keep the individual replay reports for their scores and denominators.
 

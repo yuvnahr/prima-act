@@ -582,6 +582,33 @@
       "disjoint_followup_seconds": {"stress_levels_0_1_3_4_5": 7547, "beir_nfcorpus_and_fiqa": 12705},
       "run_directories_created": false
     },
+    "fresh_qualification_previews": {
+      "revision": "5039c1d668224beaab91684e633edec2ab81e912",
+      "target": "local Windows GTX 1650",
+      "minimum_with_historical_replays": {
+        "plan_sha256": "870499d106d8472931e3aa7ecc4dbd87ab93a61060417e5c93edba3e9e31e274",
+        "scheduled_entries": 43, "estimated_stage_seconds": 16349, "followup_budgets_seconds": []
+      },
+      "minimum_with_fresh_diagnostics": {
+        "plan_sha256": "b40ea529050f42a7f609da048cc4a66bc8a4155b778fa7d55bdd565513767444",
+        "scheduled_entries": 42, "estimated_stage_seconds": 20549, "followup_budgets_seconds": [4561]
+      },
+      "expanded_fresh": {
+        "plan_sha256": "6bb5d656916ab0b270bd6b1f5a26d92cba28026bc525001eb857c42be22805e4",
+        "scheduled_entries": 41, "estimated_stage_seconds": 39481, "followup_budgets_seconds": [8812, 16705]
+      },
+      "profile_failed_in_all_previews": "Crossed paired-study",
+      "run_directories_created": false
+    },
+    "named_execution_custody_and_hard_deadline": {
+      "scope": "synthetic measurement adapter with an actual Windows outer Job Object",
+      "relaunch_with_same_approval_and_new_output_refused": true,
+      "missing_terminal_keeps_reservation": true,
+      "direct_inference_without_owned_reservation_refused": true,
+      "hard_deadline_return_retained_unsealed_bytes_without_scoring": true,
+      "registered_archive_fixture_cases_passed": 9,
+      "independently_verified_junit_sha256": "b908149ef4002bc4ca03b379facd681f1efdaacbc5ce793de795d0ef41371d24"
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",

@@ -487,9 +487,12 @@ def parse_operation(argv=None):
 
 
 def main(*, paired_session=None, paired_anchor_head=None):
+    from .named_custody import require_active
+
     parser, args = parse_operation()
     try:
         authorization = authorize_protected(args)
+        require_active(args, authorization)
         transfer_binding, schedule = protected_transfer(args, authorization)
         reviewed_correction = None
         if args.command == "correction" and (args.natural or args.natural_import_sha256):

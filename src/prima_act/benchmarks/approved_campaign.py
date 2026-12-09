@@ -9,6 +9,7 @@ import sys
 from ..wire import digest, encode, read_json, require
 from .__main__ import (authorize_protected, freeze_registered_inputs, inference_scope, parse_operation, protected_operation_binding,
                        protected_transfer, transfer_exposure_receipt)
+from . import named_custody
 from .data import file_hash, write_json
 from .paired_inventory import durable_json
 from .quick_process import NS, run_owned
@@ -16,6 +17,7 @@ from .research_assurance import PIN
 
 
 APPROVAL = {"study_attestation", "study_attestation_sha256"}
+ANCHOR = "execution_anchor"
 WORKER = {"worker_python", "models", "library", "device"}
 EXPOSURE = {"exposure_registry", "development_use_journal"}
 WIKI = EXPOSURE | {"prepared", "reservation_data"}
@@ -61,8 +63,9 @@ def bindings(value, base):
     configured = {}
     for name, options in value.items():
         spec = OPERATIONS[name]
-        require(type(options) is dict and options.keys() <= spec.options | APPROVAL
-                and all(type(item) in {str, int, float} and str(item).strip() for item in options.values()),
+        require(type(options) is dict and options.keys() <= spec.options | APPROVAL | {ANCHOR}
+                and all(type(item) in {str, int, float} and str(item).strip() for item in options.values())
+                and (ANCHOR not in options or type(options[ANCHOR]) is str),
                 f"invalid options for final campaign operation {name}")
         configured[name] = (base, options)
     return configured
@@ -70,6 +73,7 @@ def bindings(value, base):
 
 def command(name, spec, binding, out):
     base, options = binding
+    options = {key: value for key, value in options.items() if key != ANCHOR}
 
     def argv(params):
         return [spec.command, *spec.fixed, "--out", str(out),
@@ -95,16 +99,25 @@ def operation_command(phase, name, binding, out):
     return command(name, spec, binding, target)
 
 
-def execution_terms(phase, name, seconds, identity):
+def operation_anchor(binding, out):
+    base, options = binding
+    if anchor := options.get(ANCHOR):
+        return named_custody.anchor_path(base / anchor, out)
+
+
+def execution_terms(phase, name, seconds, identity, *, anchor=None):
     require(identity is not None and type(seconds) is int and seconds > 1,
             "campaign approval needs a clean target host and a positive wall cap")
-    return dict(phase=phase, operation=name, wall_seconds=seconds, host_sha256=identity["host_sha256"],
-                controller_sha256=identity["controller_sha256"])
+    terms = dict(phase=phase, operation=name, wall_seconds=seconds, host_sha256=identity["host_sha256"],
+                 controller_sha256=identity["controller_sha256"])
+    if anchor is not None:
+        terms["custody_path_sha256"] = named_custody.path_pin(anchor)
+    return terms
 
 
 def request(root, phase, name, binding, out, seconds, identity):
     _, parsed = operation_command(phase, name, binding, out)
-    terms = execution_terms(phase, name, seconds, identity)
+    terms = execution_terms(phase, name, seconds, identity, anchor=operation_anchor(binding, out))
     action = protected_operation_binding(parsed, root)
     return dict(schema=1, status="pending independent approval", source_revision=identity["revision"],
                 phase=phase, operation=name,
@@ -124,12 +137,14 @@ def preflight(phase, name, binding, out, identity=None):
     require(not spec.confirmation or approved["mode"] == "confirmation",
             "historical confirmation requires its separately approved confirmation protocol")
     allowance = approved["plan"]["operations"][spec.command].get("campaign_execution")
+    anchor = operation_anchor(binding, out)
     require(type(allowance) is dict and identity is not None and identity["revision"] == approved["source_revision"]
-            and allowance == execution_terms(phase, name, allowance.get("wall_seconds"), identity),
+            and allowance == execution_terms(phase, name, allowance.get("wall_seconds"), identity, anchor=anchor),
             "approved plan must bind the exact campaign phase, operation, host and wall cap")
+    custody = {"custody_path_sha256": allowance["custody_path_sha256"]} if anchor is not None else {}
     return dict(schema=1, phase=phase, operation=name, argv=argv, wall_seconds=allowance["wall_seconds"],
                 source_revision=approved["source_revision"], attestation_sha256=parsed.study_attestation_sha256,
-                scope=approved["scope"], purpose=approved["mode"])
+                scope=approved["scope"], purpose=approved["mode"], **custody)
 
 
 def inventory(out):
@@ -148,11 +163,14 @@ def diagnostic_inventory(out):
     return {path.name: file_hash(path) for path in paths if path.is_file()}
 
 
-def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
+def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None):
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
     deadline = entered + seconds * NS
     stop = deadline - min(600 * NS, max(NS, seconds * NS // 10))
     require(clock() < stop, "no time remains after protected preflight")
+    require(not out.exists(), "named operation requires a new run directory")
+    require((anchor is not None) == ("custody_path_sha256" in plan), "named execution custody differs from the approved plan")
+    start, terminal, reserved = named_custody.reserve(out, plan, seconds, anchor) if anchor is not None else (None, None, None)
     out.mkdir(parents=True)
     if plan["operation"] == "historical-freeze":
         (out / "evidence").mkdir()
@@ -160,10 +178,15 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
     status = out / "status.json"
     record = dict(schema=1, plan_sha256=file_hash(out / "plan.json"), phase=plan["phase"],
                   operation=plan["operation"], budget_seconds=seconds)
+    if reserved is not None:
+        durable_json(out / named_custody.START, reserved)
+        record["custody_start_sha256"] = file_hash(out / named_custody.START)
     durable_json(status, dict(record, state="running"))
     usage = {}
     error = None
     env = os.environ | {"PRIMA_STAGE_RESOURCES": str(out / "stage-resources.jsonl")}
+    if start is not None:
+        env["PRIMA_OPERATION_RESERVATION"] = str(start)
     try:
         code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage, env=env,
                       cancelled=(out / "stop.request").is_file)
@@ -189,6 +212,8 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned):
     durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
                              process_exit=code, exit_code=result, evidence=files,
                              diagnostics=diagnostics, **diagnostic))
+    if terminal is not None:
+        named_custody.close(out, terminal, record["custody_start_sha256"])
     return 124 if clock() >= deadline else result
 
 
@@ -221,6 +246,8 @@ def verify(out, phase, trusted=None, *, require_watchdog=False):
             and receipt["evidence"] == inventory(out / "evidence"), "final operation inventory or wall accounting changed")
     if "diagnostics" in receipt:
         require(receipt["diagnostics"] == diagnostic_inventory(out), "final operation log or resource evidence changed")
+    if "custody_path_sha256" in plan:
+        named_custody.verify(out, plan, receipt, digest(raw))
     if require_watchdog:
         operation_watchdog(out, receipt, digest(raw))
     return receipt
@@ -550,20 +577,27 @@ def replay_authority(out, phase, name, binding):
     return parsed, approved, exposure, locked
 
 
-def retained_operation(out, phase, name, authority, trusted):
-    require(trusted, "offline replay needs a trusted status digest")
+def verify_retained_scope(plan, phase, name, authority):
     parsed, approved, _, _ = authority
     spec = OPERATIONS[name]
-    receipt = verify(out, phase, trusted, require_watchdog=True)
-    plan = read_json((out / "plan.json").read_bytes())
     allowance = approved["plan"]["operations"][spec.command].get("campaign_execution", {})
-    complete = "frozen-awaiting-independent-audit" if spec.command == "freeze" else "measured-awaiting-independent-audit"
-    require(receipt["operation"] == name and receipt["state"] == {0: complete, 1: "failed", 124: "interrupted"}.get(receipt["exit_code"])
+    require((plan["operation"], plan["phase"]) == (name, phase)
             and (not spec.confirmation or approved["mode"] == "confirmation")
             and plan["source_revision"] == approved["source_revision"] and plan["scope"] == approved["scope"]
             and plan["purpose"] == approved["mode"] and plan["attestation_sha256"] == parsed.study_attestation_sha256
+            and plan.get("custody_path_sha256") == allowance.get("custody_path_sha256")
             and (allowance.get("phase"), allowance.get("operation"), allowance.get("wall_seconds"))
             == (phase, name, plan["wall_seconds"]), "retained run differs from the approved operation")
+
+
+def retained_operation(out, phase, name, authority, trusted):
+    require(trusted, "offline replay needs a trusted status digest")
+    receipt = verify(out, phase, trusted, require_watchdog=True)
+    plan = read_json((out / "plan.json").read_bytes())
+    verify_retained_scope(plan, phase, name, authority)
+    complete = "frozen-awaiting-independent-audit" if name == "historical-freeze" else "measured-awaiting-independent-audit"
+    require(receipt["state"] == {0: complete, 1: "failed", 124: "interrupted"}.get(receipt["exit_code"]),
+            "retained run differs from the terminal operation")
     return receipt, plan
 
 

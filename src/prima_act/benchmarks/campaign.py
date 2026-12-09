@@ -85,6 +85,7 @@ OPERATIONAL_FIXTURES = REVIEWED_FIXTURES | {
             "test_named_private_return_round_trip_preserves_terminal_state[complete]",
             "test_named_private_return_round_trip_preserves_terminal_state[interrupted]",
             "test_named_private_return_round_trip_preserves_terminal_state[failed]",
+            "test_named_hard_deadline_return_preserves_raw_evidence_without_scoring",
             "test_merge_indexes_compatible_named_replays_without_promoting_interruptions",
         ),
         "test_research_evidence.py": ("test_raw_archive_import_rejects_traversal_and_checks_digest",
@@ -1302,19 +1303,22 @@ def main(argv=None):
                             "protected campaign execution requires explicit owner enablement on Windows")
                 paths = config(args.config).get("final_operations", {})
                 require(args.operation in paths, "operator config lacks the selected final operation")
+                binding = paths[args.operation]
+                anchor = approved_campaign.operation_anchor(binding, out)
+                require(anchor is not None, "configure execution_anchor for the named operation before requesting or launching it")
                 root = project_root()
                 identity = merge_identity(root)
                 if args.mode == "request":
-                    result = approved_campaign.request(root, args.phase, args.operation, paths[args.operation],
+                    result = approved_campaign.request(root, args.phase, args.operation, binding,
                                                        out, args.budget_seconds, identity)
                     if args.destination:
                         write_json(args.destination, result)
                 else:
-                    result = approved_campaign.preflight(args.phase, args.operation, paths[args.operation], out, identity)
+                    result = approved_campaign.preflight(args.phase, args.operation, binding, out, identity)
                 if args.mode == "run":
                     start = args.entered_ns if args.entered_ns is not None else entered
                     clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
-                    return approved_campaign.run(start, root, out, result, args.budget_seconds, clock=clock)
+                    return approved_campaign.run(start, root, out, result, args.budget_seconds, clock=clock, anchor=anchor)
         elif args.profile == FINAL and args.mode not in {"inventory", "plan", "stop"}:
             require(args.phase == "D", "this campaign entry point integrates execution for phase D")
             if args.mode in {"run", "resume"}:
