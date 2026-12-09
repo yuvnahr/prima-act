@@ -663,7 +663,7 @@ def test_beir_retains_paid_evidence_and_reports_retrieval_slices(tmp_path, monke
 
 
 @pytest.mark.parametrize("stride", [0, 1])
-def test_protected_beir_replay_rebuilds_scores_from_pinned_test_judgments(tmp_path, stride):
+def test_protected_beir_replay_rebuilds_scores_from_pinned_test_judgments(tmp_path, stride, monkeypatch):
     from zipfile import ZipFile
 
     from prima_act.benchmarks import approved_campaign, components
@@ -671,10 +671,11 @@ def test_protected_beir_replay_rebuilds_scores_from_pinned_test_judgments(tmp_pa
     name = "scifact"
     archive = tmp_path / "source.zip"
     docs = [{"_id": f"d{i:03d}", "text": f"Evidence {i}"} for i in range(100)]
+    offered = ["query", "query-2"]
     with ZipFile(archive, "w") as bundle:
         bundle.writestr(f"{name}/corpus.jsonl", b"\n".join(map(encode, docs)))
-        bundle.writestr(f"{name}/queries.jsonl", encode({"_id": "query", "text": "Evidence 99"}))
-        bundle.writestr(f"{name}/qrels/test.tsv", "query-id\tcorpus-id\tscore\nquery\td099\t2\n")
+        bundle.writestr(f"{name}/queries.jsonl", b"\n".join(encode({"_id": key, "text": "Evidence 99"}) for key in offered))
+        bundle.writestr(f"{name}/qrels/test.tsv", "query-id\tcorpus-id\tscore\nquery\td099\t2\nquery-2\td099\t2\n")
     args = SimpleNamespace(dataset=archive, name=name, matched="fixed64", live_stride=stride,
                            timing_profile="counterbalanced-v2", study_attestation_sha256="approval")
     exposure = dict(registry_sha256="registry", journal_sha256="journal",
@@ -690,16 +691,44 @@ def test_protected_beir_replay_rebuilds_scores_from_pinned_test_judgments(tmp_pa
             return dict(logits=values, lengths=[8] * len(values), max_length=64) if details else values
 
     out = tmp_path / "captured"
-    inputs = components.beir_inputs(archive, name, defer_qrels=True, selected_ids=["query"])
+    inputs = components.beir_inputs(archive, name, defer_qrels=True, selected_ids=offered)
     receipt = retrieval_panel(*inputs, Worker(), out, live_stride=stride,
                               profile=args.timing_profile, protected_scope=scope)
-    audit = approved_campaign.reproduce_beir(out, args, exposure, ["query"], tmp_path)
-    assert audit["offered"] == 1 and audit["metrics"]["full100"]["mrr"] == 1
-    assert audit["metrics"]["full100"].get("live_offers", 0) == stride
+    audit = approved_campaign.reproduce_beir(out, args, exposure, offered, tmp_path)
+    assert audit["offered"] == 2 and audit["metrics"]["full100"]["mrr"] == 1
+    assert audit["metrics"]["full100"].get("live_offers", 0) == 2 * stride
     receipt["fixtures"]["full100"]["mrr"] = 0
     (out / "receipt.json").write_bytes(encode(receipt))
     with pytest.raises(ValueError, match="scores or timing ledger differ"):
-        approved_campaign.reproduce_beir(out, args, exposure, ["query"], tmp_path)
+        approved_campaign.reproduce_beir(out, args, exposure, offered, tmp_path)
+
+    def incomplete(directory):
+        return approved_campaign.reproduce_beir(directory, args, exposure, offered, tmp_path, complete=False)
+
+    monkeypatch.setattr(components, "beir_judgments", lambda *_: pytest.fail("partial replay opened judgments"))
+    assert incomplete(tmp_path / "before-first-offer")["retained_projected"] == 0
+    assert incomplete(out)["inference_sha256"] == file_hash(out / "inference.json")
+
+    partial = tmp_path / "interrupted"
+    partial.mkdir()
+    (partial / "logits.jsonl").write_bytes((out / "logits.jsonl").read_bytes())
+    first, second = (out / "public-ranking.jsonl").read_bytes().splitlines(keepends=True)
+    public = partial / "public-ranking.jsonl"
+    public.write_bytes(first + second[:40])
+    audit = incomplete(partial)
+    assert audit["status"] == "partial/audited" and audit["scoring"] == "unscored partial capture"
+    assert (audit["planned_projected"], audit["retained_projected"], audit["retained_cache_pairs"]) == (2, 1, 200)
+    full = audit["observed_arms"]["full100"]
+    assert (full["planned_offers"], full["retained_offers"], full["paid_pairs"]) == (2 * stride, stride, 100 * stride)
+    public.write_bytes(second)
+    with pytest.raises(ValueError, match="not an exact paired prefix"):
+        incomplete(partial)
+    if stride:
+        row = json.loads(first)
+        row["live"][0]["receipt"]["pairs"] += 1
+        public.write_bytes(encode(row) + b"\n")
+        with pytest.raises(ValueError, match="paid ledger differs"):
+            incomplete(partial)
 
 
 def test_beir_counterbalanced_capture_precedes_scoring_and_rejects_altered_ledger(tmp_path, monkeypatch):

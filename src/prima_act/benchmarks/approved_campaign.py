@@ -268,20 +268,31 @@ def reproduce_transfer(out, args, exposure, schedule, scratch):
                 inference_sha256=result["inference_sha256"])
 
 
-def reproduce_beir(out, args, exposure, locked, scratch):
+def reproduce_beir(out, args, exposure, locked, scratch, *, complete=True):
     from tempfile import TemporaryDirectory
 
-    from .beir_audit import audit_rankings
+    from .beir_audit import audit_capture_prefix, audit_rankings
     from .components import beir_inputs, score_beir_capture, verify_beir_capture
 
     scope = inference_scope(args, exposure, f"BEIR {args.name}")
+    records, queries, qrels = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=locked,
+                                         expected_sha256=scope["source_sha256"])
+    if not complete:
+        prefix = audit_capture_prefix(out, records, queries, profile=args.timing_profile, stride=args.live_stride)
+        seal = out / "inference.json"
+        if seal.is_file():
+            capture = read_json(seal.read_bytes())
+            require(capture == dict(schema=1, profile=args.timing_profile, matched=args.matched, live_stride=args.live_stride,
+                                    offered=sorted(queries), cached_sha256=prefix["cached_sha256"],
+                                    ranking_sha256=prefix["capture_sha256"], protected_scope=scope)
+                    and prefix["retained_projected"] == len(queries), "interrupted BEIR inference seal differs from its capture")
+        return dict(status="partial/audited", corpus=args.name, inference_sha256=file_hash(seal) if seal.is_file() else None,
+                    **prefix)
     receipt = read_json((out / "receipt.json").read_bytes())
     capture = verify_beir_capture(out, receipt)
     require(capture is not None and capture["protected_scope"] == scope and capture["offered"] == sorted(locked)
             and (capture["matched"], capture["live_stride"], capture["profile"])
             == (args.matched, args.live_stride, args.timing_profile), "BEIR capture differs from the approved cohort or controls")
-    records, queries, qrels = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=locked,
-                                         expected_sha256=scope["source_sha256"])
     if args.live_stride:
         audit_rankings(out, receipt, queries)
     with TemporaryDirectory(prefix="prima-beir-audit-", dir=scratch) as folder:
@@ -520,12 +531,12 @@ def reproduce(out, phase, name, binding, trusted, *, scratch=None):
         result = reproduce_historical_freeze(evidence, parsed, approved, exposure, scratch)
     elif spec.command == "primary":
         result = reproduce_historical_primary(evidence, parsed, complete=receipt["exit_code"] == 0)
+    elif spec.command == "beir":
+        result = reproduce_beir(evidence, parsed, exposure, locked, scratch, complete=receipt["exit_code"] == 0)
     else:
         require(receipt["exit_code"] == 0, "independent scoring needs a closed inference capture")
         if spec.command == "musique":
             result = reproduce_musique(evidence, parsed, exposure, locked)
-        elif spec.command == "beir":
-            result = reproduce_beir(evidence, parsed, exposure, locked, scratch)
         elif spec.command == "hotpot":
             result = reproduce_hotpot(evidence, parsed, exposure, locked)
         else:

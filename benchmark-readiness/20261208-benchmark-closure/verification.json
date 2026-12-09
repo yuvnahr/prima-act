@@ -483,6 +483,26 @@
       "authorization_denial_families": 2,
       "protected_measurement_authorized": false
     },
+    "clean_windows_phase_g_reproduction_build": {
+      "revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
+      "installed_python_tests_passed": 373,
+      "native_ctest_tests_passed": 2,
+      "phase_a_sha256": "500757a684eca49e8db026402bbf6f6e849e85ceb60eda605fb4b4128fdc92a0",
+      "phase_b_sha256": "47ce3b650638917e28140ecabcc7ee249bf31ce3a08fdac041182a2463da9bd9",
+      "phase_b_selected_fixture_families": 8,
+      "same_host_reproduced_projections": 2,
+      "github_actions_run": 48233531534,
+      "protected_measurement_authorized": false
+    },
+    "interrupted_beir_reproduction": {
+      "real_scope": "previously exposed original-wall-v2 training sweep",
+      "execution_sha256": "149138f9a72ca37acd815ab55d04649b692ae0a4158cb8ffb984984011904970",
+      "retained_offers": {"scifact": {"projected": 4, "timed": 2}, "nfcorpus": {"projected": 1, "timed": 1}},
+      "paid_vs_projected_replay_mismatches": 0,
+      "protected_scope": "synthetic timed and untimed partial fixtures",
+      "jagged_prefix_or_changed_paid_pairs_refused": true,
+      "protected_judgments_opened_by_partial_replay": false
+    },
     "real_prepared_private_review_materials": {
       "byte_identical_reproduction": true,
       "transfer_and_correction_index_sha256": "f066a59b2d2dd7e79decb2ce34f2fcec6c31727736f3fc3a798a647e9f8fb37c",

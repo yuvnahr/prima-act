@@ -1,7 +1,7 @@
 """Rescore measured B04 rankings against the pinned development judgments."""
 import argparse
 from collections import Counter, defaultdict
-from math import isclose, log2
+from math import isclose, isfinite, log2
 from pathlib import Path
 from shutil import copyfile
 
@@ -247,13 +247,9 @@ def qualification_spot(run):
     return dict(schema=1, corpus=name, execution_sha256=file_hash(execution_path), audit=audited)
 
 
-def sweep_prefix(data, directory, corpus):
-    plan = BEIR_SWEEP_OFFERS[corpus]
-    _, split, records, queries, _ = beir_development(data, corpus, {"panels": None}, plan["projected"],
-                                                    defer_qrels=True, skip_groups=8)
+def audit_capture_prefix(directory, records, queries, *, profile, stride):
+    """Reconcile durable paired rows without opening judgments or filling missing work."""
     roster = sorted(queries)
-    require(split == "train" and len(roster) == plan["projected"] and digest(encode(roster)) == plan["roster_sha256"],
-            "partial BEIR evidence differs from the frozen offer roster")
 
     def complete_lines(name):
         path = directory / name
@@ -267,27 +263,64 @@ def sweep_prefix(data, directory, corpus):
     require(0 <= len(cached) - len(capture) <= 1 and [row["query"] for row in cached] == roster[:len(cached)]
             and [row["query"] for row in capture] == roster[:len(capture)],
             "partial BEIR retained lines are not an exact paired prefix")
-    policies = beir_arms("counterbalanced-v2")
+    policies = beir_arms(profile)
     sources = {(row["source_id"], row["revision"]) for row in records}
-    timed, mismatches = 0, 0
-    for ordinal, (observed, reference) in enumerate(zip(capture, cached)):
+    planned_timed = len(roster[::stride]) if stride else 0
+    arms = {name: dict(planned_offers=planned_timed, retained_offers=0, completed_offers=0, paid_pairs=0,
+                      rerank_and_tail_ns=0, replay_mismatches=0) for name in policies}
+    timed, dense_ns = 0, 0
+    for ordinal, reference in enumerate(cached):
         pool = [tuple(key) for key in reference["pool"]]
-        order = beir_timing_order(policies, ordinal // 2, "counterbalanced-v2") if ordinal % 2 == 0 else []
-        require(len(set(pool)) == len(reference["dense"]) == len(reference["logits"]) == len(pool) == 100
-                and set(pool) <= sources and [arm["arm"] for arm in observed["live"]] == order
-                and type(observed["dense_ns"]) is int and observed["dense_ns"] >= 0, "invalid partial BEIR offer or comparator roster")
+        dense, logits, tail, lengths, cap = (reference[key] for key in
+            ("dense", "logits", "tail", "reranker_lengths", "reranker_max_length"))
+        require(len(set(pool)) == len(dense) == len(logits) == len(lengths) == len(pool) == 100 and set(pool) <= sources
+                and all(type(value) in (int, float) and isfinite(value) for value in [*dense, *logits])
+                and all(a >= b for a, b in zip(dense, dense[1:])) and type(cap) is int and cap > 0
+                and all(type(n) is int and n > 0 for n in lengths) and len(tail) == len(set(tail)) == 4
+                and all(type(i) is int and 64 <= i < 100 for i in tail), "invalid partial BEIR cached offer")
+        if ordinal == len(capture):
+            break
+        observed = capture[ordinal]
+        order = beir_timing_order(policies, ordinal // stride, profile) if stride and ordinal % stride == 0 else []
+        lexical = [tuple(key) for key in observed["lexical"]]
+        require([arm["arm"] for arm in observed["live"]] == order and len(lexical) == len(set(lexical)) == 100
+                and set(lexical) <= sources and type(observed["dense_ns"]) is int and observed["dense_ns"] >= 0,
+                "invalid partial BEIR offer or comparator roster")
         timed += bool(order)
+        dense_ns += observed["dense_ns"]
         for arm in observed["live"]:
             policy, seed = policies[arm["arm"]]
             saved = arm["receipt"]
-            require(arm["seed"] == seed and type(arm["rerank_and_tail_ns"]) is int and arm["rerank_and_tail_ns"] >= 0,
+            duration = arm["rerank_and_tail_ns"]
+            require(arm["seed"] == seed and type(duration) is int and duration >= 0,
                     "invalid partial BEIR timing or comparator seed")
-            expected = rerank(reference["dense"], pool, policy, 100,
-                              lambda batch: [reference["logits"][i] for i in batch], tail=reference["tail"], seed=seed)
-            mismatches += any(encode(saved[key]) != encode(expected[key]) for key in
-                              ("pairs", "target", "incomplete", "positions", "batches", "ranking"))
-    return dict(retained_projected=len(capture), retained_timed=timed, replay_mismatches=mismatches,
-                cached_sha256=cache_pin, capture_sha256=capture_pin, scoring="unscored partial capture")
+            physical = dict(zip(saved["positions"], saved["logits"], strict=True))
+            reproduced = rerank(dense, pool, policy, 100, lambda batch: [physical.get(i, float("nan")) for i in batch],
+                                 tail=tail, seed=seed)
+            require(encode(saved) == encode(reproduced), "partial BEIR paid ledger differs from its retained logits")
+            projected = rerank(dense, pool, policy, 100, lambda batch: [logits[i] for i in batch], tail=tail, seed=seed)
+            summary = arms[arm["arm"]]
+            summary["replay_mismatches"] += any(encode(saved[key]) != encode(projected[key]) for key in
+                                               ("pairs", "target", "incomplete", "positions", "batches", "ranking"))
+            summary["paid_pairs"] += reproduced["pairs"]
+            summary["rerank_and_tail_ns"] += duration
+            summary["retained_offers"] += 1
+            summary["completed_offers"] += not reproduced["incomplete"]
+    return dict(planned_projected=len(roster), retained_projected=len(capture), planned_timed=planned_timed,
+                retained_timed=timed, replay_mismatches=sum(arm["replay_mismatches"] for arm in arms.values()),
+                retained_cache_offers=len(cached), retained_cache_pairs=100 * len(cached), observed_dense_ns=dense_ns,
+                cached_sha256=cache_pin, capture_sha256=capture_pin, observed_arms=arms, scoring="unscored partial capture")
+
+
+def sweep_prefix(data, directory, corpus):
+    plan = BEIR_SWEEP_OFFERS[corpus]
+    _, split, records, queries, _ = beir_development(data, corpus, {"panels": None}, plan["projected"],
+                                                    defer_qrels=True, skip_groups=8)
+    require(split == "train" and len(queries) == plan["projected"] and digest(encode(sorted(queries))) == plan["roster_sha256"],
+            "partial BEIR evidence differs from the frozen offer roster")
+    result = audit_capture_prefix(directory, records, queries, profile="counterbalanced-v2", stride=2)
+    return {key: result[key] for key in ("retained_projected", "retained_timed", "replay_mismatches", "cached_sha256",
+                                        "capture_sha256", "scoring")}
 
 
 def qualification_sweep(run, protocol, corpora, *, data=None):
