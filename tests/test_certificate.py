@@ -1,5 +1,5 @@
 from base64 import b64encode
-from collections import Counter
+from collections import Counter, deque
 from copy import deepcopy
 from itertools import product
 from math import sqrt
@@ -18,6 +18,7 @@ from prima_act.benchmarks.packing import RANKED_CONTEXT, candidates as packing_c
 from prima_act.benchmarks.replay import Stream
 from prima_act.benchmarks.scoring import score_trace
 from prima_act.benchmarks.serve import ARMS, LIMITS, Serving
+from prima_act.benchmarks.serving_v2 import ALTERNATE
 from prima_act.benchmarks.trace_audit import audit_trace
 from prima_act.native import Native
 from prima_act.prefix_replay import stage_features, stage_probability
@@ -396,6 +397,15 @@ def test_strict_retry_rebuilds_snapshot_and_replays_reuse(retrieval, index, expe
         cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
 
 
+class TokenReader(Model):
+    def reader_ids(self, prompt):
+        return [int(digest(word.encode())[:8], 16) for word in prompt.split()]
+
+    def generate(self, prompt, max_new_tokens, *, expected_ids=None):
+        assert expected_ids is None or expected_ids == self.reader_ids(prompt)
+        return super().generate(prompt, max_new_tokens) | {"stop": "eos"}
+
+
 @pytest.mark.parametrize("mode,expected", [
     (None, (64, 2)), ("independent-v2", (64, 1)), ("reader-only-v2", (64, 1)), ("retrieval-only-v2", (64, 2)),
 ])
@@ -407,15 +417,7 @@ def test_paid_reranking_keeps_exact_reader_opportunity(mode, expected):
     arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=serving)
     change = edit(identity="s020")
 
-    class Reader(Model):
-        def reader_ids(self, prompt):
-            return [int(digest(word.encode())[:8], 16) for word in prompt.split()]
-
-        def generate(self, prompt, max_new_tokens, *, expected_ids=None):
-            assert expected_ids is None or expected_ids == self.reader_ids(prompt)
-            return super().generate(prompt, max_new_tokens) | {"stop": "eos"}
-
-    trace, demands = controlled([change], arm, engine=Serving(Reader(), Native()))
+    trace, demands = controlled([change], arm, engine=Serving(TokenReader(), Native()))
     row, = trace["rows"]
     first, second = row["attempts"]
     assert first["dense_pool"] != second["dense_pool"]
@@ -431,6 +433,98 @@ def test_paid_reranking_keeps_exact_reader_opportunity(mode, expected):
         second["generation_v2"]["admission"][0]["token_ids"][0] += 1
         with pytest.raises(ValueError, match="exact reader dependencies"):
             cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
+@pytest.mark.parametrize("phase,first_reader_calls", [
+    ("pre_retrieval", 0), ("post_retrieval", 0), ("post_selection", 0),
+    ("reader_admission_0", 1), ("paid_reader_0", 1), ("post_final", 1),
+    ("during_encode", 1), ("certificate_sample", 1),
+    ("reader_admission_1", 2), ("paid_reader_1", 2),
+])
+def test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget(phase, first_reader_calls):
+    serving = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=True,
+                   early_exit=True, journal_reader=True, reuse_policy="independent-v2")
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=serving)
+    required_calls = 2 if first_reader_calls == 2 else 1
+    caps = dict(CAPS, pairs=32, reader_calls=required_calls)
+    change = edit()
+
+    class AlternateReader(TokenReader):
+        def generate(self, prompt, *args, **kwargs):
+            reply = super().generate(prompt, *args, **kwargs)
+            return reply if ALTERNATE in prompt else reply | {"text": "bad json"}
+
+    def accept_edit(name, number, stream, _clock):
+        if name == phase and number == 1:
+            stream.edit(change)
+
+    reader = AlternateReader() if required_calls == 2 else TokenReader()
+    trace, demands = controlled([], arm, caps, engine=Serving(reader, Native()), on_phase=accept_edit)
+    row, = trace["rows"]
+    first, retry = row["attempts"]
+    assert first["outcome"] == "stale_frontier" and first["frontier"] == 0 and first["accepted"] == 1
+    assert retry["approved"]["frontier"] == retry["frontier"] == retry["applied"] == retry["accepted"] == 1
+    assert row["outcome"] == "published" and row["checked_at"] < row["deadline"]
+    assert first["charges"].get("reader_calls", 0) == first_reader_calls
+    assert retry["charges"].get("reader_calls", 0) == required_calls - first_reader_calls
+    assert row["used"]["pairs"] == 32 and row["used"]["reader_calls"] == required_calls
+    assert retry["charges"]["verifications"] >= 2
+    spec = dict(demands=demands, events=[change], arm=arm, caps=caps, reader_output_cap=48,
+                certificate=configuration(arm, caps), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+    cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+
+
+def test_open_loop_follower_keeps_its_deadline_when_retry_reuses_the_reader():
+    first = dict(DEMAND, deadline=100)
+    follower = dict(DEMAND, id="follower", arrival=24, deadline=48)
+    change = edit(arrival=6)
+    demands, events = [first, follower], [change]
+    observed = {}
+    for reuse in (False, True):
+        clock = [0]
+        stream = Stream(RECORDS, lambda: clock[0])
+        pending = deque([(change["arrival"], stream.edit, change), (follower["arrival"], stream.offer, follower)])
+
+        def advance(ticks):
+            until = clock[0] + ticks
+            while pending and pending[0][0] <= until:
+                arrival, submit, value = pending.popleft()
+                clock[0] = arrival
+                submit(value)
+            clock[0] = until
+
+        class ClockedReader(TokenReader):
+            def generate(self, *args, **kwargs):
+                advance(10)
+                return super().generate(*args, **kwargs)
+
+        serving = dict(generation="lazy", efficient=True, min_reader_ns=0, strict_reuse=reuse,
+                       early_exit=True, journal_reader=True)
+        if reuse:
+            serving["reuse_policy"] = "independent-v2"
+        arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=serving)
+        engine = Serving(ClockedReader(), Native())
+        canonical = engine.prepare_canonical(RECORDS, arm)
+        rows = []
+        stream.offer(first)
+        while stream.queue:
+            stream.admit()
+            stream.turn(stream.queue.popleft(), engine.attempt, arm, CAPS, lambda *_: advance(1), rows.append, canonical)
+        assert not pending
+        trace = dict(rows=rows, history=stream.history, clock="simulated_ticks", certificate_configuration=configuration(arm, CAPS),
+                     certificate_arm=arm, certificate_caps=CAPS, canonical_evidence=canonical.evidence,
+                     certificate_entailment_threshold=0.5)
+        spec = dict(demands=demands, events=events, arm=arm, caps=CAPS, reader_output_cap=48,
+                    certificate=configuration(arm, CAPS), corpus_sha256=digest(encode(RECORDS)), model=Model.provenance)
+        cells._replay_cell(spec, trace, RECORDS, digest(encode(spec)), digest(encode(trace)))
+        owner, queued = rows
+        assert owner["outcome"] == "published" and len(owner["attempts"]) == 2
+        assert owner["used"]["reader_calls"] == (1 if reuse else 2)
+        assert queued["offered_at"] == 24 and queued["deadline"] == 48
+        observed[reuse] = queued["outcome"], queued["attempts"][0]["started_at"], queued["checked_at"]
+
+    assert observed[False] == ("deadline", 36, 54)
+    assert observed[True] == ("published", 25, 43)
 
 
 @pytest.mark.parametrize("change,out_cap,stop,expected", [

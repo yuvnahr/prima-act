@@ -1285,11 +1285,11 @@
       "number": "3",
       "name": "Negative controls and concurrency",
       "historical_status": "PARTIAL",
-      "real_execution_status": "PARTIAL",
+      "real_execution_status": "PASS",
       "owner_role": "engineering",
       "historical_evidence": "Current clean pinned fixture export and 2,048-offer stress audit passed.",
-      "closure_evidence": "[\"Windows and Ubuntu native repair verified, B03 reproduced 270 conditions and nine controls.\"]",
-      "next_action": "Extend the independent interleaving oracle across every new retry phase."
+      "closure_evidence": "[\"Windows and Ubuntu native repair verified. B03 reproduced 270 conditions and nine controls. The independent audit checks ten edit interleavings across retrieval, first and alternate reader admission and dispatch, verification, encoding and the release snapshot.\"]",
+      "next_action": "Retain the same negative controls when the exact target runtime is qualified."
     },
     {
       "number": "4",
@@ -1448,8 +1448,8 @@
       "real_execution_status": "PARTIAL",
       "owner_role": "engineering",
       "historical_evidence": "Preserved the original stress omissions and separate-session supplement. The new edit-active block sealed all four arms and 12 offers with 11 attempts overlapping an accepted edit and zero changes to the in-flight offer's own lineage.",
-      "closure_evidence": "[\"Historical edit-active omissions retained; current B03 native races and retry controls replay.\"]",
-      "next_action": "Add the open-loop spillover experiment with matched delays and interruption receipts."
+      "closure_evidence": "[\"Historical edit-active omissions retained. The recovery route audits a matched-delay open-loop fixture in which the later offer misses under restart and meets the deadline under independent reuse. The Windows watchdog and relocated paired recovery fixtures separately retain interruption receipts.\"]",
+      "next_action": "Run the prespecified open-loop workload on an authorized GPU profile to measure real queue spillover and retain any interruption receipts."
     },
     {
       "number": "20",

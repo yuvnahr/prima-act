@@ -257,7 +257,8 @@ def fixture_command(root, out, route, paths):
     if not library or not library.is_file():
         return None, "synthetic paired tests require an explicit compatible native library"
     selected = ("crossed_builder or paired_exposure" if route == "Registration negative controls"
-                else "anchored_windows_watchdog or execution_inventory or recover_abandoned")
+                else "anchored_windows_watchdog or execution_inventory or recover_abandoned "
+                     "or retry_edit_interleavings or open_loop_follower")
     return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", root / "tests/test_paired_study.py",
             root / "tests/test_certificate.py", "-k", selected, "--junitxml", out / f"fixture-{route.split()[0]}.xml"], None
 
