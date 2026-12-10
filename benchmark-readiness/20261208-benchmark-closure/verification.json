@@ -750,6 +750,31 @@
       "unsigned_named_request_fixtures": {"requests": 15, "denials_with_exit_2": 15, "unchanged_custody": true,
         "proof_sha256": "b542c7096f0ac508bc791fa5afff933116e38c2d86a7e9e1c8571b0276df9c74"}
     },
+    "fresh_recovery_route_acceptance": {
+      "revision": "13862e228151e5bb848fd75f2d194f92c896e666",
+      "local_tests_passed": 397,
+      "targeted_budget_seconds": 90,
+      "targeted_fixture_cases_passed": 14,
+      "retry_edit_interleavings": 10,
+      "matched_open_loop_cases": 1,
+      "status_sha256": "6d2dbcfb22cd76de4ba9fd6a0ad46661a9b8a9633afeff77148f7de835eb9f1a",
+      "watchdog_sha256": "78c021d80c709c12a2ecbf475f3593af97d983981d0d884a0e35ae3cc140ae40",
+      "remaining_job_processes": 0,
+      "hosted_workflow_run": 48474513487,
+      "hosted_jobs_passed": 5
+    },
+    "local_worker_runtime_and_asset_integrity": {
+      "controller_revision": "13862e228151e5bb848fd75f2d194f92c896e666",
+      "cuda_runtime": {"name": "NVIDIA GeForce GTX 1650", "torch": "2.9.1+cu126", "cuda": "12.6",
+        "expected": 66048, "observed": 66048, "wall_seconds": 17.2092106,
+        "receipt_sha256": "d5bd3f59a7d379cef34bac5b620a0fd8ac0b629704bcde3f90ce3372aeb811c4"},
+      "cpu_asset_integrity": {"roles": 4, "files": 32, "bytes": 8865961934, "wall_seconds": 8.6570704,
+        "manifest_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "receipt_sha256": "d1fc7640e56a873ca46c59dca34ecdee101586b3273aff0097c0334dcc5fb4aa"},
+      "remaining_job_processes_in_each_session": 0,
+      "model_jobs_started": 0,
+      "current_exact_source_model_profile": "UNVERIFIED"
+    },
     "latest_readiness_on_windows": {
       "runtime_source_revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
       "isolated_model_profile": {

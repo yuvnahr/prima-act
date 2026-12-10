@@ -37,4 +37,6 @@ The local Windows cloud and publication fixtures also passed through a temporary
 
 The fresh Windows acceptance at `62a6a96` passed 386 offline-installed Python tests, both native tests, all 15 fixture routes and both protected admission routes. Phase A and Phase B independently verified the local receipts. All five hosted jobs passed on the same revision. [Tested revision](https://github.com/yuvnahr/prima-act/commit/62a6a96bab4dea76207df3aeb7f2c01f4f908786) · [Hosted verification](https://github.com/yuvnahr/prima-act/actions/runs/48472101970)
 
+The follow-up at `13862e2` passed all 397 local tests, all 14 cases in the 90-second recovery route and all five hosted jobs. The recovery watchdog verified process cleanup. The same GTX 1650 returned the expected synthetic CUDA result with PyTorch 2.9.1 and CUDA 12.6. A separate CPU check matched the full pinned model asset inventory. A current-source model profile remains an acceptance requirement. [Follow-up revision](https://github.com/yuvnahr/prima-act/commit/13862e228151e5bb848fd75f2d194f92c896e666) · [Hosted verification](https://github.com/yuvnahr/prima-act/actions/runs/48474513487)
+
 Engineering freeze and final measurement authorization remain open at this checkpoint.
