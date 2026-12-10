@@ -35,4 +35,6 @@ The five-hour qualification, generic Windows GPU VM qualification, independent r
 
 The local Windows cloud and publication fixtures also passed through a temporary drive letter with spaces and Unicode in the output path. Trusted verification passed again through the original path after the mapping was removed. This exercised the launcher and archive checks on the local disk. The GPU VM and a distinct physical data volume remain unverified.
 
+The fresh Windows acceptance at `62a6a96` passed 386 offline-installed Python tests, both native tests, all 15 fixture routes and both protected admission routes. Phase A and Phase B independently verified the local receipts. All five hosted jobs passed on the same revision. [Tested revision](https://github.com/yuvnahr/prima-act/commit/62a6a96bab4dea76207df3aeb7f2c01f4f908786) · [Hosted verification](https://github.com/yuvnahr/prima-act/actions/runs/48472101970)
+
 Engineering freeze and final measurement authorization remain open at this checkpoint.

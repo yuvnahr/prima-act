@@ -719,6 +719,37 @@
       "byte_identical_regeneration": true,
       "publication_authorized": false
     },
+    "fresh_windows_final_candidate_acceptance": {
+      "revision": "62a6a96bab4dea76207df3aeb7f2c01f4f908786",
+      "source": "fresh GitHub checkout at a Windows path with spaces and Unicode",
+      "offline_installed_python_tests_passed": 386,
+      "native_tests_passed": 2,
+      "fixture_route_families_verified": 15,
+      "negative_gate_route_families_verified": 2,
+      "historical_private_projections_replayed_on_same_host": 2,
+      "phase_a_sha256": "d7e987b5ee29ba09b2ceb45775e4e072375ca46eb62e498c10a8d1f478503570",
+      "phase_b_sha256": "297598a52dbfa309c7ecfd7cd6a6ee389f5620cd1aff695c78f06df2d2bb4a33",
+      "source_checkout_clean_after_acceptance": true,
+      "watchdog_remaining_processes_in_each_session": 0,
+      "hosted_workflow_run": 48472101970,
+      "hosted_jobs_passed": 5,
+      "local_gpu": {"name": "NVIDIA GeForce GTX 1650", "vram_mib": 4096, "compute_capability": "7.5", "driver": "592.82"},
+      "qualification_plan_only": {
+        "expanded_fresh": {"scheduled_entries": 42, "stage_seconds": 17185,
+          "sha256": "d6c10f7926c0fd793b8cd337c47f9c774c4e3700f78f85edc997a369d2ce0791"},
+        "expanded_with_two_historical_replays": {"scheduled_entries": 43, "stage_seconds": 17075,
+          "sha256": "9339ea63057f5609da9f9332ba60225e8d890dad5286cff8b4e5a5ab9880225d"},
+        "run_directories_created": false
+      },
+      "final_campaign_plan_only": {
+        "phase_count": 8,
+        "sha256": "41ce7b5f82e0b70e14680cd27a9f066ec767f33751d8509edf13d0968e21c1fe",
+        "launch_readiness": "BLOCKED",
+        "run_directory_created": false
+      },
+      "unsigned_named_request_fixtures": {"requests": 15, "denials_with_exit_2": 15, "unchanged_custody": true,
+        "proof_sha256": "b542c7096f0ac508bc791fa5afff933116e38c2d86a7e9e1c8571b0276df9c74"}
+    },
     "latest_readiness_on_windows": {
       "runtime_source_revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
       "isolated_model_profile": {
