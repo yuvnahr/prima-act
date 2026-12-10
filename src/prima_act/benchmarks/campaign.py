@@ -502,7 +502,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
                                      dict(axis="stress_indices", flag="--index"))
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
-            seconds = 750 if budget <= 900 else 900
+            seconds = 750 if budget <= 900 else 1200
             command = [sys.executable, root / "tools/rehearse_local_paired.py", "--out", out / "paired-rehearsal",
                        "--seconds", seconds]
             for key, path in sorted(inputs.items()):

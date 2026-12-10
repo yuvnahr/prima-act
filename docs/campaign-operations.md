@@ -124,6 +124,8 @@ To verify the local CUDA route configuration without starting inference, first c
 
 On the measured local GTX 1650, plan a 900-second run with the `paired_rehearsal` inputs configured. The planner runs the production plan-only preflight before assigning the entire nine-policy block up to 750 seconds plus 15 seconds for the adapter. The nine offer windows still total 675 seconds. A changed source revision or target profile requires a new capture. The plan may defer the sample when earlier admitted routes leave too little time. Inspect its row before starting.
 
+The five-hour plan reserves up to 1,200 seconds for the paired sample plus 15 seconds for the adapter. A GTX 1650 probe with the shorter allowance sealed six of nine arms before the watchdog stopped it. Consecutive arm seals took roughly 110–120 seconds. The longer reservation covers measured setup and callback time while keeping the workload and offer windows fixed. Use the plan's allowance for a targeted follow-up.
+
 The protected admission checks call the real CLI for calibration, historical confirmation and the nine transfer panels with no approval or input assets. `NEGATIVE_GATE_ONLY` records the authorization denial. The same row records whether inference is outside the approved scope.
 
 The operational fixture routes `Exposure reconciliation`, `Natural and B06 reviewer pipeline` and `Publication archive and exhibits` run fixed test rosters. They check identity substitution, masked review and adjudication, and archive and publication boundaries. The archive fixture includes complete, interrupted and failed named-operation returns. Human labels, actual campaign publication and independent host replay retain their own gates.

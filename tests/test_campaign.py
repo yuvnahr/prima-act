@@ -166,7 +166,8 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monke
     plan = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
     paired, = (row for row in plan["rows"] if row["route"] == "Crossed paired-study")
     assert paired["command"][1].endswith("rehearse_local_paired.py") and paired["planned_arms"] == 9
-    assert paired["command"][paired["command"].index("--seconds") + 1] == "900"
+    assert paired["command"][paired["command"].index("--seconds") + 1] == "1200"
+    assert paired["allocated_seconds"] == 1215
     assert paired["tested_variant"] == {"edit": "changing", "histories": 1, "load_levels": 1, "deadline_levels": 1}
     assert plan["launch_readiness"] == "PARTIAL"
     short = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 900, [paired["route"]])
