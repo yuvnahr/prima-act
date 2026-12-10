@@ -1231,9 +1231,10 @@
       "original_status": "Incomplete aggregation",
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py#L445",
       "acceptance": "Independent sealed-trace join for queue, stale, refusal, hits, losses, paid costs, incomplete work and denominators.",
-      "status": "NOT_RUN",
+      "status": "REAL_AUDITED_SAMPLE",
       "owner": "benchmark engineering",
-      "fix_commit": null
+      "fix_commit": "e2216ec406e3b2356b0f65b9c7420a1913fd3249",
+      "evidence": "Schema 2 reproduced the retained exposed nine-arm capture twice with identical compact bytes. It reconciled nine audited offers, eight verified strict deliveries, one deadline miss, 848 pairs and 18 reader calls. Timing and charges use the audited denominators. Protected estimates and distinct-host reproduction remain open."
     },
     {
       "id": 12,
@@ -1242,9 +1243,10 @@
       "original_status": "Needs rehearsal",
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/docs/final-benchmark-runbook.md",
       "acceptance": "Restore complete and partial paired returns, verify redaction and recompute all tables away from measurement host.",
-      "status": "NOT_RUN",
+      "status": "PARTIAL",
       "owner": "benchmark engineering",
-      "fix_commit": null
+      "fix_commit": "ff817ca87c62328ba7550250621ec8687b98598d",
+      "evidence": "Named return fixtures exercised complete, interrupted and failed archives. The partial paired archive restored twice. Production export rejected the fixture execution attestation, and publication verification rejected the same-host receipt. Local Windows publication fixtures verified after a drive-letter change. A separately authorized receiving host and protected publication remain open."
     },
     {
       "id": 13,

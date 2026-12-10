@@ -36,6 +36,8 @@ class Worker:
         self.log = Path(log).open("xb")
         start = perf_counter()
         try:
+            self.log.write(b"Controller verified model files and is starting the worker profile.\n")
+            self.log.flush()
             self.process = subprocess.Popen([str(python), "-u", str(script), str(manifest), device],
                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
                                             env=os.environ | {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"})

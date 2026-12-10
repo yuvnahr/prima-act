@@ -697,6 +697,28 @@
       "different_source_refused": true,
       "gpu_models_started": 0
     },
+    "qualification_recovery_outcome": {
+      "revision": "d46e909b70033e7f7911ebaa4b99309fe88f0e8f",
+      "local_windows_python_tests_passed": 384,
+      "hosted_workflow_run": 48470287674,
+      "hosted_jobs_passed": 5,
+      "resume_continued_untouched_route_and_preserved_failed_exit": true
+    },
+    "exposed_paired_compact_exhibits": {
+      "projection_revision": "e2216ec406e3b2356b0f65b9c7420a1913fd3249",
+      "measurement_revision": "8d5802aaeef94b7935559629317a09f9a44c86ad",
+      "scope": "same-host regeneration from one previously exposed changing history",
+      "source_report_sha256": "d328bb68c760e4c19fdb512d4c605fbc271cf8c2b60a26407a33cbc03538693c",
+      "projection_sha256": "7f74335554de02b46aca0c9c5fde4b284a7a1101cc40e15e29b6c51e14b60ed2",
+      "compact_manifest_sha256": "691ccc97f24a9e89908293cfe2e0662c833d6cd50b03e986956796ef7974d2ac",
+      "audited_offers": 9,
+      "verified_strict_deliveries": 8,
+      "deadline_misses": 1,
+      "paid_reranker_pairs": 848,
+      "physical_reader_calls": 18,
+      "byte_identical_regeneration": true,
+      "publication_authorized": false
+    },
     "latest_readiness_on_windows": {
       "runtime_source_revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
       "isolated_model_profile": {
