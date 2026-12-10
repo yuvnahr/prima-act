@@ -76,7 +76,7 @@ Use a new output folder for a short follow-up on named routes from `Inventory`. 
     -RunPath .\runs\offline-followup -Route 'VersionQA mapping', 'Private evidence replay'
 ```
 
-Run separate sessions from the same clean checkout and Windows host when you intend to combine the coverage. Retain each terminal `status.json` digest independently and keep its sibling watchdog directory. The merge checks those digests, verifies cleanup for each session and rejects overlapping completed routes. It keeps the original session verdicts and the distinction between samples and complete workloads.
+Run separate sessions from the same clean checkout and Windows host when you intend to combine the coverage. Retain each terminal `status.json` digest independently and keep its sibling watchdog directory. The merge checks those digests, verifies cleanup for each session and rejects overlapping completed routes. It keeps the original session verdicts and the distinction between samples and complete workloads. Completing all three BEIR corpora establishes the full workload for the selected timing protocol. Coverage of the other registered timing protocol remains open and requires its own report.
 
 ```powershell
 .\Run-PrimaAct.ps1 -Mode Merge -SessionPath $runOne,$runTwo -SessionDigest $trustedOne,$trustedTwo `

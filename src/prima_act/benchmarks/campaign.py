@@ -992,6 +992,12 @@ def scoped_coverage(rows, requested):
                 full_workload_families=sum(row["status"] == "REAL_AUDITED_FULL" for row in scope))
 
 
+def complete_variant_parity(route, evidence):
+    # A completed BEIR sweep covers the full selected timing protocol only.
+    return route != BEIR_SWEEP and (evidence.get("status") == "REAL_AUDITED_FULL"
+                                   or evidence.get("cross_session_variant_parity") is True)
+
+
 def verify_qualification(root, out, trusted_status_sha256=None):
     raw = (out / "status.json").read_bytes()
     require(trusted_status_sha256 is None or digest(raw) == trusted_status_sha256,
@@ -1009,10 +1015,16 @@ def verify_qualification(root, out, trusted_status_sha256=None):
             and result["counts"] == dict(Counter(row["status"] for row in rows)),
             "qualification terminal roster or counts differ from the plan")
     parity = result["parity"]
+    schema = parity.get("schema", 1)
+    require(type(schema) is int and schema in (1, 2), "unsupported qualification parity schema")
+    if schema == 1:
+        without_parity = [row["route"] for row in rows if row["status"] != "REAL_AUDITED_FULL"]
+    else:
+        without_parity = [row["route"] for row in rows if not complete_variant_parity(row["route"], row)]
     require(parity["required_route_families"] == len(rows)
             and parity["real_audited_route_families"] == sum(row["status"] in REAL_QUALIFICATION for row in rows)
             and parity["audited_samples"] == {row["route"]: row["tested_variant"] for row in rows if row["status"] == "REAL_AUDITED_SAMPLE"}
-            and parity["without_verified_variant_parity"] == [row["route"] for row in rows if row["status"] != "REAL_AUDITED_FULL"],
+            and parity["without_verified_variant_parity"] == without_parity,
             "qualification coverage summary disagrees with the terminal roster")
     require(result["decisions"] == QUALIFICATION_DECISIONS, "qualification verdict exceeds the verified project scope")
     if "scope_coverage" in result:
@@ -1121,14 +1133,14 @@ def merge_qualification(root, runs, pins):
             variants = first | {axis: combined}
             if route == BEIR_SWEEP:
                 variants.update(projected=18 * len(combined), timed=9 * len(combined))
-            accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_variant_parity=combined == universe,
+            accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_workload_complete=combined == universe,
+                                   cross_session_variant_parity=route != BEIR_SWEEP and combined == universe,
                                    tested_variant=variants, parts=[*prior.get("parts", [prior]), evidence])
     roster, _ = coverage(root)
     return dict(schema=1, profile=QUALIFICATION, source_and_platform=identity, sessions=sessions,
                 merged_evidence=accepted, required_route_families=len(roster),
                 without_verified_variant_parity=[row["route"] for row in roster
-                                                 if accepted.get(row["route"], {}).get("status") != "REAL_AUDITED_FULL"
-                                                 and not accepted.get(row["route"], {}).get("cross_session_variant_parity")],
+                                                 if not complete_variant_parity(row["route"], accepted.get(row["route"], {}))],
                 qualification_launch_readiness="PARTIAL")
 
 
@@ -1230,11 +1242,11 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                                      counts=dict(Counter(row["status"] for row in rows)),
                                      requested_followup_routes=plan["requested_followup_routes"],
                                      scope_coverage=scoped_coverage(rows, plan["requested_followup_routes"]),
-                                     parity=dict(required_route_families=len(stages), real_audited_route_families=observed,
+                                     parity=dict(schema=2, required_route_families=len(stages), real_audited_route_families=observed,
                                                  audited_samples={row["route"]: row["tested_variant"] for row in rows
                                                                   if row["status"] == "REAL_AUDITED_SAMPLE"},
                                                  without_verified_variant_parity=[route for route, row in stages.items()
-                                                                                  if row["status"] != "REAL_AUDITED_FULL"]),
+                                                                                  if not complete_variant_parity(route, row)]),
                                      decisions=QUALIFICATION_DECISIONS))
 
         checkpoint("running")

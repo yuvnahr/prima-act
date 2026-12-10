@@ -553,6 +553,17 @@ def test_merge_rejects_overlap_and_source_changes_without_promoting_samples(tmp_
     terminal[paths[1]]["rows"][0]["tested_variant"]["stress_indices"] = [0, 3, 5]
     with pytest.raises(ValueError, match="overlap on completed route"):
         merge_qualification(ROOT, paths, pins)
+    for run, corpora in zip(paths, (["scifact"], ["nfcorpus", "fiqa"]), strict=True):
+        terminal[run]["rows"] = [dict(route=BEIR_SWEEP, status="REAL_AUDITED_SAMPLE", receipt_sha256="receipt",
+                                      tested_variant=dict(corpora=corpora, protocol="longer-wall-v3", input_sha256={"pilot": "same"}))]
+    merged = merge_qualification(ROOT, paths, pins)
+    timing = merged["merged_evidence"][BEIR_SWEEP]
+    assert timing["cross_session_workload_complete"] and not timing["cross_session_variant_parity"]
+    assert timing["tested_variant"]["projected"] == 54 and timing["tested_variant"]["timed"] == 27
+    assert BEIR_SWEEP in merged["without_verified_variant_parity"]
+    terminal[paths[1]]["rows"][0]["tested_variant"]["protocol"] = "original-wall-v2"
+    with pytest.raises(ValueError, match="different runtime"):
+        merge_qualification(ROOT, paths, pins)
     plan = paths[1] / "plan.json"
     durable_json(plan, dict(merge_identity=identities | {"host_sha256": "other"}, roster_sha256="roster"))
     extra["plan_sha256"] = file_hash(plan)
