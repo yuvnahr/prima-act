@@ -362,6 +362,35 @@ def beir_input_fixture(tmp_path):
     return inputs
 
 
+def test_qualification_series_preserves_assets_and_partitions_beir(tmp_path, monkeypatch):
+    from runpy import run_path
+    from prima_act.benchmarks import campaign
+
+    source_dir = tmp_path / "original config"
+    source_dir.mkdir()
+    inputs = beir_input_fixture(source_dir)
+    for name in BEIR_SWEEP_OFFERS:
+        (inputs["data"] / f"beir/index/{name}/manifests").mkdir(parents=True)
+        (inputs["data"] / f"beir/{name}.zip").touch()
+    for name in ("model_check", "pilot"):
+        monkeypatch.setitem(campaign.BEIR_SPOT, f"{name}_sha256", file_hash(inputs[name]))
+    monkeypatch.setattr(campaign, "merge_identity", lambda _: {"revision": "source"})
+    source = source_dir / "operator.local.json"
+    write_json(source, dict(schema=1, beir_sweep={name: value.name for name, value in inputs.items()}))
+    series = run_path(str(ROOT / "tools/configure_campaign.py"))["qualification_series"]
+    out = tmp_path / "new private series"
+    result = series(ROOT, source, out, budget=9000)
+    first, followup = result["sessions"]
+    assert first["routes"] == [] and followup["routes"] == followup["expected_routes"] == [BEIR_SWEEP]
+    assert BEIR_SWEEP in first["expected_routes"] and not (out / "runs").exists()
+    assert any(row["route"] == "Live VersionRAG" and row["status"] == "OUTSIDE_APPROVED_SCOPE" for row in result["unavailable"])
+    for item in (first, followup):
+        assert file_hash(item["config"]) == item["config_sha256"]
+        assert file_hash(item["preview"]) == item["preview_sha256"]
+        assert campaign.config(Path(item["config"]))["beir_sweep"]["data"] == inputs["data"]
+    assert campaign.config(Path(followup["config"]))["beir_sweep"]["corpora"] == ["nfcorpus", "fiqa"]
+
+
 def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
     inputs = beir_input_fixture(tmp_path)
     inputs.pop("pilot")

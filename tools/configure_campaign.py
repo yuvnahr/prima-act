@@ -1,5 +1,7 @@
 """Generate a private qualification config from verified local Windows inputs."""
 import argparse
+from json import dumps
+from os import fspath
 from pathlib import Path
 import subprocess
 import sys
@@ -70,9 +72,53 @@ def build(root, *, setup_receipt=None, wheelhouse=None, library=None, minimum=10
                 minimum_output_free_bytes=minimum)
 
 
+def qualification_series(root, source, out, *, budget=campaign.FIVE_HOURS):
+    """Prepare the first qualification and every disjoint budget follow-up."""
+    require(not out.exists(), "choose a new private series directory")
+    identity = campaign.merge_identity(root)
+    require(identity is not None, "qualification series needs a clean Windows checkout")
+    paths = {key: value for key, value in campaign.config(source).items() if key not in {"paired", "final_operations"}}
+    first = campaign.qualification_plan(root, out / "runs/01-five-hour", paths, budget)
+    require(first["launch_readiness"] != "BLOCKED", "series output volume lacks qualification disk headroom")
+    prepared = [(first, paths, [], "01-five-hour")]
+    for group in first["overflow_followups"] + first["variant_followups"]:
+        name = f"{len(prepared) + 1:02d}-followup"
+        routes = group["routes"]
+        options = paths.copy()
+        for key, value in group.get("operator_overrides", {}).items():
+            options[key] = options[key] | value if isinstance(value, dict) else value
+        plan = campaign.qualification_plan(root, out / "runs" / name, options, group["budget_seconds"], routes)
+        require(set(plan["execution_order"]) == set(routes) and plan["launch_readiness"] != "BLOCKED",
+                f"follow-up no longer fits or lacks prerequisites: {', '.join(routes)}")
+        prepared.append((plan, options, routes, name))
+
+    out.mkdir(parents=True)
+    sessions = []
+    for plan, options, routes, name in prepared:
+        cfg = out / f"{name}.local.json"
+        with cfg.open("x", encoding="utf-8") as stream:
+            stream.write(dumps(dict(schema=1) | options, default=fspath, ensure_ascii=False, allow_nan=False))
+        require(campaign.config(cfg) == options, "relocated qualification inputs changed")
+        preview = out / f"{name}-preview.json"
+        write_json(preview, plan)
+        sessions.append(dict(run_path=str(out / "runs" / name), config=str(cfg), config_sha256=file_hash(cfg),
+                             preview=str(preview), preview_sha256=file_hash(preview), routes=routes,
+                             budget_seconds=plan["budget_seconds"], expected_routes=plan["execution_order"]))
+    planned = {route for session in sessions for route in session["expected_routes"]}
+    unavailable = [dict(route=row["route"], status=row["status"], reason=row.get("reason"),
+                        blocked_variants=row.get("blocked_variants", []))
+                   for row in first["rows"] if row["route"] not in planned or row.get("blocked_variants")]
+    result = dict(schema=1, source_and_platform=identity, roster_sha256=first["roster_sha256"],
+                  sessions=sessions, unavailable=unavailable)
+    write_json(out / "series.json", result)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--schema", action="store_true")
+    parser.add_argument("--qualification-series", type=Path, metavar="CONFIG",
+                        help="prepare a five-hour plan and all budget follow-ups without running them")
     for name in ("setup-receipt", "wheelhouse", "library", "out"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--minimum-output-free-bytes", type=int, default=1024**3)
@@ -86,6 +132,10 @@ def main():
     if out.is_relative_to(root):
         require(subprocess.run(["git", "check-ignore", "-q", "--", out], cwd=root, timeout=10).returncode == 0,
                 "operator config inside the checkout must use an ignored path")
+    if args.qualification_series:
+        require(not (args.setup_receipt or args.wheelhouse or args.library), "provide one source for the operator inputs")
+        print(encode(qualification_series(root, args.qualification_series, out)).decode())
+        return
     value = build(root, setup_receipt=args.setup_receipt, wheelhouse=args.wheelhouse, library=args.library,
                   minimum=args.minimum_output_free_bytes)
     write_json(out, value)

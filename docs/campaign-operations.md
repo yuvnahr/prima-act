@@ -32,6 +32,65 @@ In a full-roster plan, the scheduler reserves the cheapest complete configured s
 
 The `scope_coverage` fields report how many requested families supplied verified software checks, real samples or full workloads. A targeted fixture session can verify every requested software check while overall qualification remains partial. Verification recomputes these counts from the retained route receipts.
 
+## Prepare the local qualification series
+
+Use the clean Windows checkout, pinned controller and private operator config. Capture a current profile for the exact source as described in [crossed registration](paired-registration.md), then set `paired_rehearsal.profile` to that receipt. Use the same controller, host and source across the series. Run the fixture rehearsal above before spending model time. With a populated config, pass `-Route 'B01','B03','Registration negative controls','Recovery and audit tampering'` and `-BudgetSeconds 900` to keep that preliminary session on those fixtures. B01 selects B00 automatically.
+
+```powershell
+$seriesRoot = Join-Path (Join-Path $PWD 'runs') ('local-qualification-' + (Get-Date -Format yyyyMMdd-HHmmss))
+$env:PYTHONPATH = (Resolve-Path src).Path
+& $controller tools/configure_campaign.py --qualification-series $operatorConfig --out $seriesRoot
+if ($LASTEXITCODE) { throw 'Local qualification planning failed.' }
+$series = Get-Content -LiteralPath (Join-Path $seriesRoot 'series.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$series.unavailable | Format-Table route,status,reason -AutoSize
+$series.sessions | Select-Object run_path,budget_seconds,routes
+```
+
+The series writes the five-hour preview, all planned budget follow-ups and their private configs. Each follow-up preview is checked again with its own budget. `unavailable` lists routes and variants still missing their prerequisites or approval. Read the previews before launch and resolve any open item that belongs in your approved local scope. Preserve the series directory privately. It contains absolute paths to operator assets.
+
+When you have authorized the listed sessions, run this block. It checks the exact source, config bytes and execution order, keeps the terminal receipts and stops on a failed or unverified admitted stage. Runtime results and watchdog receipts are under `$seriesRoot\runs`.
+
+```powershell
+if ((git rev-parse HEAD) -ne $series.source_and_platform.revision -or (git status --porcelain)) {
+    throw 'Use the original clean source for the whole series.'
+}
+$sessionPaths = @()
+$sessionPins = @()
+foreach ($entry in $series.sessions) {
+    if ((Get-FileHash -LiteralPath $entry.config).Hash.ToLowerInvariant() -ne $entry.config_sha256) {
+        throw 'Series config changed. Prepare a new series.'
+    }
+    $params = @{ Profile = 'qualification-v3'; Config = $entry.config; RunPath = $entry.run_path
+                 ControllerPython = $controller; BudgetSeconds = [int]$entry.budget_seconds }
+    if ($entry.routes.Count) { $params.Route = @($entry.routes) }
+    $preview = .\Run-PrimaAct.ps1 -Mode Plan @params | Out-String | ConvertFrom-Json
+    if ($LASTEXITCODE -or $preview.launch_readiness -eq 'BLOCKED' -or
+        ($preview.execution_order -join "`n") -ne ($entry.expected_routes -join "`n")) {
+        throw "The current plan changed for $($entry.run_path)."
+    }
+    if ($entry.budget_seconds -gt 900) { $params.EnableFiveHour = $true }
+    .\Run-PrimaAct.ps1 -Mode Run @params
+    if ($LASTEXITCODE -notin @(0, 3)) { throw "Run requires inspection at $($entry.run_path)." }
+    $statusPath = Join-Path $entry.run_path 'status.json'
+    $pin = (Get-FileHash -LiteralPath $statusPath).Hash.ToLowerInvariant()
+    .\Run-PrimaAct.ps1 -Mode Verify -ControllerPython $controller -RunPath $entry.run_path -TrustedDigest $pin
+    if ($LASTEXITCODE) { throw "Evidence verification failed at $($entry.run_path)." }
+    $status = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $accepted = @('FIXTURE_ONLY','NEGATIVE_GATE_ONLY','REAL_AUDITED_SAMPLE','REAL_AUDITED_FULL')
+    $finished = @($status.rows | Where-Object { $_.route -in $entry.expected_routes -and $_.status -in $accepted })
+    if ($finished.Count -ne $entry.expected_routes.Count) { throw "An admitted route needs follow-up at $($entry.run_path)." }
+    $sessionPaths += $entry.run_path
+    $sessionPins += $pin
+}
+if ($sessionPaths.Count -ge 2) {
+    .\Run-PrimaAct.ps1 -Mode Merge -ControllerPython $controller -SessionPath $sessionPaths `
+        -SessionDigest $sessionPins -Destination (Join-Path $seriesRoot 'merged-evidence.json')
+    if ($LASTEXITCODE) { throw 'Series evidence merge failed.' }
+}
+```
+
+Keep completed sessions if a later one stops. The [qualification resume procedure](#resume-an-interrupted-qualification) retains the original wall charge. A failed unit needs a separate scoped follow-up. Retain the original evidence and keep every excluded route visible in the local handoff.
+
 When the owner authorizes the timed qualification, use a new private run directory with the same configuration and target assets as the preview.
 
 ```powershell
@@ -42,6 +101,8 @@ $qualification = Join-Path $PWD 'runs\qualification-five-hour'
 ```
 
 The timed entry point also owns the entire Windows controller process tree. It records the controller log, elapsed wall, exit and observed cleanup in a sibling `<run>.watchdog` directory. Use that receipt when `status.json` has an unfinished stage or is absent after a hard stop. For paired recovery, supply the independently retained checkpoint before allocating more time.
+
+### Resume an interrupted qualification
 
 To resume qualification after an interruption, retain the SHA-256 of the terminal watchdog receipt independently and keep the full watchdog directory. Reuse the original configuration and clean checkout. This applies to runs created with the attempt history. The controller charges all prior attempt time against the original cap and verifies cleanup before continuing. A stage that had already started stays in the evidence as partial or failed. Use a separate named follow-up to retry that stage.
 
