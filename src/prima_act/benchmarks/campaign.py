@@ -21,15 +21,17 @@ from .beir_audit import HISTORICAL_TRAIN, qualification_spot, qualification_swee
 from .beir_index import QUALIFICATION_WIRE_CAPS, verify_qualification_wire
 from .campaign_watchdog import qualification_history
 from .certificate import PANEL
-from .certificate_panel import UNITS as CERTIFICATE_UNITS, qualification_audit as certificate_audit
+from .certificate_panel import (GATE_AUTHORITY_MODES, GATE_BLOCKS, UNITS as CERTIFICATE_UNITS,
+                                arms_for as certificate_arms, qualification_audit as certificate_audit)
 from .certificate_stress import checked_indices, levels as stress_levels, verify as verify_stress
 from .components import audit_controlled_correction
 from .data import file_hash, write_json
 from .musique import QUALIFICATION_TRAIN_PIN, qualification_replay as musique_replay
+from .paired_design import NINE_ARMS
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
-from .protected_admission import GATES, verify as verify_gate
+from .protected_admission import CALIBRATION as CALIBRATION_GATE, GATES, TRANSFER as TRANSFER_GATE, verify as verify_gate
 from .quick_inputs import hardware
 from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, sweep_corpora
 from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, forecast
@@ -112,6 +114,7 @@ VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
 BEIR_SWEEP = "BEIR timing sweep"
+LIVE_VERSIONRAG = "Live VersionRAG"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
 DEVELOPMENT_SAMPLES = {"B02": 3, "Calibration": 4, "B06": 1}
@@ -152,9 +155,38 @@ def coverage(root):
     ids = [row["route"] for row in rows]
     legacy = [row["route"] for row in rows if row["legacy_v2"]]
     require(len(ids) == len(set(ids)) and set(legacy) == {stage.id for stage in V2_STAGES}
-            and FIXTURES.union(GATES, REAL_SAMPLES, {DEVELOPMENT}) <= set(ids), "qualification ledger and executable route rosters disagree")
-    require([row["appendix_id"] for row in rows] == list(range(1, 46)) and all(row["variant_dimensions"] for row in rows),
+            and FIXTURES.union(GATES, REAL_SAMPLES, {DEVELOPMENT, LIVE_VERSIONRAG}) == set(ids),
+            "qualification ledger and executable route rosters disagree")
+    require({row["route"] for row in rows if row["status"] == "OUTSIDE_APPROVED_SCOPE"} == set(GATES) | {LIVE_VERSIONRAG},
+            "qualification ledger differs from the admitted scope")
+    require([row["appendix_id"] for row in rows] == list(range(1, 46))
+            and all(type(row["variant_dimensions"]) is dict and row["variant_dimensions"]
+                    and all(type(values) is list and values and all(type(value) is str and value for value in values)
+                            and len(values) == len(set(values)) for values in row["variant_dimensions"].values()) for row in rows),
             "qualification ledger is missing a required route or its variants")
+    operations = {"protected-calibration": CALIBRATION_GATE, "historical-freeze": CALIBRATION_GATE,
+                  "historical-primary": CALIBRATION_GATE}
+    require({operations.get(name, name) for name in approved_campaign.OPERATIONS} <= set(ids),
+            "a final campaign operation has no qualification route")
+    dimensions = {row["route"]: row["variant_dimensions"] for row in rows}
+    expected = {
+        PAIRED_REHEARSAL: {"arm": list(NINE_ARMS)},
+        BEIR_SWEEP: {"corpus": list(BEIR_SWEEP_OFFERS), "timing": list(BEIR_SWEEP_CAPS)},
+        BEIR_WIRE: {"corpus": list(QUALIFICATION_WIRE_CAPS)},
+        TRANSFER_GATE: {"panel": list(GATES[TRANSFER_GATE])},
+    }
+    for route, unit in CERTIFICATE_ROUTES.items():
+        table = dict(version=1, final_ns=0, bins={}) if unit == "admission" else None
+        arms = list(certificate_arms(unit, "full100", table, v2=True))
+        expected[route] = {"arm": arms}
+        if unit == "gate":
+            arms.extend(GATE_AUTHORITY_MODES)
+            expected[route]["witness"] = list(GATE_BLOCKS)
+        elif unit == "stress":
+            expected[route]["unit"] = [f"edits-{edits}-deadline-{deadline}-load-{load}" for edits, deadline, load in V2_STRESS_LEVELS]
+    for route, axes in expected.items():
+        for axis, variants in axes.items():
+            require(dimensions[route].get(axis) == variants, f"qualification variants differ from production: {route} {axis}")
     return rows, digest(raw)
 
 
@@ -357,6 +389,25 @@ def beir_sample(root, out, route, inputs, names, flags):
     return list(map(str, command)), None
 
 
+def select_qualification_units(row, units, costs, *, axis, flag, overhead=0):
+    values = {str(unit) for unit in units}
+    command = iter(row["command"])
+    selected = []
+    for argument in command:
+        if argument == flag:
+            value = next(command)
+            if value not in values:
+                continue
+            selected.extend((argument, value))
+        else:
+            selected.append(argument)
+    variant = row["tested_variant"] | {axis: units}
+    if axis == "corpora":
+        variant.update(projected=18 * len(units), timed=9 * len(units))
+    return dict(command=selected, tested_variant=variant,
+                allocated_seconds=overhead + sum(costs[unit] for unit in units))
+
+
 def qualification_plan(root, out, paths, budget, routes=()):
     rows, roster_hash = coverage(root)
     selected = set(routes)
@@ -369,6 +420,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
     dispatch_headroom = 15
     prior = {stage.id: stage for stage in V2_STAGES}
     work = []
+    expandable = {}
     for source in rows:
         route = source["route"]
         row = dict(route=route, coverage=source["variant_dimensions"], source_entry=source["source_entry"],
@@ -438,6 +490,9 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        timing_source=("local GTX 1650 partial runs; four-cell conservative allowance, completion unmeasured"
                                       if unit == "depth" else "historical Windows GTX 1650 timing with margin; current runtime unmeasured"),
                        tested_variant=variants)
+            if command and not selected and len(indices) > 1:
+                expandable[route] = (indices, {i: available[i]["stage_seconds"] + 15 for i in indices},
+                                     dict(axis="stress_indices", flag="--index"))
         elif route == PAIRED_REHEARSAL and (inputs := paths.get("paired_rehearsal")):
             missing = [key for key, path in inputs.items() if not path.exists()]
             seconds = 750 if budget <= 900 else 900
@@ -534,6 +589,9 @@ def qualification_plan(root, out, paths, budget, routes=()):
                        tested_variant=dict(corpora=names, protocol=protocol, projected=18 * len(names), timed=9 * len(names),
                                            input_sha256={key: file_hash(value) for key, value in assets.items() if key != "data"}
                                            if command else None))
+            if command and not selected and len(names) > 1:
+                expandable[route] = (names, BEIR_SWEEP_CAPS[protocol],
+                                     dict(axis="corpora", flag="--sweep-corpus", overhead=90))
         elif route in BEIR_SPOT_ROUTES and (inputs := paths.get("beir_spots")):
             name = BEIR_SPOT_ROUTES[route]
             design = BEIR_SPOTS[name]
@@ -568,13 +626,20 @@ def qualification_plan(root, out, paths, budget, routes=()):
     short = [row for row in eligible if row["allocated_seconds"] < 900 and
              (row["route"] in FIXTURES | GATES.keys() or
               CERTIFICATE_ROUTES.get(row["route"]) not in {None, "stress"})]
-    ordered = short + [row for row in eligible if row not in short]
+    ordinary = [row for row in eligible if row not in short]
+    priority = {PAIRED_REHEARSAL: 0, DEVELOPMENT: 1}
+    ordered = short + sorted(ordinary, key=lambda row: priority.get(row["route"], len(priority)))
     required = sum(row["allocated_seconds"] for row in eligible)
     remaining = max(0, budget - reserve - dispatch_headroom)
     short_conflict = sum(row["allocated_seconds"] for row in short) > remaining
     overflow = []
+    admitted_minimums = []
     for row in ordered:
         charge = row["allocated_seconds"]
+        if choice := expandable.get(row["route"]):
+            units, costs, options = choice
+            least = min(units, key=costs.__getitem__)
+            charge = costs[least] + options.get("overhead", 0)
         if charge > remaining or (short_conflict and row not in short):
             reason = ("whole short workloads already exceed this session's available wall" if short_conflict and row not in short
                       else "complete workload exceeds this session's available wall")
@@ -582,6 +647,23 @@ def qualification_plan(root, out, paths, budget, routes=()):
             overflow.append(row)
         else:
             remaining -= charge
+            if choice:
+                admitted_minimums.append((row, least, units, costs, options))
+    variant_followups = []
+    for row, least, units, costs, options in admitted_minimums:
+        admitted = {least}
+        for unit in sorted(units, key=costs.__getitem__):
+            if unit not in admitted and costs[unit] <= remaining:
+                admitted.add(unit)
+                remaining -= costs[unit]
+        if len(admitted) == len(units):
+            continue
+        pending = [unit for unit in units if unit not in admitted]
+        row.update(select_qualification_units(row, [unit for unit in units if unit in admitted], costs, **options))
+        overrides = ({"certificate_stress_indices": pending} if options["axis"] == "stress_indices"
+                     else {"beir_sweep": {"corpora": pending}})
+        variant_followups.append(dict(routes=[row["route"]], operator_overrides=overrides,
+                                     allocated_seconds=sum(costs[unit] for unit in pending) + options.get("overhead", 0)))
     if dependent := next((row for row in work if row.get("depends_on") == "B00"), None):
         fixture = next(row for row in work if row["route"] == "B00")
         if fixture["status"] in {"BLOCKED", "OMITTED_BUDGET"}:
@@ -601,9 +683,9 @@ def qualification_plan(root, out, paths, budget, routes=()):
             followups.append(dict(usable_seconds=usable, allocated_seconds=0, routes=[]))
         followups[-1]["routes"].append(row["route"])
         followups[-1]["allocated_seconds"] += charge
-    for group in followups:
+    for group in followups + variant_followups:
         charge = group["allocated_seconds"] + dispatch_headroom
-        group.pop("usable_seconds")
+        group.pop("usable_seconds", None)
         group["budget_seconds"] = charge + min(600, max(2, (charge - 1) // 9))
     execution_order = [row["route"] for row in ordered if row["status"] == "NOT_RUN"]
     if "B00" in execution_order and any(row.get("depends_on") == "B00" for row in work):
@@ -616,8 +698,10 @@ def qualification_plan(root, out, paths, budget, routes=()):
                 presently_executable_seconds=required, short_conflict=short_conflict,
                 short_priority_routes=[row["route"] for row in short], execution_order=execution_order,
                 overflow_routes=[row["route"] for row in overflow], overflow_followups=followups,
+                variant_followups=variant_followups,
                 overflow_unplaceable=unplaceable,
-                minimum_additional_executable_seconds=sum(row["allocated_seconds"] for row in overflow),
+                minimum_additional_executable_seconds=(sum(row["allocated_seconds"] for row in overflow)
+                                                       + sum(group["allocated_seconds"] for group in variant_followups)),
                 minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
                 launch_readiness="BLOCKED" if disk and free < disk else "PARTIAL")
 

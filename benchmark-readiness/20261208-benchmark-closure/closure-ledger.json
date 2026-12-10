@@ -487,13 +487,15 @@
       "variant_dimensions": {
         "witness": [
           "safe",
-          "unsafe",
+          "impact",
           "tie",
-          "amendment",
-          "fresh-rerun"
+          "authority",
+          "fresh-safe"
         ],
         "arm": [
-          "C-cert100"
+          "C-cert100",
+          "C-authority",
+          "C-metadata"
         ]
       },
       "status": "REAL_AUDITED_SAMPLE",
@@ -843,8 +845,8 @@
           "fiqa"
         ],
         "timing": [
-          "original",
-          "counterbalanced-successor"
+          "original-wall-v2",
+          "longer-wall-v3"
         ]
       },
       "status": "PARTIAL",

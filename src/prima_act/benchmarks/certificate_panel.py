@@ -18,6 +18,8 @@ from .statistics import bootstrap_cluster
 UNITS = ("core", "gate", "depth", "admission", "refresh", "drift", "stress", "policies", "corpus")
 CAPS = dict(LIMITS, certificate_pairs=1024)
 GATE_CASE = "Q81143/P1082"
+GATE_BLOCKS = ("safe", "impact", "tie", "authority", "fresh-safe")
+GATE_AUTHORITY_MODES = {"C-authority": "guard", "C-metadata": "metadata"}
 CONTRASTS = (("B-canonical", "B-cert100"), ("C-canonical", "C-cert100"), ("B-cert100", "B-certFixed"),
              ("fixed32-cert100", "fixed32-certFixed"), ("C-cert100", "C-admission"), ("B-canonical", "B-refresh"),
              ("B-legacy", "B-canonical"), ("C-legacy", "C-canonical"))
@@ -354,7 +356,7 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
                 {key: amendment[key] for key in keys} | dict(scope=scope, kind="correction",
                                                             supersedes=[original["source_id"], original["revision"]]),
             ])
-            scoped = {name: dict(metadata, mode=mode) for name, mode in (("C-authority", "guard"), ("C-metadata", "metadata"))}
+            scoped = {name: dict(metadata, mode=mode) for name, mode in GATE_AUTHORITY_MODES.items()}
             order.extend(scoped)
         if v2 and unit == "core":
             rotation = 2 * i % len(order)
@@ -415,14 +417,14 @@ def qualification_audit(directory, unit, model, *, stress_index=2):
     labels = wiki_labels(directory / "inputs/development.truth.json")
     grid = read(directory / "grid.json")
     blocks = {
-        "core": ("00", "01", "02"), "gate": ("safe", "impact", "tie", "authority", "fresh-safe"),
+        "core": ("00", "01", "02"), "gate": GATE_BLOCKS,
         "depth": ("tail",), "admission": ("00",), "refresh": ("safe",), "drift": ("00",),
         "stress": (f"{stress_index:02d}",), "policies": ("00",), "corpus": ("size100", f"size{len(records)}"),
     }[unit]
     table = read(directory / "admission.json")["table"] if unit == "admission" else None
     options = set(arms_for(unit, "full100", table, v2=True))
     expected = {f"{block}-{arm}" for block in blocks for arm in
-                (options | {"C-authority", "C-metadata"} if block == "authority" else options)}
+                (options | GATE_AUTHORITY_MODES.keys() if block == "authority" else options)}
     require(len(grid) == len(expected) and {cell["key"] for cell in grid} == expected
             and all(cell["profile"] == V2 and cell["model"] == model and cell["comparison"] == unit
                     and len(cell["demands"]) == (V2_STRESS_OFFERS if unit == "stress" else 1) for cell in grid),

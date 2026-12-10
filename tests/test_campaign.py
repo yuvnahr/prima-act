@@ -57,6 +57,24 @@ def test_profile_plan_retains_every_route_and_explicit_fixture_overflow(tmp_path
         (row["route"], row["source_entry"], row["coverage"]) for row in plan["rows"]]
 
 
+def test_coverage_rejects_stale_routes_and_missing_production_variants(tmp_path):
+    ledger = tmp_path / LEDGER
+    ledger.parent.mkdir(parents=True)
+    original = (ROOT / LEDGER).read_bytes()
+    record = read_json(original)
+    versionrag, = (row for row in record["coverage"] if row["route"] == "Live VersionRAG")
+    versionrag["route"] = "Obsolete route"
+    write_json(ledger, record)
+    with pytest.raises(ValueError, match="executable route rosters disagree"):
+        coverage(tmp_path)
+    record = read_json(original)
+    gate, = (row for row in record["coverage"] if row["route"] == "certificate-dev-v1-gate")
+    gate["variant_dimensions"]["arm"].remove("C-metadata")
+    durable_json(ledger, record)
+    with pytest.raises(ValueError, match="production: certificate-dev-v1-gate arm"):
+        coverage(tmp_path)
+
+
 def test_operator_schema_matches_registered_input_groups():
     from runpy import run_path
     from prima_act.benchmarks import approved_campaign, campaign
@@ -283,11 +301,12 @@ def test_dedicated_diagnostic_never_downsamples_its_frozen_command(tmp_path, mon
     assert blocked["status"] == "BLOCKED" and blocked["command"] is None
 
 
-def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path):
+def development_sample_fixture(tmp_path):
     root = tmp_path / "project"
     for name in (LEDGER, CERTIFICATE_TIMINGS, CERTIFICATE_REFERENCE, "tools/model_worker.py"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         copyfile(ROOT / name, root / name)
+    tmp_path.mkdir(exist_ok=True)
     inputs = {key: tmp_path / key for key in DEVELOPMENT_SAMPLE_PATHS}
     inputs["development"].mkdir()
     manifest = inputs["development"] / "manifest.json"
@@ -299,13 +318,18 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     model = dict(device="cuda", manifest_sha256=file_hash(inputs["models"]),
                  worker_sha256=file_hash(root / "tools/model_worker.py"))
     write_json(inputs["model_check"], {"status": "model_callbacks_verified", "model": model})
+    return root, inputs
+
+
+def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path):
+    root, inputs = development_sample_fixture(tmp_path)
     paths = {"development_samples": inputs}
     rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
     assert rows["B02"]["status"] == "OMITTED_BUDGET" and rows["B02"]["tested_variant"]["histories"] == 3
     command = rows["Calibration"]["command"]
     assert command[3:5] == ["prima_act.benchmarks.quick_work", "Calibration"]
     assert command[command.index("--count") + 1] == "4"
-    assert file_hash(manifest) in command and file_hash(inputs["model_check"]) in command
+    assert file_hash(inputs["development"] / "manifest.json") in command and file_hash(inputs["model_check"]) in command
     depth = "certificate-dev-v1-depth"
     spot = qualification_plan(root, tmp_path, paths, 1200, [depth])
     row, = (row for row in spot["rows"] if row["route"] == depth)
@@ -385,6 +409,41 @@ def test_beir_sweep_successor_changes_wall_and_keeps_full_train_roster(tmp_path,
     row, = (row for row in old["rows"] if row["route"] == BEIR_SWEEP)
     assert row["allocated_seconds"] == 890 and row["tested_variant"]["projected"] == 18
     assert receipt_status(BEIR_SWEEP, row["tested_variant"]) == "REAL_AUDITED_SAMPLE"
+
+    stress = "certificate-dev-v1-stress"
+    root, development = development_sample_fixture(tmp_path / "development-inputs")
+    cfg = tmp_path / "operator.local.json"
+    plan_args = config(cfg) | {"development_samples": development,
+                               "certificate_stress_indices": list(range(6))}
+    plan = qualification_plan(root, tmp_path / "run", plan_args, 18000)
+    rows = {row["route"]: row for row in plan["rows"]}
+    assert {stress, BEIR_SWEEP} <= set(plan["execution_order"])
+    assert rows[BEIR_SWEEP]["tested_variant"]["corpora"] == ["scifact"]
+    assert receipt_status(BEIR_SWEEP, rows[BEIR_SWEEP]["tested_variant"]) == "REAL_AUDITED_SAMPLE"
+    assert len(rows[stress]["tested_variant"]["stress_indices"]) < 6
+    assert sum(rows[route]["allocated_seconds"] for route in plan["execution_order"]) + 615 <= 18000
+    for group in plan["variant_followups"]:
+        route, = group["routes"]
+        overrides = group["operator_overrides"]
+        if route == BEIR_SWEEP:
+            axis, flag = "corpora", "--sweep-corpus"
+            remaining = overrides["beir_sweep"][axis]
+            options = plan_args | {"beir_sweep": plan_args["beir_sweep"] | overrides["beir_sweep"]}
+        else:
+            assert route == stress
+            axis, flag = "stress_indices", "--index"
+            remaining = overrides["certificate_stress_indices"]
+            options = plan_args | overrides
+        admitted = rows[route]["tested_variant"][axis]
+        requested = plan_args["beir_sweep"][axis] if route == BEIR_SWEEP else list(range(6))
+        assert not set(admitted) & set(remaining) and set(admitted + remaining) == set(requested)
+        command = rows[route]["command"]
+        assert [command[i + 1] for i, value in enumerate(command) if value == flag] == list(map(str, admitted))
+        followup = qualification_plan(root, tmp_path / "followup", options, group["budget_seconds"], [route])
+        assert followup["execution_order"] == [route] and not followup["variant_followups"]
+        followup_row, = (row for row in followup["rows"] if row["route"] == route)
+        assert followup_row["tested_variant"][axis] == remaining
+        assert followup_row["allocated_seconds"] == group["allocated_seconds"]
 
 
 def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path, monkeypatch):

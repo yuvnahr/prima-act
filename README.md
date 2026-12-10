@@ -7,7 +7,8 @@ use the [Windows collaborator guide](docs/windows-collaborator.md).
 
 Use the [campaign operations guide](docs/campaign-operations.md) to inventory
 the qualification routes, run the bounded Windows fixture rehearsal, plan
-the final campaign and preview the Google Compute Engine deployment locally.
+the smallest complete workloads and their follow-ups, and preview the final
+campaign for a Windows GPU VM.
 The [benchmark closure handoff](benchmark-readiness/20261208-benchmark-closure/) indexes the verified evidence and remaining route coverage.
 
 | Workflow | Entry point |

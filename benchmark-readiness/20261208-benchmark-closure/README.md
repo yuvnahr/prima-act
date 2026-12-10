@@ -11,15 +11,16 @@
 | Independent custody, reservations and source acquisition | [Acquisition runbook](../../docs/acquisition-runbook.md) |
 | Endpoints and required evidence for manuscript claims | [Research question and claims](../../docs/research-question-and-claims.md) |
 
-Use the route ledger to distinguish a genuine audited sample from a fixture or a complete workload. The minimum whole-unit preview schedules 43 entries under the local wall estimates. Two entries use historical replay, and the protected admission entries exercise denial. The crossed rehearsal requires a valid profile from the current source and target host. The BEIR and stress follow-ups preserve the omitted conditions as separate approved workloads.
+The ledger distinguishes genuine audited samples, fixtures and complete workloads. The full-roster planner budgets each eligible family's smallest supported unit before adding stress levels or BEIR corpora. It reports omitted units as disjoint follow-ups. The crossed rehearsal requires a valid profile from the current source and target host.
 
 | Local five-hour preview | Scheduled entries | Follow-up for the configured workloads |
 | --- | ---: | --- |
 | Minimum whole units with two historical replays | 43 of 45 | No budget overflow |
 | Minimum whole units with fresh diagnostics | 42 of 45 | SciFact timing sweep, 4,561 seconds |
-| Expanded fresh diagnostics | 41 of 45 | Certificate stress, 8,812 seconds, and BEIR timing sweep, 16,705 seconds |
+| Expanded with two historical replays | 43 of 45 | Stress levels 0–3, 6,821 seconds, and NFCorpus and FiQA, 12,705 seconds |
+| Expanded fresh diagnostics | 42 of 45 | Stress levels 0–3, 6,821 seconds, and all three BEIR corpora, 16,705 seconds |
 
-The first two previews select one complete stress level and one balanced BEIR corpus. The expanded preview selects all six stress levels and all three BEIR corpora. Every preview leaves the fresh crossed GPU study blocked on its runtime profile and records the unavailable live VersionRAG route. The estimates apply to the local GTX 1650 configuration used for planning.
+The minimum previews request one complete stress level and one balanced BEIR corpus. The expanded previews request all six stress levels and all three corpora and admit stress levels 4 and 5. The historical-replay plan also admits SciFact. Every preview leaves the fresh crossed GPU study blocked on its runtime profile and records the unavailable live VersionRAG route. Protected entries exercise admission only. The estimates apply to the local GTX 1650 configuration used for planning.
 
 The five-hour qualification, generic Windows GPU VM qualification, independent replay on a distinct host and protected final measurements have open acceptance criteria. Keep the exact source, scope, target profile and independently retained digests with each subsequent report.
 
