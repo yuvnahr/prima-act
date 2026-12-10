@@ -50,7 +50,7 @@ To resume qualification after an interruption, retain the SHA-256 of the termina
     -RunPath $fixtureRun -TrustedDigest $previousWatchdogSha256
 ```
 
-Repeating the previously authorized `-EnableFiveHour` switch is required when resuming an original budget above 900 seconds. If the terminal watchdog receipt could not verify cleanup, retain the run and its partial evidence.
+Repeating the previously authorized `-EnableFiveHour` switch is required when resuming an original budget above 900 seconds. Resuming can finish untouched routes within the original wall budget. An earlier stage failure remains visible in the terminal status and exit code. If the terminal watchdog receipt could not verify cleanup, retain the run and its partial evidence.
 
 To verify the local CUDA route configuration without starting inference, first capture the worker profile as described in [crossed registration](paired-registration.md). Use the complete previously exposed input from the `final-development-v1` profile and confirm the planned nine-cell sample.
 

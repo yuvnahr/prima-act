@@ -641,6 +641,62 @@
       "B12_packet_sha256": "c9a93797b20c2e12616b08f0b032119ac2a2634fd92bc3aacc9fd890a7ea2742",
       "independent_reviews": 0
     },
+    "whole_unit_planner": {
+      "revision": "1e2405fa58b88c67052114a93a00cc80ff87c0e8",
+      "local_windows_python_tests_passed": 383,
+      "hosted_workflow_run": 48468588717,
+      "hosted_jobs_passed": 5,
+      "conditions": "local GTX 1650 operator inputs, preview only",
+      "budget_seconds": 18000,
+      "dispatch_headroom_seconds": 15,
+      "finalization_reserve_seconds": 600,
+      "expanded_fresh": {
+        "scheduled_entries": 42,
+        "scheduled_stage_seconds": 17185,
+        "stress_levels_admitted": [4, 5],
+        "followup_budget_seconds": {"levels_0_1_2_3": 6821, "all_beir_corpora": 16705},
+        "plan_sha256": "e35bc4401c6fff60d9b59537aa65b0a17607cd3d7fdac53f418a2a79b4566c49"
+      },
+      "expanded_with_historical_replays": {
+        "scheduled_entries": 43,
+        "scheduled_stage_seconds": 17075,
+        "stress_levels_admitted": [4, 5],
+        "beir_corpora_admitted": ["scifact"],
+        "followup_budget_seconds": {"levels_0_1_2_3": 6821, "nfcorpus_and_fiqa": 12705},
+        "plan_sha256": "628302bfd3cff410c5d672884b2cfb9093b579a70304dee60589ed93e3777363",
+        "verified_followup_plan_sha256": {
+          "stress": "c392a3a84f937aa0c21a4b46357802c450cf800a34c00fe0a751c366de32cc34",
+          "beir": "4fa6186fd044baf170299c0aa2e7d659957b8a2c23aee95fd7dbc646a4267fd4"
+        }
+      },
+      "run_directories_created": false
+    },
+    "beir_preflight_and_changed_drive_fixtures": {
+      "revision": "d1529fc278732489503eb56cdda92ad656056aa6",
+      "local_windows_python_tests_passed": 383,
+      "qualification_and_scoring_tests_passed": 113,
+      "changed_historical_worker_refused_at_plan": true,
+      "missing_corpus_keeps_independent_corpora_eligible": true,
+      "actual_retained_worker_and_model_manifest_preflight_valid": true,
+      "windows_run_routes": ["Cloud platform qualification", "Publication archive and exhibits"],
+      "windows_path": "separate drive letter mapped to the same local volume, with spaces and Unicode",
+      "qualification_fixture_exit": 3,
+      "verified_fixture_routes_after_drive_mapping_removed": 2,
+      "remaining_job_processes": 0,
+      "status_sha256": "8251c825ed4b98d78463e4ba29b06dafa149778fdd5224a0f7f4e269ed884ba9",
+      "watchdog_sha256": "4da1fc50552071242905702ff334e5bd8ba0df2a0a733834d3d51a5e6b0eb143",
+      "gpu_models_started": 0,
+      "cloud_resources_provisioned": 0
+    },
+    "installed_worker_discovery": {
+      "installed_source_revision": "94411b99f1a5d6b120556238bee5b1086f13a3e8",
+      "isolated_import_from_venv_outside_source_tree": true,
+      "worker_sha256": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841",
+      "natural_cli_help_exit": 0,
+      "installed_natural_replay_fixtures_passed": 1,
+      "different_source_refused": true,
+      "gpu_models_started": 0
+    },
     "latest_readiness_on_windows": {
       "runtime_source_revision": "fb3e8d8b1998eeb92b91e5c00e0d0bb171b50d25",
       "isolated_model_profile": {

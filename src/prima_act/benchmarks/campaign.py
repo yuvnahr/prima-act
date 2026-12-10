@@ -1219,7 +1219,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
         stop = deadline - plan["finalization_reserve_seconds"] * NS
         status = out / "status.json"
         stages = {row["route"]: row for row in rows}
-        code = EXIT_INCOMPLETE
+        code = EXIT_FAILED if any(row["status"] == "FAILED" for row in rows) else EXIT_INCOMPLETE
 
         def checkpoint(state):
             observed = sum(row["status"] in REAL_QUALIFICATION for row in rows)

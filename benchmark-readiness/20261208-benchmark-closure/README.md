@@ -33,4 +33,6 @@ The five-hour qualification, generic Windows GPU VM qualification, independent r
 | Actual five-hour qualification and Windows GPU VM run | NOT RUN | Retain the complete target-host timing, cancellation and recovery receipts. |
 | Protected final measurements | BLOCKED | Obtain exact operation authorization and the independent custody and reviewed inputs. |
 
+The local Windows cloud and publication fixtures also passed through a temporary drive letter with spaces and Unicode in the output path. Trusted verification passed again through the original path after the mapping was removed. This exercised the launcher and archive checks on the local disk. The GPU VM and a distinct physical data volume remain unverified.
+
 Engineering freeze and final measurement authorization remain open at this checkpoint.

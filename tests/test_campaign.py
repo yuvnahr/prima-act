@@ -627,7 +627,9 @@ def test_qualification_stops_before_next_stage_if_worker_cleanup_is_unverified(t
     assert failed["resources"]["remaining_job_processes"] == 1
 
 
-def test_resume_preserves_interrupted_stage_and_only_starts_untouched_routes(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("stage_result", "retained_status", "resume_exit"),
+                         [(None, "PARTIAL", EXIT_INCOMPLETE), (7, "FAILED", EXIT_FAILED)])
+def test_resume_preserves_prior_stage_and_only_starts_untouched_routes(tmp_path, monkeypatch, stage_result, retained_status, resume_exit):
     now = [0]
     out = tmp_path / "qualification"
     gate = "Protected calibration and confirmation"
@@ -638,7 +640,7 @@ def test_resume_preserves_interrupted_stage_and_only_starts_untouched_routes(tmp
         (out / "stop.request").touch()
         now[0] = NS
         usage["remaining_job_processes"] = 0
-        return None
+        return stage_result
 
     assert qualify(0, ROOT, out, {}, 120, routes=["B03", gate], clock=lambda: now[0], launch=interrupted) == EXIT_TIMEOUT
     plan_pin = file_hash(out / "plan.json")
@@ -657,10 +659,11 @@ def test_resume_preserves_interrupted_stage_and_only_starts_untouched_routes(tmp
 
     with pytest.raises(ValueError, match="exceeds the original"):
         qualify(now[0], ROOT, out, {}, 118, watchdog=watchdog, clock=lambda: now[0], launch=finish)
-    assert qualify(now[0], ROOT, out, {}, 117, watchdog=watchdog, clock=lambda: now[0], launch=finish) == EXIT_INCOMPLETE
+    assert qualify(now[0], ROOT, out, {}, 117, watchdog=watchdog, clock=lambda: now[0], launch=finish) == resume_exit
     state = verify_qualification(ROOT, out)
     assert state["budget_seconds"] == 120 and state["elapsed_ns"] == 4 * NS
-    assert state["counts"]["PARTIAL"] == state["counts"]["NEGATIVE_GATE_ONLY"] == 1
+    assert state["state"] == ("failed" if retained_status == "FAILED" else "incomplete")
+    assert state["counts"][retained_status] == state["counts"]["NEGATIVE_GATE_ONLY"] == 1
     assert file_hash(out / "plan.json") == plan_pin
     assert (out / "resume.log.stop-request").is_file()
 

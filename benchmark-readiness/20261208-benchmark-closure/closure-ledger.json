@@ -1117,7 +1117,8 @@
       "original_status": "Reproduced failure",
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/tools/verify_fixture.py#L70",
       "acceptance": "Pin plotting wheels and install offline. Run full clean-export suite without inherited imports.",
-      "status": "PARTIAL",
+      "status": "PASS",
+      "evidence": "Phase A offline installation on a clean Windows checkout passed 382 installed Python tests and two native tests. Hosted Windows Release repeated B00, B01 and B03 through both launchers.",
       "owner": "benchmark engineering",
       "fix_commit": "bb26a2fb1b646b484631698df732ce04bcee6b28"
     },
@@ -1128,7 +1129,8 @@
       "original_status": "Reproduced failure",
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/models.py",
       "acceptance": "Bind explicit verified worker path in installed package. Run natural replay and installed CLI away from checkout.",
-      "status": "PARTIAL",
+      "status": "PASS",
+      "evidence": "The Phase A offline-installed package resolved and hashed the worker in its pinned source export. The installed natural CLI and its replay fixture passed outside the checkout. A mismatched checkout was refused before worker startup.",
       "owner": "benchmark engineering",
       "fix_commit": "bb26a2fb1b646b484631698df732ce04bcee6b28"
     },
@@ -1172,9 +1174,10 @@
       "original_status": "Absent orchestration",
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/Run-QuickBenchmarks.ps1",
       "acceptance": "Require per-route status and audited receipts. Test forced stop, missing prerequisites and a real nine-arm run.",
-      "status": "NOT_RUN",
+      "status": "PARTIAL",
       "owner": "benchmark engineering",
-      "fix_commit": null
+      "fix_commit": "1e2405fa58b88c67052114a93a00cc80ff87c0e8",
+      "evidence": "The production qualifier ran nine policies on one exposed history. The Windows stop and recovery fixtures retained receipts. The expanded fresh preview schedules 42 entries and its replay-backed version schedules 43. The five-hour run and its independent audit remain open."
     },
     {
       "id": 7,
@@ -1217,6 +1220,7 @@
       "source": "https://github.com/yuvnahr/prima-act/blob/eef231bf8f8b3cc96480764ac986ab448e6f467a/src/prima_act/benchmarks/paired_study.py",
       "acceptance": "Prove full Windows path creation, replace, resume, ZIP and extraction. Shorten reversible IDs if necessary.",
       "status": "FIXTURE_ONLY",
+      "evidence": "Production launcher fixtures created and verified results through a temporary separate drive letter with spaces and Unicode. Trusted verification also passed after the mapping was removed. Protected resume on a distinct host remains open.",
       "owner": "benchmark engineering",
       "fix_commit": "8a65bea85a8c6c10cb65d9346befc6f9010a8ace"
     },
