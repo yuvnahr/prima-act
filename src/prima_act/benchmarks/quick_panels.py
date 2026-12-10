@@ -54,6 +54,15 @@ def sweep_corpora(corpora):
     return [name for name in BEIR_SWEEP_OFFERS if name in corpora]
 
 
+def historical_beir_model(model_check, worker, models):
+    check = read(model_check)
+    model = check.get("model") if isinstance(check, dict) else None
+    require(isinstance(model, dict) and check.get("status") == "model_callbacks_verified"
+            and file_hash(worker) == model.get("worker_sha256") and file_hash(models) == model.get("manifest_sha256"),
+            "historical B04 model or worker differs")
+    return check
+
+
 def pinned(data, relative):
     path = data / relative
     _, method, expected, _ = sources()[relative]

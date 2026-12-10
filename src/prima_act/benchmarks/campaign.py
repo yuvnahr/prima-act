@@ -33,7 +33,7 @@ from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
 from .protected_admission import CALIBRATION as CALIBRATION_GATE, GATES, TRANSFER as TRANSFER_GATE, verify as verify_gate
 from .quick_inputs import hardware
-from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, sweep_corpora
+from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, historical_beir_model, sweep_corpora
 from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, forecast
 from .quick_process import NS, monotonic_clock, run_owned
 from .secondary_replay import PINS as MATCHED_REPLAYS, STRESS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
@@ -371,18 +371,23 @@ def certificate_allocation(root, route):
     return ceil(timing["elapsed_seconds"] * 1.5 + 45)
 
 
+def beir_corpus_ready(data, name):
+    return (data / f"beir/{name}.zip").is_file() and (data / f"beir/index/{name}/manifests").is_dir()
+
+
 def beir_sample(root, out, route, inputs, names, flags):
     missing = [key for key, path in inputs.items() if key != "data" and not path.is_file()]
-    for name in names:
-        if not ((inputs["data"] / f"beir/{name}.zip").is_file()
-                and (inputs["data"] / f"beir/index/{name}/manifests").is_dir()):
-            missing.append(f"{name} release or index")
+    missing.extend(f"{name} release or index" for name in names if not beir_corpus_ready(inputs["data"], name))
     if missing:
         return None, ", ".join(missing)
     if "pilot" in inputs:
         design = BEIR_SPOT if route == BEIR_SWEEP else BEIR_SPOTS[next(iter(names))]
         if any(file_hash(inputs[key]) != design[f"{key}_sha256"] for key in ("pilot", "model_check")):
             return None, "BEIR pilot or model callback receipt differs from the prespecified digest"
+    try:
+        historical_beir_model(inputs["model_check"], inputs["historical_worker"], inputs["models"])
+    except (OSError, ValueError) as error:
+        return None, str(error)
     command = [sys.executable, root / "tools/run_beir_research.py", *flags, "--out", out / route]
     for key, path in sorted(inputs.items()):
         command.extend(("--" + key.replace("_", "-"), path))
@@ -579,6 +584,11 @@ def qualification_plan(root, out, paths, budget, routes=()):
         elif route == BEIR_SWEEP and (inputs := paths.get("beir_sweep")):
             protocol, names = inputs["protocol"], inputs["corpora"]
             assets = {key: value for key, value in inputs.items() if key not in {"protocol", "corpora"}}
+            missing = [name for name in names if not beir_corpus_ready(assets["data"], name)]
+            if missing:
+                row["blocked_variants"] = [dict(corpus=name, reason="release or index unavailable") for name in missing]
+                if not selected and len(missing) < len(names):
+                    names = [name for name in names if name not in missing]
             flags = ["--qualification-sweep", protocol, "--timing-profile", "counterbalanced-v2"]
             for name in names:
                 flags.extend(("--sweep-corpus", name))
@@ -1011,7 +1021,7 @@ def verify_qualification(root, out, trusted_status_sha256=None):
     for row, planned in zip(rows, plan["rows"], strict=True):
         route = row["route"]
         keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
-                "stress_level_plan", "run_checkout", "execution_manifest_sha256")
+                "stress_level_plan", "blocked_variants", "run_checkout", "execution_manifest_sha256")
         require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
         if row["status"] == "PARTIAL" and route == BEIR_SWEEP and "receipt" in row:
             require(route_receipt(out, route, row["tested_variant"], partial=True)

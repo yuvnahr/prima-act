@@ -9,7 +9,8 @@ from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qual
 from prima_act.benchmarks.beir_audit import qualification_spot, qualification_sweep
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, beir_development, sweep_corpora
+from prima_act.benchmarks.quick_panels import (BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS,
+                                             beir_development, historical_beir_model, sweep_corpora)
 from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
 from prima_act.wire import digest, encode, read_json, require
 
@@ -79,10 +80,7 @@ def main():
     if args.recover_parity_expired and not (args.bounded_parity and args.historical_worker):
         parser.error("parity recovery requires bounded parity and the verified historical worker")
     if args.historical_worker:
-        check = read_json(args.model_check.read_bytes())
-        require(check["status"] == "model_callbacks_verified" and
-                file_hash(args.historical_worker) == check["model"]["worker_sha256"] and
-                file_hash(args.models) == check["model"]["manifest_sha256"], "historical B04 model or worker differs")
+        check = historical_beir_model(args.model_check, args.historical_worker, args.models)
     if counterbalanced and args.retry_expired:
         parser.error("the bounded counterbalanced plan has no recovery allocation")
     spot = BEIR_SPOTS.get(args.spot_check)

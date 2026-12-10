@@ -352,10 +352,19 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     assert rows["B02"]["status"] == rows["Calibration"]["status"] == "BLOCKED"
 
 
+def beir_input_fixture(tmp_path):
+    inputs = {name: tmp_path / name for name in BEIR_WIRE_PATHS | {"pilot"}}
+    for name in inputs.keys() - {"data", "model_check"}:
+        inputs[name].write_text(name)
+    write_json(inputs["model_check"], dict(status="model_callbacks_verified",
+                                           model=dict(worker_sha256=file_hash(inputs["historical_worker"]),
+                                                      manifest_sha256=file_hash(inputs["models"]))))
+    return inputs
+
+
 def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
-    inputs = {name: tmp_path / name for name in BEIR_WIRE_PATHS}
-    for name in BEIR_WIRE_PATHS - {"data"}:
-        inputs[name].touch()
+    inputs = beir_input_fixture(tmp_path)
+    inputs.pop("pilot")
     run = tmp_path / BEIR_WIRE
     run.mkdir()
     stages = {}
@@ -386,9 +395,7 @@ def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
 def test_beir_sweep_successor_changes_wall_and_keeps_full_train_roster(tmp_path, monkeypatch):
     from prima_act.benchmarks.campaign import BEIR_SPOT, config, receipt_status
 
-    files = {name: tmp_path / name for name in BEIR_WIRE_PATHS | {"pilot"}}
-    for key in files.keys() - {"data"}:
-        files[key].write_text(key)
+    files = beir_input_fixture(tmp_path)
     for name in BEIR_SWEEP_OFFERS:
         (files["data"] / f"beir/index/{name}/manifests").mkdir(parents=True)
         (files["data"] / f"beir/{name}.zip").touch()
@@ -444,6 +451,22 @@ def test_beir_sweep_successor_changes_wall_and_keeps_full_train_roster(tmp_path,
         followup_row, = (row for row in followup["rows"] if row["route"] == route)
         assert followup_row["tested_variant"][axis] == remaining
         assert followup_row["allocated_seconds"] == group["allocated_seconds"]
+
+    (files["data"] / "beir/fiqa.zip").unlink()
+    partial = qualification_plan(root, tmp_path / "partial", plan_args, 18000)
+    row, = (row for row in partial["rows"] if row["route"] == BEIR_SWEEP)
+    assert BEIR_SWEEP in partial["execution_order"]
+    assert row["blocked_variants"] == [{"corpus": "fiqa", "reason": "release or index unavailable"}]
+    followup, = (group for group in partial["variant_followups"] if group["routes"] == [BEIR_SWEEP])
+    assert followup["operator_overrides"] == {"beir_sweep": {"corpora": ["nfcorpus"]}}
+    targeted = qualification_plan(root, tmp_path / "targeted", plan_args, 18000, [BEIR_SWEEP])
+    row, = (row for row in targeted["rows"] if row["route"] == BEIR_SWEEP)
+    assert not targeted["execution_order"] and row["status"] == "BLOCKED" and "fiqa release or index" in row["reason"]
+
+    files["historical_worker"].write_text("changed worker")
+    changed = qualification_plan(root, tmp_path / "changed", plan_args, 18000)
+    row, = (row for row in changed["rows"] if row["route"] == BEIR_SWEEP)
+    assert row["status"] == "BLOCKED" and row["reason"] == "historical B04 model or worker differs"
 
 
 def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path, monkeypatch):
