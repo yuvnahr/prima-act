@@ -243,7 +243,7 @@ $env:PYTHONPATH = (Resolve-Path src).Path
     --out $newCompactFolder
 ```
 
-The paired compact output includes arm totals, oriented paired bounds, the depth interaction, the claim matrix and a vector figure. Separate natural, transfer and provider billing results remain unavailable in the paired compact output.
+The paired compact output uses schema 2. It includes arm totals, oriented paired bounds, the depth interaction, the claim matrix and a vector figure. `arms.csv` reports queue, service and terminal p50, p95 and p99 in nanoseconds across audited offers. It reports retries, deadline misses and refusals separately. Resource ratios use charges from audited offers and either the audited offer count or verified strict deliveries as the denominator. Missing observations and undefined ratios remain empty. Separate natural, transfer and provider billing results require their own evidence.
 
 ## Windows VM qualification
 

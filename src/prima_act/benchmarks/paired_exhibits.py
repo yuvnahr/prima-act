@@ -7,15 +7,19 @@ from pathlib import Path
 from ..wire import digest, encode, read_json, require
 from .data import file_hash, write_json
 from .paired_design import NINE_ARMS, contrast_registration
+from .pilot import quantile
 from .plots import save_svg
 from .research_assurance import PIN, verify_claim_approval
+from .serve import LIMITS
 
 
 def projection(report, rows):
     require(report["analysis"] == "cluster-estimation-v4" and report["execution"]["scoring_closed"] is True
             and report["execution"]["status"] in {"complete", "interrupted"}
             and report["offered_rows_sha256"] == digest(encode(rows)), "paired publication requires the closed audited offer table")
+    resources = tuple(LIMITS | {"certificate_pairs": 0})
     totals = {name: Counter() for name in NINE_ARMS}
+    timings = {name: {field: [] for field in ("queue_ns", "terminal_ns", "service_ns")} for name in NINE_ARMS}
     for row in rows:
         require(row["arm"] in totals, "unknown input arm in the publication projection")
         count = totals[row["arm"]]
@@ -25,7 +29,20 @@ def projection(report, rows):
                          operational=int(row["operational"]), harm=int(row["semantic_harm"] is True),
                          harm_unknown=int(row["semantic_harm"] is None), reader_hits=row["reader_hits"],
                          retrieval_hits=row["retrieval_hits"], stale_attempts=row["stale_attempts"],
-                         pairs=row["used"].get("pairs", 0), reader_calls=row["used"].get("reader_calls", 0))
+                         application_successes=int(row["application_success"] is True),
+                         application_unknown=int(row["application_success"] is None),
+                         validated_successes=int(row["validated_success"] is True),
+                         cross_edit_validated=int(row["cross_edit_validated"] is True),
+                         deadline_misses=int(row["outcome"] in {"deadline", "expired_in_queue"} or row["timely"] is False),
+                         queue_expirations=int(row["outcome"] == "expired_in_queue"),
+                         authority_refusals=int(row["outcome"] == "authority_refused"),
+                         retries=max(0, row["attempt_count"] - 1), offers_without_attempts=int(row["attempt_count"] == 0))
+            count.update({field: row["used"].get(field, 0) for field in resources})
+            durations = dict(queue_ns=row["queue_ns"], terminal_ns=row["terminal_ns"],
+                             service_ns=row["terminal_ns"] - row["offer_lag_ns"] - row["queue_ns"])
+            for field, elapsed in durations.items():
+                require(type(elapsed) is int and elapsed >= 0, "invalid paired timing observation")
+                timings[row["arm"]][field].append(elapsed)
     contrasts = report["independent_reference"]["contrasts"]
     require([[row["candidate"], row["reference"]] for row in contrasts] == contrast_registration(),
             "paired publication requires the exact oriented contrast roster")
@@ -34,12 +51,22 @@ def projection(report, rows):
     for row, estimate in zip(contrasts, report["estimates"], strict=True):
         interval = estimate["bootstrap"]
         row["nominal_mixture_ci95"] = interval.get("ci95") if interval else None
-    columns = ("scheduled", "audited", "strict", "unknown", "operational", "harm", "harm_unknown", "reader_hits",
-               "retrieval_hits", "stale_attempts", "pairs", "reader_calls")
-    arms = [dict(arm=name, **{field: value[field] if field in {"scheduled", "audited"} or value["audited"] else None
-                              for field in columns}, missing=value["scheduled"] - value["audited"])
-            for name, value in totals.items()]
-    return dict(schema=1, analysis=report["analysis"], source_sha256=digest(encode(report)), coverage=report["execution"]["status"],
+    columns = ("strict", "unknown", "operational", "harm", "harm_unknown", "reader_hits", "retrieval_hits", "stale_attempts",
+               "application_successes", "application_unknown", "validated_successes", "cross_edit_validated",
+               "deadline_misses", "queue_expirations", "authority_refusals", "retries", "offers_without_attempts", *resources)
+    arms = []
+    for name, count in totals.items():
+        audited, strict = count["audited"], count["strict"]
+        arm = dict(arm=name, scheduled=count["scheduled"], audited=audited, missing=count["scheduled"] - audited,
+                   **{field: count[field] if audited else None for field in columns})
+        for field, values in timings[name].items():
+            for percentile in (50, 95, 99):
+                arm[f"{field}_p{percentile}"] = quantile(values, percentile / 100) if values else None
+        for resource in resources:
+            arm[f"{resource}_per_audited_offer"] = count[resource] / audited if audited else None
+            arm[f"{resource}_per_verified_strict_success"] = count[resource] / strict if strict else None
+        arms.append(arm)
+    return dict(schema=2, analysis=report["analysis"], source_sha256=digest(encode(report)), coverage=report["execution"]["status"],
                 contrasts=contrasts, interaction=report["independent_reference"]["interaction"], arms=arms)
 
 
@@ -87,10 +114,11 @@ def render(out, values):
              "| Strict delivery | All scheduled offers and independently supported timely delivery | Paired estimates and bounds above | Retain unresolved and missing cases in the bound |",
              "| Increment over reader caching | Matched independent versus reader-only comparison | Second row above and arm resource totals | Assess whether the residual work changes latency and delivery |",
              "| Practical transfer | Independently adjudicated natural cohorts and matched external methods | Unavailable in this paired-study export | Transfer and natural prevalence require their own audited panels |",
-             "| Operating surfaces and cloud charges | Audited per-condition timing and provider billing evidence | Unavailable in this paired-study export | Preserve the independently approved operating and cost panels |",
+             "| Operating measurements | Audited matched blocks and their realized queue and resource outcomes | `arms.csv` reports observed timing and charges per audited offer | Per-condition operating surfaces and provider billing require their own evidence |",
+             "", "Timing columns use nearest-rank percentiles of audited offers in nanoseconds. Terminal time starts at the scheduled arrival. Service time starts at dequeue. Resource ratios divide charges on audited offers by the number audited or the number with verified strict delivery. Missing and unresolved offers remain visible. Empty cells indicate an unavailable measurement or an undefined ratio.",
              "", "Private source histories, outcomes per offer, custody records and system logs remain in the restricted archive. Each compact estimate resolves to the audited report hash in `estimates.json`."]
     (out / "report.md").write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
-    write_json(out / "manifest.json", dict(schema=1, kind="paired-compact-exhibits", source_sha256=values["source_sha256"],
+    write_json(out / "manifest.json", dict(schema=values["schema"], kind="paired-compact-exhibits", source_sha256=values["source_sha256"],
                                            files={path.name: file_hash(path) for path in sorted(out.iterdir())}))
 
 

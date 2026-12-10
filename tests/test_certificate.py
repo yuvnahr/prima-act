@@ -170,6 +170,7 @@ def test_crossed_anchored_windows_watchdog_restarts_interrupted_arm_eight(tmp_pa
 
     from prima_act.benchmarks.data import file_hash
     from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
+    from prima_act.benchmarks.paired_exhibits import projection
     from prima_act.benchmarks.quick_process import run_owned
 
     if os.name != "nt":
@@ -262,6 +263,9 @@ paired_study.run_study(public, registration, out, Serving(crossed_fixture()[3]()
     report = paired_study.audit_study(public, registration, truth_path, out, **options)
     assert report["execution"]["status"] == "complete" and report["execution"]["sessions"] == 2
     assert report["audited_cells"] == 9 and len(report["estimates"]) == 13 and report["depth_by_reuse"]["bounds"] == [0, 0]
+    compact = projection(report, read_json((out / "offers.json").read_bytes()))
+    assert all(arm["scheduled"] == arm["audited"] == 1 and arm["terminal_ns_p99"] >= arm["queue_ns_p99"]
+               for arm in compact["arms"])
     options["trusted_head"] = report["execution"]["head_sha256"]
     assert paired_study.audit_study(public, registration, truth_path, out, **options) == report
     receipt = out / "executions" / (first_session.name + ".json")

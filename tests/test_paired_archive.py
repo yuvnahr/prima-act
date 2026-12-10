@@ -11,6 +11,37 @@ from prima_act.wire import digest, encode, read_json
 from test_certificate import crossed_fixture
 
 
+def test_paired_exhibits_keep_timing_and_charges_on_audited_denominators():
+    arm = "fixed32-restart"
+    observed = dict(arm=arm, observation_status="audited", semantic_harm=False, reader_hits=0, retrieval_hits=0,
+                    stale_attempts=0, cross_edit_validated=False)
+    rows = [observed | dict(strict=1, operational=True, application_success=True, validated_success=True,
+                            outcome="published", timely=True, attempt_count=2, offer_lag_ns=2, queue_ns=11,
+                            terminal_ns=40, used={"pairs": 12, "reader_calls": 2, "verifications": 2}),
+            observed | dict(strict=0, operational=False, application_success=False, validated_success=False,
+                            outcome="expired_in_queue", timely=None, attempt_count=0, offer_lag_ns=1, queue_ns=19,
+                            terminal_ns=23, used={"pairs": 0, "reader_calls": 0}),
+            dict(arm=arm, observation_status="missing complete matched block"),
+            dict(arm="fixed32-reader", observation_status="missing complete matched block")]
+    contrasts = [dict(candidate=candidate, reference=reference, wins=0, losses=0, ties=0, unknown=1, offered=1, bounds={})
+                 for candidate, reference in contrast_registration()]
+    report = dict(analysis="cluster-estimation-v4", execution=dict(scoring_closed=True, status="interrupted"),
+                  offered_rows_sha256=digest(encode(rows)), independent_reference=dict(contrasts=contrasts, interaction={}),
+                  estimates=[dict(bootstrap=None) for _ in contrasts])
+
+    values = projection(report, rows)
+    arms = {row["arm"]: row for row in values["arms"]}
+    audited = arms[arm]
+    assert values["schema"] == 2 and (audited["scheduled"], audited["audited"], audited["missing"]) == (3, 2, 1)
+    assert (audited["queue_ns_p50"], audited["queue_ns_p95"], audited["terminal_ns_p99"]) == (11, 19, 40)
+    assert (audited["service_ns_p50"], audited["service_ns_p95"], audited["verifications_per_audited_offer"]) == (3, 27, 1)
+    assert audited["deadline_misses"] == audited["queue_expirations"] == audited["offers_without_attempts"] == audited["retries"] == 1
+    assert audited["application_successes"] == 1 and audited["authority_refusals"] == 0
+    assert (audited["pairs_per_audited_offer"], audited["pairs_per_verified_strict_success"]) == (6, 12)
+    missing = arms["fixed32-reader"]
+    assert missing["queue_ns_p50"] is missing["pairs_per_audited_offer"] is missing["retries"] is None
+
+
 def test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_approval(tmp_path, monkeypatch):
     revision = "a" * 40
     public, registration, truth, _ = crossed_fixture()
