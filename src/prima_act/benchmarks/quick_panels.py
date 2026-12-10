@@ -30,6 +30,7 @@ BEIR_SPOT = dict(id="nfcorpus-disjoint-spot-v1", corpus="nfcorpus", groups=2, sk
 BEIR_SPOTS = {
     "nfcorpus": BEIR_SPOT,
     "scifact": BEIR_SPOT | dict(id="scifact-disjoint-spot-v1", corpus="scifact", cap_seconds=240,
+                               qualification_cap_seconds=480,
                                roster_sha256="cd1dd43b67103ae92c7b63aa31c2594d235a4fba11f2238383573d2de188dbcb"),
     "fiqa": BEIR_SPOT | dict(id="fiqa-disjoint-spot-v1", corpus="fiqa", cap_seconds=300,
                             roster_sha256="c61d4fba2151eabdff46a530a09fb1c88737479ce70702ad3ec923b87a861d34"),

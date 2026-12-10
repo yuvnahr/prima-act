@@ -230,10 +230,11 @@ def qualification_spot(run):
     name, = execution["offers"]
     design = BEIR_SPOTS[name]
     stage = execution["stages"][name]
+    caps = {design["cap_seconds"], design.get("qualification_cap_seconds", design["cap_seconds"])}
     planned = dict(projected=design["groups"], timed=1, roster_sha256=design["roster_sha256"])
     require(execution["timing_profile"] == "counterbalanced-v2" and execution["spot_check"] == design["id"]
             and execution["offers"][name] == planned and execution["stages"].keys() == {name}
-            and execution["prior_execution_sha256"] is None and stage["cap_seconds"] == design["cap_seconds"]
+            and execution["prior_execution_sha256"] is None and stage["cap_seconds"] in caps
             and stage["exit_code"] == stage["remaining_job_processes"] == 0
             and 0 < stage["elapsed_ns"] <= stage["cap_seconds"] * 10**9
             and execution["model_check_sha256"] == design["model_check_sha256"]

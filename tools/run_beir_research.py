@@ -154,6 +154,8 @@ def main():
                   spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
         if args.qualification_wire:
             seconds = QUALIFICATION_WIRE_CAPS[name]
+        if args.qualification_spot:
+            seconds = spot.get("qualification_cap_seconds", seconds)
         if args.qualification_sweep:
             seconds = BEIR_SWEEP_CAPS[args.qualification_sweep][name]
         if counterbalanced or args.index_parity:

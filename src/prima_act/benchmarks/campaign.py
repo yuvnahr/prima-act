@@ -609,7 +609,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
             design = BEIR_SPOTS[name]
             command, reason = beir_sample(root, out, route, inputs, [name],
                                           ["--qualification-spot", "--spot-check", name, "--timing-profile", "counterbalanced-v2"])
-            row.update(command=command, allocated_seconds=design["cap_seconds"] + 45,
+            row.update(command=command, allocated_seconds=design.get("qualification_cap_seconds", design["cap_seconds"]) + 45,
                        status="BLOCKED" if reason else "NOT_RUN", reason=reason,
                        evidence_class="previously exposed disjoint BEIR train spot check",
                        tested_variant={"index": "restored", "query_order": "counterbalanced-v2",

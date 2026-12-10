@@ -154,6 +154,36 @@ def test_reviewed_sample_plan_admits_whole_approved_groups_without_journaling(tm
     assert row["status"] == "BLOCKED" and "independently supplied digest" in row["reason"]
 
 
+def test_scifact_qualification_reserves_the_longer_cap_and_replays_historical_receipts(tmp_path, monkeypatch):
+    from prima_act.benchmarks import beir_audit, campaign
+    from prima_act.wire import encode
+
+    name = "scifact"
+    route = "B04-scifact"
+    design = campaign.BEIR_SPOTS[name]
+    planned = dict(projected=2, timed=1, roster_sha256=design["roster_sha256"])
+    stage = dict(exit_code=0, remaining_job_processes=0, elapsed_ns=NS)
+    execution = dict(offers={name: planned}, stages={name: stage}, timing_profile="counterbalanced-v2",
+                     spot_check=design["id"], prior_execution_sha256=None,
+                     model_check_sha256=design["model_check_sha256"], pilot_sha256=design["pilot_sha256"])
+    write_json(tmp_path / "preflight.json", {"data": str(tmp_path)})
+    monkeypatch.setattr(beir_audit, "verify", lambda *_, **__: dict(
+        queries=2, query_ids_sha256=design["roster_sha256"], metrics={"full100": {"live_queries": 1}}))
+    for cap in (240, 480):
+        stage["cap_seconds"] = cap
+        (tmp_path / "execution.json").write_bytes(encode(execution))
+        assert beir_audit.qualification_spot(tmp_path)["corpus"] == name
+    stage["cap_seconds"] = 481
+    (tmp_path / "execution.json").write_bytes(encode(execution))
+    with pytest.raises(ValueError, match="pinned terminal workload"):
+        beir_audit.qualification_spot(tmp_path)
+
+    monkeypatch.setattr(campaign, "beir_sample", lambda *_: (["beir-spot"], None))
+    plan = qualification_plan(ROOT, tmp_path / "run", {"beir_spots": {"data": tmp_path}}, 600, [route])
+    row, = (row for row in plan["rows"] if row["route"] == route)
+    assert plan["execution_order"] == [route] and row["allocated_seconds"] == 525
+
+
 def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
     from prima_act.benchmarks import campaign
