@@ -114,6 +114,7 @@ VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
 BEIR_SWEEP = "BEIR timing sweep"
+PARTITION_RECEIPTS = {STRESS: "stress-execution.json", BEIR_SWEEP: "qualification-audit.json"}
 LIVE_VERSIONRAG = "Live VersionRAG"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
@@ -772,6 +773,7 @@ def paired_command(paths, args):
 def route_receipt(out, route, variant=None, *, partial=False, independent=True):
     from xml.etree import ElementTree
 
+    verified_units = None
     if route in reviewed_qualification.ROUTES and variant and variant.get("scope") == "reviewed development reservation":
         directory = out / route
         path = reviewed_qualification.verify(directory, route, variant) if independent else directory / "qualification-audit.json"
@@ -870,6 +872,7 @@ def route_receipt(out, route, variant=None, *, partial=False, independent=True):
                 and execution["historical_worker_sha256"] == pins["historical_worker"]
                 and execution["model_check_sha256"] == pins["model_check"] and execution["pilot_sha256"] == pins["pilot"],
                 "BEIR timing scope or audit changed")
+        verified_units = [name for name in variant["corpora"] if name in audit["corpora"]]
     elif route in BEIR_SPOT_ROUTES and (out / route / "qualification-replay.json").is_file():
         folder = out / route
         path = folder / "qualification-replay.json"
@@ -886,7 +889,7 @@ def route_receipt(out, route, variant=None, *, partial=False, independent=True):
         require(matched_replay(out / route, route) == read_json(path.read_bytes()),
                 "matched qualification replay differs from its retained receipt")
     elif route == STRESS and (out / route / "stress-execution.json").is_file():
-        path = verify_stress(out / route, project_root() / CERTIFICATE_REFERENCE, variant)
+        path, verified_units = verify_stress(out / route, project_root() / CERTIFICATE_REFERENCE, variant, partial=partial)
     elif route in CERTIFICATE_ROUTES:
         folder = out / route
         path = folder / "quick-receipt.json"
@@ -965,7 +968,11 @@ def route_receipt(out, route, variant=None, *, partial=False, independent=True):
             require(sorted(case.get("name") for case in cases)
                     == sorted(test for tests in OPERATIONAL_FIXTURES[route].values() for test in tests),
                     "operational fixture roster is incomplete")
-    return dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
+    result = dict(receipt=path.relative_to(out).as_posix(), receipt_sha256=file_hash(path))
+    if partial:
+        require(verified_units is not None, "route has no verified partition receipt")
+        result["verified_units"] = verified_units
+    return result
 
 
 def receipt_status(route, variant=None):
@@ -1036,9 +1043,14 @@ def verify_qualification(root, out, trusted_status_sha256=None):
         keys = ("coverage", "source_entry", "command", "tested_variant", "allocated_seconds", "depends_on", "evidence_class",
                 "stress_level_plan", "blocked_variants", "run_checkout", "execution_manifest_sha256")
         require(all(row.get(key) == planned.get(key) for key in keys), f"qualification planned scope changed: {route}")
-        if row["status"] == "PARTIAL" and route == BEIR_SWEEP and "receipt" in row:
-            require(route_receipt(out, route, row["tested_variant"], partial=True)
-                    == {key: row[key] for key in ("receipt", "receipt_sha256")}, "partial BEIR qualification receipt changed")
+        partition_receipt = row["status"] in {"PARTIAL", "FAILED"} and route in PARTITION_RECEIPTS and "receipt" in row
+        require("verified_units" not in row or partition_receipt, "verified units lack a partial partition receipt")
+        if partition_receipt:
+            require(row["resources"]["remaining_job_processes"] == 0, "partial partition cleanup is unverified")
+            fixed = route_receipt(out, route, row["tested_variant"], partial=True)
+            require(all(fixed[key] == row[key] for key in ("receipt", "receipt_sha256"))
+                    and ("verified_units" not in row or row["verified_units"] == fixed["verified_units"]),
+                    "partial partition qualification receipt changed")
         if row["status"] not in REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
             continue
         require(row["status"] == receipt_status(route, row.get("tested_variant")), f"qualification evidence class is invalid: {route}")
@@ -1110,10 +1122,18 @@ def merge_qualification(root, runs, pins):
                              budget_seconds=status["budget_seconds"], counts=status["counts"], watchdog_sha256=watchdog[0]))
         for row in status["rows"]:
             route, outcome = row["route"], row["status"]
-            if outcome != receipt_status(route, row.get("tested_variant")):
+            variant = row.get("tested_variant")
+            partial = outcome in {"PARTIAL", "FAILED"} and route in PARTITION_RECEIPTS and row.get("verified_units")
+            if partial:
+                units = row["verified_units"]
+                variant = (variant | dict(stress_indices=units) if route == STRESS
+                           else variant | dict(corpora=units, projected=18 * len(units), timed=9 * len(units)))
+            elif outcome != receipt_status(route, variant):
                 continue
-            evidence = dict(status=outcome, session_sha256=pin, receipt_sha256=row["receipt_sha256"],
-                            tested_variant=row.get("tested_variant"))
+            evidence = dict(status="REAL_AUDITED_SAMPLE" if partial else outcome, session_sha256=pin,
+                            receipt_sha256=row["receipt_sha256"], tested_variant=variant)
+            if partial:
+                evidence["terminal_status"] = outcome
             if route not in accepted:
                 accepted[route] = evidence
                 continue
@@ -1289,8 +1309,6 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                     require(usage.get("remaining_job_processes") == 0, "could not verify stage process cleanup")
                     if result is None or result == EXIT_TIMEOUT:
                         row.update(status="PARTIAL", reason="stage deadline or operator stop")
-                        if route == BEIR_SWEEP and (out / route / "qualification-audit.json").is_file():
-                            row.update(**route_receipt(out, route, row["tested_variant"], partial=True))
                         code = EXIT_TIMEOUT
                     elif result != 0:
                         row.update(status="FAILED", reason="nonzero stage exit")
@@ -1299,6 +1317,8 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                     else:
                         variant = row.get("tested_variant")
                         row.update(**route_receipt(out, route, variant, independent=False), status=receipt_status(route, variant))
+                    if result != 0 and route in PARTITION_RECEIPTS and (out / route / PARTITION_RECEIPTS[route]).is_file():
+                        row.update(route_receipt(out, route, row["tested_variant"], partial=True))
                 except (OSError, ValueError, KeyError, ParseError, subprocess.SubprocessError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:

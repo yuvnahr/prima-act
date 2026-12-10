@@ -43,24 +43,35 @@ def checked_indices(indices):
     return indices
 
 
-def verify(out, reference, variant):
+def verify(out, reference, variant, *, partial=False):
     indices = checked_indices(variant["stress_indices"])
-    plan = read(out / "stress-execution.json")
+    path = out / "stress-execution.json"
+    plan = read(path)
     available = levels(reference)
     roster = [available[i] for i in indices]
     rate = read(reference)["historical_schedule"]["service_rate"]
+    completed = plan["completed"]
     require(plan["reference_sha256"] == file_hash(reference) and plan["submitted"] == roster
-            and len(plan["completed"]) == len(roster) and plan["model_check_sha256"] == variant["model_check_sha256"]
+            and (len(completed) <= len(roster) if partial else len(completed) == len(roster))
+            and plan["model_check_sha256"] == variant["model_check_sha256"]
             and plan["engine_assets_sha256"] == variant["engine_assets_sha256"],
             "stress qualification differs from its authorized level and callback roster")
     model = None
-    for layout, result in zip(roster, plan["completed"], strict=True):
+    verified = []
+    for layout, result in zip(roster[:len(completed)], completed, strict=True):
         index = layout["index"]
+        require(result["level"] == index and result["remaining_job_processes"] == 0
+                and type(result["elapsed_ns"]) is int and result["elapsed_ns"] > 0,
+                "stress qualification terminal record differs from its allocated level or cleanup")
+        code = result["exit_code"]
+        if code != 0:
+            require(partial and (code is None or type(code) is int) and "quick_receipt_sha256" not in result,
+                    "unfinished stress level has no admissible completed evidence")
+            continue
         raw = out / f"level-{index:02d}"
         receipt = read(raw / "quick-receipt.json")
         model = receipt["model"] if model is None else model
-        require(result["level"] == index and result["exit_code"] == result["remaining_job_processes"] == 0
-                and 0 < result["elapsed_ns"] <= layout["stage_seconds"] * NS
+        require(type(code) is int and result["elapsed_ns"] <= layout["stage_seconds"] * NS
                 and result["quick_receipt_sha256"] == file_hash(raw / "quick-receipt.json")
                 and receipt["model"] == model and model["device"] == "cuda" and receipt["purpose"] == "development_only"
                 and receipt["comparison"] == "stress" and receipt["offered"] == layout["offers"]
@@ -75,7 +86,8 @@ def verify(out, reference, variant):
                     "stress timing, edit schedule or factor differs from its registered level")
         require(qualification_audit(raw, "stress", model, stress_index=index)["integrity"] == receipt["integrity"],
                 "stress outcomes do not independently replay")
-    return out / "stress-execution.json"
+        verified.append(index)
+    return path, verified
 
 
 def main():

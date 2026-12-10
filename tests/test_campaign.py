@@ -525,7 +525,14 @@ def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path,
             return None
         target = Path(command[command.index("--out") + 1])
         target.mkdir()
-        write_json(target / "quick-receipt.json", {"fixture": True})
+        layout = certificate_stress.levels(schedule)[index]
+        rate = read_json(schedule.read_bytes())["historical_schedule"]["service_rate"]
+        write_json(target / "grid.json", [dict(settings=dict(edits_per_window=0, rate=layout["load"] * rate,
+                                                             deadline_multiple=layout["deadline_multiple"]), events=[])])
+        write_json(target / "qualification-audit.json", {"integrity": True})
+        write_json(target / "quick-receipt.json", dict(model={"device": "cuda"}, purpose="development_only",
+                   comparison="stress", offered=layout["offers"], integrity=True, grid_sha256=file_hash(target / "grid.json"),
+                   qualification_audit_sha256=file_hash(target / "qualification-audit.json")))
         return 0
 
     monkeypatch.setattr(certificate_stress, "run_owned", launch)
@@ -533,6 +540,16 @@ def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path,
     result = read_json((out / "stress-execution.json").read_bytes())
     assert [row["exit_code"] for row in result["completed"]] == [0, None]
     assert result["completed"][0]["quick_receipt_sha256"] == file_hash(out / "level-00/quick-receipt.json")
+    monkeypatch.setattr(certificate_stress, "qualification_audit", lambda *args, **kwargs: {"integrity": True})
+    variant = dict(stress_indices=[0, 2], model_check_sha256=result["model_check_sha256"],
+                   engine_assets_sha256=result["engine_assets_sha256"])
+    assert certificate_stress.verify(out, schedule, variant, partial=True) == (out / "stress-execution.json", [0])
+    with pytest.raises(ValueError, match="unfinished stress level"):
+        certificate_stress.verify(out, schedule, variant)
+    result["completed"][1]["remaining_job_processes"] = 1
+    durable_json(out / "stress-execution.json", result)
+    with pytest.raises(ValueError, match="allocated level or cleanup"):
+        certificate_stress.verify(out, schedule, variant, partial=True)
 
 
 def test_short_followup_selects_only_named_routes_and_preserves_original_roster(tmp_path):
@@ -579,6 +596,17 @@ def test_merge_rejects_overlap_and_source_changes_without_promoting_samples(tmp_
     assert merged["merged_evidence"][stress]["cross_session_variant_parity"]
     assert merged["merged_evidence"][stress]["status"] == "REAL_AUDITED_SAMPLE"
     assert stress not in merged["without_verified_variant_parity"]
+    interrupted = terminal[paths[0]]
+    interrupted["state"] = "interrupted"
+    watchdog = paths[0].with_name(paths[0].name + ".watchdog") / "execution.json"
+    durable_json(watchdog, read_json(watchdog.read_bytes()) | {"exit_code": EXIT_TIMEOUT})
+    prefix = interrupted["rows"][0]
+    prefix.update(status="PARTIAL", verified_units=[0, 2, 4])
+    prefix["tested_variant"]["stress_indices"] = [0, 2, 4, 5]
+    merged = merge_qualification(ROOT, paths, pins)
+    assert merged["sessions"][0]["state"] == "interrupted"
+    assert merged["merged_evidence"][stress]["parts"][0]["terminal_status"] == "PARTIAL"
+    assert merged["merged_evidence"][stress]["cross_session_variant_parity"]
     terminal[paths[1]]["rows"][0]["tested_variant"]["stress_indices"] = [0, 3, 5]
     with pytest.raises(ValueError, match="overlap on completed route"):
         merge_qualification(ROOT, paths, pins)

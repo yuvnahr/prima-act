@@ -113,6 +113,8 @@ To resume qualification after an interruption, retain the SHA-256 of the termina
 
 Repeating the previously authorized `-EnableFiveHour` switch is required when resuming an original budget above 900 seconds. Resuming can finish untouched routes within the original wall budget. An earlier stage failure remains visible in the terminal status and exit code. If the terminal watchdog receipt could not verify cleanup, retain the run and its partial evidence.
 
+For an interrupted BEIR sweep or certificate stress stage with verified cleanup, check `verified_units` after `Verify`. When present, it lists the completed corpora or stress indices whose evidence replayed. Use a fresh scoped follow-up config for the remaining `tested_variant.corpora` or `tested_variant.stress_indices`. The merge credits the verified units separately and retains the original interrupted or failed verdict.
+
 To verify the local CUDA route configuration without starting inference, first capture the worker profile as described in [crossed registration](paired-registration.md). Use the complete previously exposed input from the `final-development-v1` profile and confirm the planned nine-cell sample.
 
 ```powershell
