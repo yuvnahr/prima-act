@@ -79,10 +79,33 @@ jobs:
           $controller = Join-Path $root 'controller/Scripts/python.exe'
           & $controller -m pip install --no-index --find-links $wheels 'tokenizers==0.22.2'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          function Assert-FixtureExit([int]$Code, [string]$Launcher, [string]$Fixture) {
+            if ($Code -eq 0) { return }
+            $failedRun = Get-ChildItem -LiteralPath (Join-Path $root $Launcher) -Directory -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if ($failedRun) {
+              foreach ($relative in @('logs/B00.log', 'logs/B00.stderr.log')) {
+                $log = Join-Path $failedRun.FullName $relative
+                if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
+              }
+              $fixtureRoot = Join-Path $failedRun.FullName $Fixture
+              $commands = Join-Path $fixtureRoot 'commands.json'
+              if (Test-Path -LiteralPath $commands) {
+                $recent = Get-Content -Raw -LiteralPath $commands | ConvertFrom-Json
+                $recent | Select-Object -Last 4 name,exit_code | Format-Table
+                $last = $recent | Select-Object -Last 1
+                foreach ($suffix in @('stdout', 'stderr')) {
+                  $output = Join-Path $fixtureRoot "$($last.name).$suffix"
+                  if (Test-Path -LiteralPath $output) { Get-Content -LiteralPath $output -Tail 60 }
+                }
+              }
+            }
+            exit $Code
+          }
           .\Run-QuickBenchmarks.ps1 -FixturesOnly -BudgetSeconds 840 -ControllerPython $controller -Wheelhouse $wheels -OutputRoot (Join-Path $root 'quick')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Assert-FixtureExit $LASTEXITCODE 'quick' 'B00'
           .\Run-Benchmarks.ps1 -FixturesOnly -WallSeconds 840 -ControllerPython $controller -Wheelhouse $wheels -OutputRoot (Join-Path $root 'sequential')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Assert-FixtureExit $LASTEXITCODE 'sequential' 'fixtures'
           foreach ($launcher in @('quick', 'sequential')) {
             $run = Get-ChildItem -LiteralPath (Join-Path $root $launcher) -Directory | Select-Object -First 1
             $fixture = if ($launcher -eq 'quick') { 'B00' } else { 'fixtures' }
