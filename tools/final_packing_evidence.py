@@ -6,6 +6,7 @@ from shutil import copyfile
 
 from prima_act.benchmarks.data import file_hash, normalize
 from prima_act.benchmarks.musique import musique_report
+from prima_act.benchmarks.serving_v2 import parse_reason
 from prima_act.wire import encode, read_json, require
 
 
@@ -13,7 +14,30 @@ def read(path):
     return read_json(path.read_bytes())
 
 
-def export(root, plan):
+def first_observable_loss(loss, terminal):
+    if not loss["answerable"]:
+        return "not-applicable"
+    if first := loss["first_measurable_loss"]:
+        return first
+    for attempt in terminal["attempts"]:
+        if "packed_records" not in attempt:
+            continue
+        packed = {f"E{key + 1}" for key in attempt["packing"]["selected"]}
+        for reply in attempt["reader"]:
+            decision, incomplete = parse_reason(reply, packed)
+            if incomplete and reply.get("stop") == "token_limit":
+                return "truncated-response"
+            if decision in {"invalid_json", "invalid_schema", "duplicate_labels", "nonexistent_labels"}:
+                return "parse-failure"
+            if decision == "unknown":
+                return "reader-abstention"
+        confirmation = attempt.get("confirmation", {})
+        if any(not check["passed"] for check in confirmation.get("observations", ())):
+            return "verification-rejection"
+    return "unknown"
+
+
+def export(root, plan, *, diagnostics=False):
     live = read(root / "execution.json")
     recorded = read(root / "report.json")
     frozen = read(plan)
@@ -62,6 +86,8 @@ def export(root, plan):
                 substantive_proposals=sum(a["substantive_proposals"] for a in loss["attempts"]),
                 reader_calls=terminal["used"].get("reader_calls", 0), reader_cuda_ns=sum(row["cuda_stream_ns"] for row in costs),
                 prompt_tokens=max((a["prompt_tokens"] or 0 for a in loss["attempts"]), default=0)))
+            if diagnostics:
+                offers[-1]["first_observable_loss"] = first_observable_loss(loss, terminal)
         arms.append(dict(arm=key, metrics=metrics, offers=offers, receipt_sha256=row["receipt_sha256"]))
     require(chosen is not None, "empty packing comparison")
     oracle = recorded["oracle_context"]
@@ -77,7 +103,7 @@ def export(root, plan):
                      correct=isinstance(result, str) and normalize(result) in {normalize(answerable["answer"]),
                                                                              *map(normalize, answerable.get("answer_aliases", []))},
                      substantive=isinstance(result, str) and result.strip() not in ("", "UNKNOWN"))
-    return dict(schema=1, scope="one already-exposed controlled train group", purpose="development_only",
+    return dict(schema=2 if diagnostics else 1, scope="one already-exposed controlled train group", purpose="development_only",
                 status="complete", model_wall_ns=live["elapsed_ns"], source_revision=live["source_revision"],
                 execution_sha256=live["execution_sha256"], arms=arms, offline_gold_diagnostic=value)
 
@@ -115,6 +141,7 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--published-observations", type=Path)
     parser.add_argument("--verify-audit", action="store_true")
+    parser.add_argument("--diagnostics", action="store_true", help="write optional first-observable-loss fields")
     args = parser.parse_args()
     if args.verify_audit:
         require(encode(export(args.run, args.execution_plan)) == (args.run / "qualification-audit.json").read_bytes(),
@@ -124,7 +151,7 @@ def main():
         qualification(args.run, args.execution_plan, args.published_observations, args.out)
         return
     require(args.out is not None, "packing projection needs an output path")
-    payload = encode(export(args.run, args.execution_plan))
+    payload = encode(export(args.run, args.execution_plan, diagnostics=args.diagnostics))
     with args.out.open("xb") as stream:
         stream.write(payload)
 
