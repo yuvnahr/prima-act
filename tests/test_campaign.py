@@ -357,6 +357,10 @@ def test_development_samples_pin_callback_and_admit_only_whole_cohorts(tmp_path)
     paths = {"development_samples": inputs}
     rows = {row["route"]: row for row in qualification_plan(root, tmp_path, paths, 900)["rows"]}
     assert rows["B02"]["status"] == "OMITTED_BUDGET" and rows["B02"]["tested_variant"]["histories"] == 3
+    b02 = qualification_plan(root, tmp_path, paths, 6100, ["B02"])
+    assert b02["execution_order"] == ["B02"] and rows["B02"]["allocated_seconds"] == 5400
+    drift = next(row for row in rows.values() if row["route"] == "certificate-dev-v1-drift")
+    assert drift["allocated_seconds"] == 750
     command = rows["Calibration"]["command"]
     assert command[3:5] == ["prima_act.benchmarks.quick_work", "Calibration"]
     assert command[command.index("--count") + 1] == "4"

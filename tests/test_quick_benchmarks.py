@@ -267,6 +267,32 @@ def test_direct_development_cli_cannot_take_approval_only_from_preflight(tmp_pat
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize("unit", ["drift", "depth"])
+def test_certificate_cli_disables_shared_cache_for_drift_only(tmp_path, monkeypatch, unit):
+    from contextlib import nullcontext
+    from prima_act.benchmarks import certificate_panel, quick_work
+
+    cache = tmp_path / "embedding-cache"
+    check = tmp_path / "model-check.json"
+    provenance = {"device": "cuda"}
+    write_json(check, dict(status="model_callbacks_verified", model=provenance, attempts=[{"stages_ns": {}}]))
+    monkeypatch.setattr(sys, "argv", [
+        "quick_work", PANEL, "--certificate-unit", unit, "--profile", V2, "--embedding-cache", str(cache),
+        "--out", str(tmp_path / "out"), "--development", str(tmp_path), "--model-check", str(check),
+        "--models", "unused", "--worker-python", "unused", "--device", "cuda",
+    ])
+    monkeypatch.setattr(quick_work, "serving_worker", lambda *_: nullcontext(SimpleNamespace(provenance=provenance)))
+    monkeypatch.setattr(quick_work, "Native", lambda _: None)
+
+    def run_panel(out, development, design, serving, selected, **kwargs):
+        assert selected == unit
+        assert serving.embedding_cache == (None if unit == "drift" else cache)
+        return {}
+
+    monkeypatch.setattr(certificate_panel, "run_panel", run_panel)
+    quick_work.main()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows Job Object integration")
 def test_owned_process_reaps_the_tree_on_a_stop_request(tmp_path):
     stop = tmp_path / "stop-requested"

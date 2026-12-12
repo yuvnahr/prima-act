@@ -363,6 +363,8 @@ def development_sample(root, out, route, inputs, seconds, *, stress_indices=()):
 
 def certificate_allocation(root, route):
     unit = CERTIFICATE_ROUTES[route]
+    if unit == "drift":
+        return 750
     if unit == "depth":
         # Four arms at the largest observed cell wall, plus cold setup and headroom.
         return ceil((4 * 162.140 + 100) * 1.2 + 25)
@@ -466,7 +468,7 @@ def qualification_plan(root, out, paths, budget, routes=()):
             row.update(depends_on="B00", reason="independent scoring shares the B00 install and fixture receipt",
                        evidence_class="shipped fixtures", allocated_seconds=0)
         elif route in DEVELOPMENT_SAMPLES and (inputs := paths.get("development_samples")):
-            seconds = allocation(forecast(prior[route], {}))
+            seconds = 5400 if route == "B02" else allocation(forecast(prior[route], {}))
             command, reason = development_sample(root, out, route, inputs, seconds)
             variants = {
                 "B02": {"policy": ["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"],

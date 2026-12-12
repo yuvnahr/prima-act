@@ -350,7 +350,9 @@ def main():
         if args.card.startswith("B04-") or args.card == "Calibration":
             result = run_calibration(args, worker) if args.card == "Calibration" else run_panel(args, worker, None, None)
         else:
-            serving = Serving(worker, Native(args.library), embedding_cache=args.embedding_cache if args.profile == V2 else None)
+            # The drift arms deliberately lack serving-v2 and audit uncached canonical setup.
+            cache = args.embedding_cache if args.profile == V2 and args.certificate_unit != "drift" else None
+            serving = Serving(worker, Native(args.library), embedding_cache=cache)
             if args.card == "Model":
                 result = model_check(args.development / "baseline", args.out, serving, cpu_readiness=args.cpu_readiness)
             elif args.card == "B02":
