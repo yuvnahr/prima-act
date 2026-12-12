@@ -1,5 +1,7 @@
 # PRIMA-ACT
 
+**12 December 2026** · [Local qualification, five-hour comparison and Google Cloud readiness review](benchmark-readiness/20261212-local-qualification/). All 44 configured families supplied some evidence. The full campaign remains blocked.
+
 Start with the [research verification and benchmark handoff](docs/final-benchmark-runbook.md) for historical reproduction, bounded development, independent estimation and authorized confirmation. The [claims register](docs/research-question-and-claims.md) defines each endpoint and its evidence requirements.
 
 For a fresh Windows development setup or a collaborator's overnight run,
