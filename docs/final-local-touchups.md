@@ -28,7 +28,7 @@ The qualification session reserves `min(600, max(2, budget_seconds // 10))` seco
 
 Named operations price bundled work from the independently approved cap after the existing finalization reserve and a bounded preflight allowance of up to 15 s. A tighter allocation can defer before the custody reservation. The separately registered Phase D block allowance derives from the scheduled windows with headroom and the cold startup budget.
 
-The original main session used 7,036.72 of 18,000 seconds before the stage failure. The frozen 18,000 s preview admitted 38, deferred five, blocked the paired profile and excluded live VersionRAG. It estimated 44,110.28 executable seconds and 26,896 additional executable seconds. The [engineering receipt](../benchmark-readiness/20261212-local-qualification/engineering.json), [route ledger](../benchmark-readiness/20261212-local-qualification/qualification.json) and [pilot receipt](../benchmark-readiness/20261212-local-qualification/pilot.json) preserve these observations. Current previews must be read with their own profile and source refusals.
+The original main session used 7,036.72 of 18,000 seconds before the stage failure. The current plan reproduced the frozen preview with 38 admitted families, five budget deferrals, a paired reprofile blocker and live VersionRAG outside scope. The nominal executable workload was 44,110.28 s with 26,896 additional executable seconds. Follow-ups needed 10,651 s for depth, stress and packing, 872 s for wire parity and 16,705 s for BEIR timing. The two frozen checkouts required process-local Git trust because they were created by the sandbox account. Their source and asset pins still verified. The [engineering receipt](../benchmark-readiness/20261212-local-qualification/engineering.json), [route ledger](../benchmark-readiness/20261212-local-qualification/qualification.json) and [pilot receipt](../benchmark-readiness/20261212-local-qualification/pilot.json) preserve the historical observations.
 
 ## Development diagnostics
 
@@ -43,7 +43,17 @@ The [compact cells](../benchmark-readiness/20261212-local-qualification/cells.js
 | 4 | 0 | 8 | 3 | 1 | 0 | 0 |
 | 5 | 0 | 2 | 4 | 5 | 0 | 1 |
 
-Optimized C's closest result had 152.274125 ms of positive slack. Across its three verified core offers, queue time was 0.001043 s, reader wall 117.064 s, reader CUDA 117.047 s, reranking 0.393 s, retry attempts 29.391 s and terminal wall 118.151 s. Exclusive verification was bounded to 0.201–0.204 s. The paid alternate floor exceeded all three offer windows and caused one recorded slack denial. The diagnostic keeps CUDA separate, and retry wall includes constituent work. Verification bounds account for possible nested reader and pack time. These columns cannot be added to obtain terminal wall.
+The saved core offers gave these totals in seconds for three offers per arm. The last column is the smallest signed slack to the decision sample. The diagnostic keeps CUDA separate, and retry wall includes constituent work. Verification bounds account for possible nested reader and pack time. These columns cannot be added to obtain terminal wall.
+
+| Core arm | First queue | Reader wall | Reader CUDA | Rerank wall | Retry attempt wall | Exclusive verification | Terminal wall | Minimum signed slack |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B-legacy | .001201 | 244.052 | 230.097 | 1.638 | 58.764 | .885 | 247.485 | −55.223 |
+| B-optimized | .001611 | 113.098 | 113.081 | 1.562 | 29.576 | .219 | 115.534 | −.542 |
+| B-strictReuse | .001115 | 84.230 | 84.216 | 1.075 | .129 | .220 | 86.009 | +29.065 |
+| C-legacy | .000802 | 178.035 | 178.013 | .346 | 0 | .262 | 179.013 | −3.240 |
+| C-optimized | .001043 | 117.064 | 117.047 | .393 | 29.391 | .201–.204 | 118.151 | +.152274125 |
+
+The paid alternate floor exceeded all three optimized C offer windows, with one recorded slack denial. The trace audit covered all 14 saved panels and partitions in 4.88 s. The original and new grid records carry reader floors of 34,711,776,000 and 74,279,525,600 ns respectively.
 
 The [retrieval tables](../benchmark-readiness/20261212-local-qualification/retrieval.json) retain dense, fixed32, full100 and the registered adaptive controls. Each corpus contributes 18 quality projections and nine timed queries across nine arms. All 243 timed executions completed with zero replay mismatches. Compare projected quality and timed latency using their respective denominators.
 
@@ -73,6 +83,8 @@ ctest --test-dir build --output-on-failure
 
 Supply `--panel $privateCapture $privateCorpus` for each sealed wall-clock certificate panel. Add `--diagnostics` to `tools/final_packing_evidence.py` with `--run $privateCapture --execution-plan $frozenPlan --out $newProjection` for the new packing projection. The original packing verifier still reproduces its original bytes. Keep paths, traces, prompts and custody data private.
 
+The Release build used GNU UCRT64 15.2.0. The rebuilt DLL passed both ABI smoke calls at SHA-256 `dd9e4d252b7f9459e654aa75211d8abe56efac9ba9ebce6a70081663de9d5ecc`. Both CTest cases passed in 0.93 s after configuring CMake with the venv interpreter. An earlier CTest attempt used the base interpreter and failed Python parity because it lacked `tokenizers`. The sandbox could not start the pinned Python executable. The host completed the offline suite, 13 source checks and both public verifiers. The bounded guarded-simulation check passed in 8.59 s. An intervening collection error and a too-short synthetic custody fixture were corrected and rerun. The synthetic stall and unsealed evidence checks retained their failure conditions.
+
 Changes are in the benchmark campaign, watchdog, named-operation, paired, quick, native preflight and BEIR and stress launchers. The fixture gate and operator config tool call the shared probe. Diagnostic outputs come from `tools/final_local_diagnostics.py` and `tools/final_packing_evidence.py`. Coverage comes from `tests/test_local_touchups.py`, `tests/test_local_diagnostics.py` and the campaign, named-operation, paired, certificate, model transport and quick benchmark suites.
 
 ## Example for Goal 2
@@ -89,5 +101,12 @@ Use existing route and variant IDs. The space thresholds below illustrate how a 
 ## VM qualification and no-go conditions
 
 Rebuild and pin the release on the exact target VM. Capture a short startup profile for its source, controller, worker, native binary, manifest and device. Compare one complete bounded workload's cold and warm startup, peak bytes and stop margin in a separately approved window. Exercise cancellation and verify zero descendants, restore sealed artifacts after reboot, and check independent replay on a distinct host. Retain private outputs and checksums independently.
+
+After that short window is approved, the profile and next rehearsal preview use these commands.
+
+```powershell
+& $controller -m prima_act.benchmarks.paired_registration profile --worker-python $workerPython --models $models --library $library --device cuda --out $profileOut
+& $controller tools/rehearse_local_paired.py --development $exposedDevelopment --profile (Join-Path $profileOut 'profile.json') --worker-python $workerPython --models $models --library $library --out $newPrivateSample --seconds 1200 --plan-only
+```
 
 Hold the campaign if the probe or source bindings differ, disk or custody checks fail, an intact unit cannot fit before the provider stop, cleanup is unverified, or the target profile is missing or stale. Local evidence leaves data eligibility, independent truth and review, exposure reconciliation, phase authorization, and VM cost and resource verification open.

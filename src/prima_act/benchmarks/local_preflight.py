@@ -7,8 +7,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from ..wire import require
-from .data import file_hash
+from prima_act.wire import require
+from prima_act.benchmarks.data import file_hash
 
 
 OUTPUT_MINIMUM = "PRIMA_CAMPAIGN_MINIMUM_OUTPUT_BYTES"
@@ -16,7 +16,8 @@ OUTPUT_MINIMUM = "PRIMA_CAMPAIGN_MINIMUM_OUTPUT_BYTES"
 
 def native_probe(library, root, *, env=None, timeout=10):
     # Loading a stale or incompatible binary can terminate the interpreter.
-    command = [sys.executable, "-B", "-m", "prima_act.benchmarks.local_preflight"]
+    # Run this script with the selected checkout's imports, including frozen pre-probe checkouts.
+    command = [sys.executable, "-B", str(Path(__file__).resolve())]
     if library is not None:
         command.append(str(library))
     try:
@@ -59,17 +60,18 @@ def storage_probe(out, minimum=None, *, cache=False):
 
 
 def main():
-    from ..native import Native, Usage
+    from prima_act.native import Native, Usage
 
     native = Native(sys.argv[1] if len(sys.argv) > 1 else None)
-    pin = file_hash(native.path)
+    selected = Path(native.lib._name).resolve()
+    pin = file_hash(selected)
     for kwargs in ({}, {"supply": lambda _: None}):
         result = native.confirm(b"fixture", b"{}", [], [b'"diagnostic"'], [b'"final"'],
                                 dict.fromkeys(Usage.keys, 1000), False, lambda *_: 0, **kwargs)
         require(result["approved"] and result["used"]["work"] == 4,
                 "native confirmation returned an incompatible result")
-    require(file_hash(native.path) == pin, "native library changed during the probe")
-    print(json.dumps(dict(path=str(native.path), sha256=pin)))
+    require(file_hash(selected) == pin, "native library changed during the probe")
+    print(json.dumps(dict(path=str(selected), sha256=pin)))
 
 
 if __name__ == "__main__":

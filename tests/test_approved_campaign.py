@@ -40,7 +40,7 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
 
     anchor = tmp_path / "custody"
     anchor.mkdir()
-    options = dict(worker_python="worker.exe", models="models.json", library=str(Native().path), prepared="prepared",
+    options = dict(worker_python="worker.exe", models="models.json", library=Native().lib._name, prepared="prepared",
                    registration="registration.json", device="cuda", study_attestation="attestation.json",
                    study_attestation_sha256="a" * 64, execution_anchor=anchor.name)
     identity = dict(revision="b" * 40, host_sha256="d" * 64, controller_sha256="e" * 64)
