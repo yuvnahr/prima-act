@@ -1,0 +1,13 @@
+{
+  "campaign-plan.json": "8d38f701aa88fe0ed0296e66bfa112443f87f50ffd1e12eaf3ceca7c76d5ae0d",
+  "cells.json": "858e7c8dc7d75501f927825b016e80008fce181e5ce6dd2d8db8567b41facdd7",
+  "comparison.json": "bfcce8a7f270b3e1299d7f63e1097d4898ed56b9a7cf6c7db35651ca3791b3ac",
+  "cross-checks.json": "73af1ff94caf583f0b6a9f2bb06c0dd71bbf1e6350e6da5ce6f5d0c0a8a15a59",
+  "development.json": "78113b6c9df7215c5f451501eb42231b833232cd1b92f127585b125f8ef370ea",
+  "engineering.json": "ad0e46981d79cbbe4d4accbea8ac75512c7d6a1c838a8f86c0b24f1192cb050b",
+  "local-checks.json": "72a5be8260063820722b260bc8c85046d94858773eeb4a4db43a1bbd0179c80f",
+  "pilot.json": "6ca058e6f0e995ebb48d1c90bd4a78884100355f646eb81e6709157710c1bdca",
+  "qualification.json": "a5c0fd1fb966e335352fabe786a32c6e412406a0be5668ecfd4e870bd1dfbf29",
+  "retrieval.json": "1e1a16a0b8e9880138def9c65cf0317c8ea4e53ce692642380f014cb604cad3a",
+  "software.json": "5a0e49cb5a5ee6966d37e99fe8a842f4a5ded8d6c4f512211df65e4a4288a88d"
+}

@@ -1,0 +1,5009 @@
+{
+  "panels": {
+    "admission": [
+      {
+        "arm": "C-cert100",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 1046875000,
+          "generate_cpu_ns": 24906250000,
+          "reader_cuda_stream_ns": 29468109375,
+          "rerank_cpu_ns": 640625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041643100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 18971200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 20065300,
+        "key": "00-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 311700,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 48,
+          "pairs": 32,
+          "primitives": 1,
+          "reader_calls": 1,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "ae0b4718eb2d358fcd05eae2ee0a38309dd145e07a1169b7d4086ec0fa37836b",
+        "status": "complete/audited",
+        "terminal_p50_ns": 45417690900,
+        "terminal_p95_ns": 45417690900
+      },
+      {
+        "arm": "C-admission",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 171875000,
+          "generate_cpu_ns": 13218750000,
+          "reader_cuda_stream_ns": 29712810547,
+          "rerank_cpu_ns": 375000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041854900,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 26948200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 28315500,
+        "key": "00-C-admission",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 329000,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 48,
+          "pairs": 32,
+          "primitives": 1,
+          "reader_calls": 1,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "561d32057fdb836ed0c1527b4952f505ee8e2e09607e8d5170ad5ef81e3c9f76",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29926578200,
+        "terminal_p95_ns": 29926578200
+      }
+    ],
+    "core": [
+      {
+        "arm": "B-legacy",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 1000000000,
+          "entailment_cpu_ns": 1281250000,
+          "generate_cpu_ns": 36703125000,
+          "rank_cpu_ns": 125000000,
+          "reader_cuda_stream_ns": 58182734376,
+          "rerank_cpu_ns": 1859375000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 73786653800,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 1103225200,
+        "key": "00-B-legacy",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 364000,
+        "resources": {
+          "applications": 0,
+          "bytes": 1263,
+          "output_tokens": 90,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "4487456d34e6d4f2b82a6a26d95d58bdedaca84049cc155dee518b4a46b4554e",
+        "status": "complete/audited",
+        "terminal_p50_ns": 73784983100,
+        "terminal_p95_ns": 73784983100
+      },
+      {
+        "arm": "C-legacy",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 250000000,
+          "entailment_cpu_ns": 375000000,
+          "generate_cpu_ns": 25453125000,
+          "rank_cpu_ns": 62500000,
+          "reader_cuda_stream_ns": 57926435547,
+          "rerank_cpu_ns": 484375000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041796000,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 862600,
+        "key": "00-C-legacy",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 296300,
+        "resources": {
+          "applications": 0,
+          "bytes": 1263,
+          "output_tokens": 90,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "de92c69d7284d684cea7faaef80ee01c960a29f1b51a22cfd8d5095c3a2569e5",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58296019800,
+        "terminal_p95_ns": 58296019800
+      },
+      {
+        "arm": "B-optimized",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 171875000,
+          "count_cpu_ns": 203125000,
+          "entailment_cpu_ns": 218750000,
+          "generate_cpu_ns": 13046875000,
+          "reader_cuda_stream_ns": 28926353516,
+          "rerank_cpu_ns": 1687500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042304000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 24272800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 24454700,
+        "key": "00-B-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 450600,
+        "resources": {
+          "applications": 0,
+          "bytes": 1263,
+          "output_tokens": 45,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "9bf191144ab96d2b04471d1fcb83d0203c6fcbbdff7ac5f1054d850ce57a006c",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29708139700,
+        "terminal_p95_ns": 29708139700
+      },
+      {
+        "arm": "C-optimized",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 250000000,
+          "entailment_cpu_ns": 187500000,
+          "generate_cpu_ns": 13031250000,
+          "reader_cuda_stream_ns": 29119105469,
+          "rerank_cpu_ns": 406250000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042131600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13087200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13770800,
+        "key": "00-C-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 315100,
+        "resources": {
+          "applications": 0,
+          "bytes": 1263,
+          "output_tokens": 45,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "ecf3554cf6e51a0834e8d34c5b62595001e7dcdf21ded4e4cb841542aa732e85",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29430560900,
+        "terminal_p95_ns": 29430560900
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 218750000,
+          "entailment_cpu_ns": 296875000,
+          "generate_cpu_ns": 12750000000,
+          "reader_cuda_stream_ns": 29180068359,
+          "rerank_cpu_ns": 1437500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041856100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13319200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14025900,
+        "key": "00-B-strictReuse",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 496900,
+        "resources": {
+          "applications": 0,
+          "bytes": 1263,
+          "output_tokens": 45,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "016e39f41a60d42c934eb099c71952b0c683aa3deff621baf7c1767523c19390",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29780089300,
+        "terminal_p95_ns": 29780089300
+      },
+      {
+        "arm": "B-optimized",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 296875000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 578125000,
+          "generate_cpu_ns": 26359375000,
+          "reader_cuda_stream_ns": 58435789063,
+          "rerank_cpu_ns": 3078125000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 59585314500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12409100,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13080800,
+        "key": "01-B-optimized",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 304600,
+        "resources": {
+          "applications": 0,
+          "bytes": 2538,
+          "output_tokens": 94,
+          "pairs": 200,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "b7c2c37cc6cf7e7fdb646bcc6eee193c3b102fcf66eb9495ff2d33268cdceeec",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59583534700,
+        "terminal_p95_ns": 59583534700
+      },
+      {
+        "arm": "C-optimized",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 312500000,
+          "count_cpu_ns": 343750000,
+          "entailment_cpu_ns": 562500000,
+          "generate_cpu_ns": 26500000000,
+          "reader_cuda_stream_ns": 58320365234,
+          "rerank_cpu_ns": 781250000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041846800,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 14865200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15820000,
+        "key": "01-C-optimized",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 179200,
+        "resources": {
+          "applications": 0,
+          "bytes": 2538,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "70c07e295a6d0ba31816bdac435e1e2d5c19b5969fd907055e6fda9ac133a0a5",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58889298300,
+        "terminal_p95_ns": 58889298300
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 218750000,
+          "count_cpu_ns": 234375000,
+          "entailment_cpu_ns": 562500000,
+          "generate_cpu_ns": 13171875000,
+          "reader_cuda_stream_ns": 29335845703,
+          "rerank_cpu_ns": 1250000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042079600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 21585200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 22905100,
+        "key": "01-B-strictReuse",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 401100,
+        "resources": {
+          "applications": 0,
+          "bytes": 2538,
+          "output_tokens": 47,
+          "pairs": 100,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 100,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "bf2e232e8705e873960f00e89c8a3debd065ee1bd9d97b10babd87f6005f0781",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29976958900,
+        "terminal_p95_ns": 29976958900
+      },
+      {
+        "arm": "B-legacy",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 218750000,
+          "entailment_cpu_ns": 218750000,
+          "generate_cpu_ns": 38750000000,
+          "rank_cpu_ns": 187500000,
+          "reader_cuda_stream_ns": 58816558594,
+          "rerank_cpu_ns": 1609375000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 59437473700,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2225300,
+        "key": "01-B-legacy",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 405500,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 94,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "a403197d3675de932f6f1dbe046f6a825456a2d278fb73098decf590a9d86532",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59435499800,
+        "terminal_p95_ns": 59435499800
+      },
+      {
+        "arm": "C-legacy",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 187500000,
+          "entailment_cpu_ns": 375000000,
+          "generate_cpu_ns": 35734375000,
+          "rank_cpu_ns": 125000000,
+          "reader_cuda_stream_ns": 61982833984,
+          "rerank_cpu_ns": 375000000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 62286358000,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 801800,
+        "key": "01-C-legacy",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 259300,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 94,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "11472f87049921a09db87c02b92b9aa7b2ef29fe203ef42b168f3a3c5f7e5fef",
+        "status": "complete/audited",
+        "terminal_p50_ns": 62283746800,
+        "terminal_p95_ns": 62283746800
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 125000000,
+          "count_cpu_ns": 218750000,
+          "generate_cpu_ns": 9671875000,
+          "reader_cuda_stream_ns": 25699619141,
+          "rerank_cpu_ns": 1546875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041657400,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 17329700,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 17511500,
+        "key": "02-B-strictReuse",
+        "observed_edits": 2,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 216700,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 21,
+          "pairs": 100,
+          "primitives": 1,
+          "reader_calls": 1,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 2,
+        "score_sha256": "ee40180348bcd7e3fdd880d96873cde3b292de3ba929ad6f43a0f4e6edc9d5e9",
+        "status": "complete/audited",
+        "terminal_p50_ns": 26251946500,
+        "terminal_p95_ns": 26251946500
+      },
+      {
+        "arm": "B-legacy",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 453125000,
+          "entailment_cpu_ns": 531250000,
+          "generate_cpu_ns": 48093750000,
+          "index_cpu_ns": 62500000,
+          "rank_cpu_ns": 78125000,
+          "reader_cuda_stream_ns": 113098062500,
+          "rerank_cpu_ns": 2984375000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 114266687700,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 1306900,
+        "key": "02-B-legacy",
+        "observed_edits": 2,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 431500,
+        "resources": {
+          "applications": 2,
+          "bytes": 4809,
+          "output_tokens": 157,
+          "pairs": 200,
+          "primitives": 10,
+          "reader_calls": 4,
+          "verifications": 6,
+          "work": 20
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 2,
+        "score_sha256": "68a97d30341cab8204878977a6943ae781c4002762a24eb4c7607f2e4b72a2bc",
+        "status": "complete/audited",
+        "terminal_p50_ns": 114264574200,
+        "terminal_p95_ns": 114264574200
+      },
+      {
+        "arm": "C-legacy",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 26031250000,
+          "rank_cpu_ns": 62500000,
+          "reader_cuda_stream_ns": 58103992187,
+          "rerank_cpu_ns": 437500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042107100,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 713000,
+        "key": "02-C-legacy",
+        "observed_edits": 2,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 246400,
+        "resources": {
+          "applications": 1,
+          "bytes": 2615,
+          "output_tokens": 94,
+          "pairs": 32,
+          "primitives": 6,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 2,
+        "score_sha256": "287e55ac044e0916a0579a22fd4cca5626242b88b242cdfcc65d7457dc368ce6",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58432988400,
+        "terminal_p95_ns": 58432988400
+      },
+      {
+        "arm": "B-optimized",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 265625000,
+          "generate_cpu_ns": 9828125000,
+          "reader_cuda_stream_ns": 25718763672,
+          "rerank_cpu_ns": 1546875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042052600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 23357900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 23591600,
+        "key": "02-B-optimized",
+        "observed_edits": 2,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 856000,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 21,
+          "pairs": 100,
+          "primitives": 1,
+          "reader_calls": 1,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 2,
+        "score_sha256": "018f41b9935f9a1c71fbbbb3ddfa802f1dbe26fbc20a8e0404a8286059d7a32c",
+        "status": "complete/audited",
+        "terminal_p50_ns": 26242246600,
+        "terminal_p95_ns": 26242246600
+      },
+      {
+        "arm": "C-optimized",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 46875000,
+          "count_cpu_ns": 171875000,
+          "generate_cpu_ns": 13328125000,
+          "reader_cuda_stream_ns": 29607417969,
+          "rerank_cpu_ns": 250000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042098100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12990500,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14065200,
+        "key": "02-C-optimized",
+        "observed_edits": 2,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 548600,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 48,
+          "pairs": 32,
+          "primitives": 1,
+          "reader_calls": 1,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 2,
+        "score_sha256": "e0e59ccbfbfcb0da674dc7d2e5a95607e2a38455091388a231b397cb4d06d02f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29830777100,
+        "terminal_p95_ns": 29830777100
+      }
+    ],
+    "corpus": [
+      {
+        "arm": "B-optimized",
+        "block": "size100",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2218750000,
+          "count_cpu_ns": 1000000000,
+          "entailment_cpu_ns": 1296875000,
+          "generate_cpu_ns": 19390625000,
+          "reader_cuda_stream_ns": 11962142578,
+          "rerank_cpu_ns": 1312500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042120300,
+        "embedding_cache": {
+          "document_encodes": 100,
+          "hit": false,
+          "identity": "66c8a128a26d432db4d1c7e3f7a4237e38e5d39095b6d2ee1bd0c133121d04cd",
+          "reason": "new_shard",
+          "schema": 1,
+          "setup_ns": 2517659900,
+          "stored_bytes": 219167,
+          "vector_sha256": "920c498df726a296c0e1d7a5c7f99f2a7b9e79b819f7b0dfbed97a6ed60082c2"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2517762700,
+        "key": "size100-B-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 550700,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 44,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "7e7c09a7d1da8cc23474ddea701e41f46fc9b81ddbd3a1d3e174fc1e03e5516f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29003564500,
+        "terminal_p95_ns": 29003564500
+      },
+      {
+        "arm": "C-optimized",
+        "block": "size100",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 15625000,
+          "count_cpu_ns": 15625000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 8031250000,
+          "reader_cuda_stream_ns": 11939745117,
+          "rerank_cpu_ns": 312500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041988500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "66c8a128a26d432db4d1c7e3f7a4237e38e5d39095b6d2ee1bd0c133121d04cd",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 20890600,
+          "stored_bytes": 0,
+          "vector_sha256": "920c498df726a296c0e1d7a5c7f99f2a7b9e79b819f7b0dfbed97a6ed60082c2"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 21570500,
+        "key": "size100-C-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 547600,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 44,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "a6f1e99a8455fc095f582bb8b3e0dbd1006af4c9e3add6c791a0caa235e13fde",
+        "status": "complete/audited",
+        "terminal_p50_ns": 12153435700,
+        "terminal_p95_ns": 12153435700
+      },
+      {
+        "arm": "C-optimized",
+        "block": "size131",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 46875000,
+          "entailment_cpu_ns": 218750000,
+          "generate_cpu_ns": 8671875000,
+          "reader_cuda_stream_ns": 14523954102,
+          "rerank_cpu_ns": 375000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041704700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 15150100,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15976800,
+        "key": "size131-C-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 465200,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 44,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "990148f32d50e78abf02d28c5f16fbb5251019922aca1ad41a6280ae58f3aa56",
+        "status": "complete/audited",
+        "terminal_p50_ns": 14752479400,
+        "terminal_p95_ns": 14752479400
+      },
+      {
+        "arm": "B-optimized",
+        "block": "size131",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 46875000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 8718750000,
+          "reader_cuda_stream_ns": 14508718750,
+          "rerank_cpu_ns": 1046875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042311600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 24068200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 25347500,
+        "key": "size131-B-optimized",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 538000,
+        "resources": {
+          "applications": 0,
+          "bytes": 1269,
+          "output_tokens": 44,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "8cbffd716600ee21ba25dee557e772a14229fe8cc4fe8cab73c2c1ca4300ca3b",
+        "status": "complete/audited",
+        "terminal_p50_ns": 14909227100,
+        "terminal_p95_ns": 14909227100
+      }
+    ],
+    "dedicated": [
+      {
+        "arm": "restart",
+        "block": "separating",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2312500000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 625000000,
+          "generate_cpu_ns": 26609375000,
+          "reader_cuda_stream_ns": 58647085937,
+          "rerank_cpu_ns": 687500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59178440700,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2227847300,
+        "key": "separating-restart",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 489100,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "c847dbfc71af632fb80135f7de6d59722241e86baeefc4b47232dee091ba3035",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59176530300,
+        "terminal_p95_ns": 59176530300
+      },
+      {
+        "arm": "coupled",
+        "block": "separating",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2718750000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 406250000,
+          "generate_cpu_ns": 26671875000,
+          "reader_cuda_stream_ns": 58497406250,
+          "rerank_cpu_ns": 718750000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58963778100,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2203030900,
+        "key": "separating-coupled",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 761900,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "4b7b0ba2b2e7528bb31e1d7e72164d6b20903fad6d066db6e04ed774e5bd4280",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58961926500,
+        "terminal_p95_ns": 58961926500
+      },
+      {
+        "arm": "independent",
+        "block": "separating",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2812500000,
+          "count_cpu_ns": 93750000,
+          "entailment_cpu_ns": 500000000,
+          "generate_cpu_ns": 13500000000,
+          "reader_cuda_stream_ns": 29406884766,
+          "rerank_cpu_ns": 625000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29881992000,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2241076700,
+        "key": "separating-independent",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 446500,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 47,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "daeddd5cb8ec04140822fcf33095ae237608166160d6dd1d4ff4687e6f668268",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29879845200,
+        "terminal_p95_ns": 29879845200
+      },
+      {
+        "arm": "reader",
+        "block": "separating",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2718750000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 531250000,
+          "generate_cpu_ns": 13265625000,
+          "reader_cuda_stream_ns": 29386664062,
+          "rerank_cpu_ns": 640625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29878014600,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2205745500,
+        "key": "separating-reader",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 437800,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 47,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "24144d2d107a4e21846bf97a1f705f9aadfd171441d7df0f4ab10d6533f3afbf",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29876155700,
+        "terminal_p95_ns": 29876155700
+      },
+      {
+        "arm": "retrieval",
+        "block": "separating",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2718750000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 484375000,
+          "generate_cpu_ns": 26625000000,
+          "reader_cuda_stream_ns": 58567128906,
+          "rerank_cpu_ns": 640625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59028604000,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2234071300,
+        "key": "separating-retrieval",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 390300,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "8cf25d83515cb265c40185a092dbe8fceb33384e5c6936b0aa55516458f27d82",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59026813800,
+        "terminal_p95_ns": 59026813800
+      },
+      {
+        "arm": "retrieval",
+        "block": "unrelated",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2859375000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 406250000,
+          "generate_cpu_ns": 26593750000,
+          "reader_cuda_stream_ns": 58413744140,
+          "rerank_cpu_ns": 296875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58782312500,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2285234100,
+        "key": "unrelated-retrieval",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 492000,
+        "resources": {
+          "applications": 0,
+          "bytes": 2490,
+          "output_tokens": 94,
+          "pairs": 32,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 32,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "4f2e7885f605b920bda1022f251629b64b2571ec9ecf4c1499014a30e98faaf0",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58780125900,
+        "terminal_p95_ns": 58780125900
+      },
+      {
+        "arm": "reader",
+        "block": "unrelated",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2750000000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 437500000,
+          "generate_cpu_ns": 13296875000,
+          "reader_cuda_stream_ns": 29227652344,
+          "rerank_cpu_ns": 500000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29672297600,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2196269800,
+        "key": "unrelated-reader",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 460600,
+        "resources": {
+          "applications": 0,
+          "bytes": 2490,
+          "output_tokens": 47,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "0e5d1fb6c526004568a697671fe222f54334894140bef5719c683174b9a369b4",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29669914700,
+        "terminal_p95_ns": 29669914700
+      },
+      {
+        "arm": "independent",
+        "block": "unrelated",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2781250000,
+          "count_cpu_ns": 125000000,
+          "entailment_cpu_ns": 515625000,
+          "generate_cpu_ns": 13265625000,
+          "reader_cuda_stream_ns": 29611175781,
+          "rerank_cpu_ns": 296875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29990891700,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2200395800,
+        "key": "unrelated-independent",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 447600,
+        "resources": {
+          "applications": 0,
+          "bytes": 2490,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 32,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "21c6f296ed3542e58422b1a063940a314ebc92669fe673e3eb7acc442208b74d",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29988874900,
+        "terminal_p95_ns": 29988874900
+      },
+      {
+        "arm": "coupled",
+        "block": "unrelated",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2890625000,
+          "count_cpu_ns": 203125000,
+          "entailment_cpu_ns": 453125000,
+          "generate_cpu_ns": 13046875000,
+          "reader_cuda_stream_ns": 29375447266,
+          "rerank_cpu_ns": 375000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29790621800,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2254067600,
+        "key": "unrelated-coupled",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 457700,
+        "resources": {
+          "applications": 0,
+          "bytes": 2490,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 32,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "b72b712511102e359b8e73988206eb12089eb4f31ec9815d7c90249e58a62222",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29788765200,
+        "terminal_p95_ns": 29788765200
+      },
+      {
+        "arm": "restart",
+        "block": "unrelated",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2906250000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 421875000,
+          "generate_cpu_ns": 26750000000,
+          "reader_cuda_stream_ns": 58626044922,
+          "rerank_cpu_ns": 578125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59090433400,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2295175100,
+        "key": "unrelated-restart",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 555900,
+        "resources": {
+          "applications": 0,
+          "bytes": 2490,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "0dbd08cb166ca3c31d50ece85480ff4f820e45962a1a95c72f9e6ec9a0fd916c",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59088581900,
+        "terminal_p95_ns": 59088581900
+      },
+      {
+        "arm": "independent",
+        "block": "changing",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2968750000,
+          "count_cpu_ns": 265625000,
+          "entailment_cpu_ns": 375000000,
+          "generate_cpu_ns": 25078125000,
+          "reader_cuda_stream_ns": 57312490234,
+          "rerank_cpu_ns": 515625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 57798422600,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2380849900,
+        "key": "changing-independent",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 434400,
+        "resources": {
+          "applications": 0,
+          "bytes": 2466,
+          "output_tokens": 84,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "0be60dcdc23ccc99d7fa6e390aa7d70d7030fabede467ed1469c6dfc0b1c0001",
+        "status": "complete/audited",
+        "terminal_p50_ns": 57796476400,
+        "terminal_p95_ns": 57796476400
+      },
+      {
+        "arm": "restart",
+        "block": "changing",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2765625000,
+          "count_cpu_ns": 296875000,
+          "entailment_cpu_ns": 375000000,
+          "generate_cpu_ns": 25109375000,
+          "reader_cuda_stream_ns": 57094703125,
+          "rerank_cpu_ns": 625000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 57595387900,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2207905000,
+        "key": "changing-restart",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 510000,
+        "resources": {
+          "applications": 0,
+          "bytes": 2466,
+          "output_tokens": 84,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "6b10614f4c7f06d0a539d842c256e60ce186a1047c38b73b92826914be71786f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 57593564300,
+        "terminal_p95_ns": 57593564300
+      },
+      {
+        "arm": "retrieval",
+        "block": "changing",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2828125000,
+          "count_cpu_ns": 265625000,
+          "entailment_cpu_ns": 500000000,
+          "generate_cpu_ns": 25484375000,
+          "reader_cuda_stream_ns": 57621171875,
+          "rerank_cpu_ns": 500000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58143025100,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2268002500,
+        "key": "changing-retrieval",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 490500,
+        "resources": {
+          "applications": 0,
+          "bytes": 2466,
+          "output_tokens": 84,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "d6b50f929fae297d879622b7b414d444be299d13233504f470e706fa628476e7",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58141157700,
+        "terminal_p95_ns": 58141157700
+      },
+      {
+        "arm": "reader",
+        "block": "changing",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2812500000,
+          "count_cpu_ns": 281250000,
+          "entailment_cpu_ns": 375000000,
+          "generate_cpu_ns": 25125000000,
+          "reader_cuda_stream_ns": 57284412109,
+          "reader_ids_cpu_ns": 15625000,
+          "rerank_cpu_ns": 515625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 57790984300,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2319165700,
+        "key": "changing-reader",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 368800,
+        "resources": {
+          "applications": 0,
+          "bytes": 2466,
+          "output_tokens": 84,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "64ee0bad6a930c224853deab2916b53df6db57542b2df3e4effa33b6c1c177f2",
+        "status": "complete/audited",
+        "terminal_p50_ns": 57789065700,
+        "terminal_p95_ns": 57789065700
+      },
+      {
+        "arm": "coupled",
+        "block": "changing",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2875000000,
+          "count_cpu_ns": 265625000,
+          "entailment_cpu_ns": 625000000,
+          "generate_cpu_ns": 25187500000,
+          "reader_cuda_stream_ns": 57261033203,
+          "rerank_cpu_ns": 562500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 57798175500,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2249687100,
+        "key": "changing-coupled",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 519000,
+        "resources": {
+          "applications": 0,
+          "bytes": 2466,
+          "output_tokens": 84,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "90f06671f54b1f9d6d7398c36f11cdbe6863041d6742b1e9959f6067387f620f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 57795943000,
+        "terminal_p95_ns": 57795943000
+      }
+    ],
+    "depth": [
+      {
+        "arm": "B-cert100",
+        "block": "tail",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 218750000,
+          "count_cpu_ns": 1109375000,
+          "entailment_cpu_ns": 1750000000,
+          "generate_cpu_ns": 38593750000,
+          "reader_cuda_stream_ns": 59227593750,
+          "rerank_cpu_ns": 3203125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 76328254600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13095600,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13767200,
+        "key": "tail-B-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 439000,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 200,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "2969e9cb185859d52ac713d0b121eeab588ebf6d8092ab24e4ec6f6e3d47f47e",
+        "status": "complete/audited",
+        "terminal_p50_ns": 76325420700,
+        "terminal_p95_ns": 76325420700
+      },
+      {
+        "arm": "B-certFixed",
+        "block": "tail",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 328125000,
+          "count_cpu_ns": 218750000,
+          "entailment_cpu_ns": 656250000,
+          "generate_cpu_ns": 26578125000,
+          "reader_cuda_stream_ns": 59471681640,
+          "rerank_cpu_ns": 3609375000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 60820379200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 18765500,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 19509300,
+        "key": "tail-B-certFixed",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 238400,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 200,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "09856ceb6e1c6fe29d843631f2d972b5403de956748564937da565131317ae55",
+        "status": "complete/audited",
+        "terminal_p50_ns": 60818440800,
+        "terminal_p95_ns": 60818440800
+      },
+      {
+        "arm": "fixed32-cert100",
+        "block": "tail",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 203125000,
+          "count_cpu_ns": 109375000,
+          "entailment_cpu_ns": 718750000,
+          "generate_cpu_ns": 26406250000,
+          "reader_cuda_stream_ns": 58671744140,
+          "rerank_cpu_ns": 1171875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59355160700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 18138800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 18888100,
+        "key": "tail-fixed32-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 220600,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "e6e9bb708e0ee727eaaaf5aacbf743d4b4abf9e4befc8e48238fe6e18a20e9fa",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59353090100,
+        "terminal_p95_ns": 59353090100
+      },
+      {
+        "arm": "fixed32-certFixed",
+        "block": "tail",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 203125000,
+          "count_cpu_ns": 109375000,
+          "entailment_cpu_ns": 359375000,
+          "generate_cpu_ns": 13281250000,
+          "reader_cuda_stream_ns": 29571101562,
+          "rerank_cpu_ns": 515625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29980269000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13094400,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "stale_publication": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13891500,
+        "key": "tail-fixed32-certFixed",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 241600,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 1,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "ba0922e0987a21411f0f406ab1a86c8da2419d8d0301c9f599a3d59fbb9bbb30",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29978678100,
+        "terminal_p95_ns": 29978678100
+      }
+    ],
+    "drift": [
+      {
+        "arm": "B-legacy",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 1078125000,
+          "generate_cpu_ns": 44640625000,
+          "rank_cpu_ns": 62500000,
+          "reader_cuda_stream_ns": 60388974609,
+          "rerank_cpu_ns": 1625000000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 83101384300,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 1444433800,
+        "key": "00-B-legacy",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 287000,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 96,
+          "pairs": 100,
+          "primitives": 1,
+          "reader_calls": 2,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "39d7272aee6f3871420d3d56b217c3ea18019e2f1924860cb507629960cdd496",
+        "status": "complete/audited",
+        "terminal_p50_ns": 83099197500,
+        "terminal_p95_ns": 83099197500
+      },
+      {
+        "arm": "B-canonical",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2390625000,
+          "count_cpu_ns": 265625000,
+          "generate_cpu_ns": 25593750000,
+          "reader_cuda_stream_ns": 58271933594,
+          "rerank_cpu_ns": 1234375000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58705399500,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2427115600,
+        "key": "00-B-canonical",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 474000,
+        "resources": {
+          "applications": 0,
+          "bytes": 368,
+          "output_tokens": 96,
+          "pairs": 100,
+          "primitives": 1,
+          "reader_calls": 2,
+          "verifications": 1,
+          "work": 2
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "19dbc62628b48dbafbbf34ad02b21606519c636ddad27d4814fe5e7dadda7e58",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58703723900,
+        "terminal_p95_ns": 58703723900
+      },
+      {
+        "arm": "C-legacy",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "count_cpu_ns": 187500000,
+          "generate_cpu_ns": 25515625000,
+          "rank_cpu_ns": 125000000,
+          "reader_cuda_stream_ns": 57955923828,
+          "rerank_cpu_ns": 703125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58271151500,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 1395000,
+        "key": "00-C-legacy",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 425100,
+        "resources": {
+          "applications": 0,
+          "bytes": 518,
+          "output_tokens": 96,
+          "pairs": 32,
+          "primitives": 2,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 4
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "34e5cceabedd9cad7a4ed13d9fd795cb546e85e3faa82ef37d01dcdcc12f9aa0",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58269514100,
+        "terminal_p95_ns": 58269514100
+      },
+      {
+        "arm": "C-canonical",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2343750000,
+          "count_cpu_ns": 156250000,
+          "generate_cpu_ns": 26625000000,
+          "reader_cuda_stream_ns": 59473990234,
+          "rerank_cpu_ns": 390625000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 59707679400,
+        "embedding_cache": null,
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 2338132500,
+        "key": "00-C-canonical",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 494600,
+        "resources": {
+          "applications": 0,
+          "bytes": 518,
+          "output_tokens": 96,
+          "pairs": 32,
+          "primitives": 2,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 4
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "0673699f31e407b7b0a5fc75e8001a2224f19506440b45269884947c6d0c19e1",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59705999400,
+        "terminal_p95_ns": 59705999400
+      }
+    ],
+    "gate": [
+      {
+        "arm": "C-cert100",
+        "block": "safe",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 156250000,
+          "count_cpu_ns": 968750000,
+          "entailment_cpu_ns": 1390625000,
+          "generate_cpu_ns": 25171875000,
+          "reader_cuda_stream_ns": 29814335938,
+          "rerank_cpu_ns": 546875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 46896873800,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 23302000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "stale_publication": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 23894200,
+        "key": "safe-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 388600,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 1,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "7ee546f4add8942720cfb3991d104a45f75892acc88d37c5c9d6fe1ddd45d295",
+        "status": "complete/audited",
+        "terminal_p50_ns": 46894797000,
+        "terminal_p95_ns": 46894797000
+      },
+      {
+        "arm": "C-cert100",
+        "block": "impact",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 250000000,
+          "count_cpu_ns": 375000000,
+          "entailment_cpu_ns": 468750000,
+          "generate_cpu_ns": 26203125000,
+          "reader_cuda_stream_ns": 58145876953,
+          "rerank_cpu_ns": 671875000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58691069200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12759200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13403300,
+        "key": "impact-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 240100,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "54a1933cce244c648916ef3599c374701676288063e8ba32dddc04dcecf547a7",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58689013500,
+        "terminal_p95_ns": 58689013500
+      },
+      {
+        "arm": "C-cert100",
+        "block": "tie",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 218750000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 546875000,
+          "generate_cpu_ns": 26578125000,
+          "reader_cuda_stream_ns": 58276949218,
+          "rerank_cpu_ns": 718750000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58756634300,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12543900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13173100,
+        "key": "tie-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 213700,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "certificate_pairs": 1,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "939d0b403cd0efcbad84d0a32656820cc332a0bc565be578d43db25e0d7d29c4",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58754821100,
+        "terminal_p95_ns": 58754821100
+      },
+      {
+        "arm": "C-metadata",
+        "block": "authority",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1156250000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 500000000,
+          "generate_cpu_ns": 26546875000,
+          "reader_cuda_stream_ns": 57975617187,
+          "rerank_cpu_ns": 609375000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58860315000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12542800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "authority_refused": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13206700,
+        "key": "authority-C-metadata",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 410400,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "6c6d71873e9c4448eb6dc76703c763efbf3ac3a8d0b59c0c85d0f03c8c44a8eb",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58858405500,
+        "terminal_p95_ns": 58858405500
+      },
+      {
+        "arm": "C-authority",
+        "block": "authority",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1140625000,
+          "count_cpu_ns": 125000000,
+          "entailment_cpu_ns": 546875000,
+          "generate_cpu_ns": 26375000000,
+          "reader_cuda_stream_ns": 57978814453,
+          "rerank_cpu_ns": 687500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 58909030700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13016100,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "authority_refused": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13813600,
+        "key": "authority-C-authority",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 258800,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 64,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "c90724db9a05006c613d0625ff014b590c30a3789abe1568ba1ba286ed666b52",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58907214000,
+        "terminal_p95_ns": 58907214000
+      },
+      {
+        "arm": "C-cert100",
+        "block": "authority",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 1031250000,
+          "count_cpu_ns": 140625000,
+          "entailment_cpu_ns": 234375000,
+          "generate_cpu_ns": 13203125000,
+          "reader_cuda_stream_ns": 29462085938,
+          "rerank_cpu_ns": 328125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 30169842000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 15003800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "incomplete_citations": 1,
+          "stale_publication": 1,
+          "wrong_answer": 1
+        },
+        "false_certifications": 0,
+        "harmful": 1,
+        "index_prepare_ns": 15922500,
+        "key": "authority-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 249400,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 1,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "4b40e0b1db0959d18a47c64b3bbc0b634ca72f8a288636cb3bc232d2c7d45edb",
+        "status": "complete/audited",
+        "terminal_p50_ns": 30168241100,
+        "terminal_p95_ns": 30168241100
+      },
+      {
+        "arm": "C-cert100",
+        "block": "fresh-safe",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 78125000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 203125000,
+          "generate_cpu_ns": 13296875000,
+          "reader_cuda_stream_ns": 29378734375,
+          "rerank_cpu_ns": 359375000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29701176200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12959900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13805300,
+        "key": "fresh-safe-C-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 439000,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "output_tokens": 47,
+          "pairs": 32,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "41071387f7c4e164e3226bc54dfb910dbc26e44f7072f69666ed4b48b0a009ba",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29699568700,
+        "terminal_p95_ns": 29699568700
+      }
+    ],
+    "policies": [
+      {
+        "arm": "eager",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 328125000,
+          "count_cpu_ns": 1015625000,
+          "entailment_cpu_ns": 1406250000,
+          "generate_cpu_ns": 38468750000,
+          "reader_cuda_stream_ns": 58788880859,
+          "rerank_cpu_ns": 1109375000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 76836934700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 15297600,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15415000,
+        "key": "00-eager",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 0,
+        "queue_p50_ns": 461500,
+        "resources": {
+          "applications": 0,
+          "bytes": 1254,
+          "output_tokens": 90,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 2,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "b4a0a91e4c356ede4a40269b1ade48e36e29391559f8e65b203a2f3aabd4eda0",
+        "status": "complete/audited",
+        "terminal_p50_ns": 76833847900,
+        "terminal_p95_ns": 76833847900
+      },
+      {
+        "arm": "one",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 62500000,
+          "count_cpu_ns": 203125000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 12718750000,
+          "reader_cuda_stream_ns": 28773482422,
+          "rerank_cpu_ns": 1062500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042111600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13379500,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14094400,
+        "key": "00-one",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 298100,
+        "resources": {
+          "applications": 0,
+          "bytes": 1254,
+          "output_tokens": 45,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "a1630ca6863b97009ff36ede838489cc51110905de50131ff4f4f4b242fcf3e7",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29229592000,
+        "terminal_p95_ns": 29229592000
+      },
+      {
+        "arm": "lazy",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 31250000,
+          "count_cpu_ns": 156250000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 12781250000,
+          "reader_cuda_stream_ns": 29070677734,
+          "rerank_cpu_ns": 890625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59041724100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12743000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14011800,
+        "key": "00-lazy",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 311700,
+        "resources": {
+          "applications": 0,
+          "bytes": 1254,
+          "output_tokens": 45,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "7dfbb931b690c9d77dd6042db3d1132d032322ee0e6a3f9d267ecd542bb57977",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29484246800,
+        "terminal_p95_ns": 29484246800
+      },
+      {
+        "arm": "targeted",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 46875000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 12734375000,
+          "reader_cuda_stream_ns": 29024302734,
+          "rerank_cpu_ns": 937500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 59042142100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13665000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14879400,
+        "key": "00-targeted",
+        "observed_edits": 0,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 358900,
+        "resources": {
+          "applications": 0,
+          "bytes": 1254,
+          "output_tokens": 45,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "d9f464f7cc9313c167fa62f825fabb28df960b423e30adab8a7f4a8fe4958ec6",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29463352600,
+        "terminal_p95_ns": 29463352600
+      }
+    ],
+    "refresh": [
+      {
+        "arm": "B-optimized",
+        "block": "safe",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 343750000,
+          "count_cpu_ns": 1015625000,
+          "entailment_cpu_ns": 2125000000,
+          "generate_cpu_ns": 39125000000,
+          "reader_cuda_stream_ns": 59264873047,
+          "rerank_cpu_ns": 2328125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 77235478100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 21217200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 22613600,
+        "key": "safe-B-optimized",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 490900,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 94,
+          "pairs": 200,
+          "primitives": 8,
+          "reader_calls": 2,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "853d8ffd8cbd8c6b82787524ae247793b80c08481b5646b25086cf28e0aefbb9",
+        "status": "complete/audited",
+        "terminal_p50_ns": 77233502400,
+        "terminal_p95_ns": 77233502400
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "safe",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 312500000,
+          "count_cpu_ns": 140625000,
+          "entailment_cpu_ns": 453125000,
+          "generate_cpu_ns": 13187500000,
+          "reader_cuda_stream_ns": 29101970703,
+          "rerank_cpu_ns": 1250000000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29657297500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 20473000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {},
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 21156500,
+        "key": "safe-B-strictReuse",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 280500,
+        "resources": {
+          "applications": 0,
+          "bytes": 2544,
+          "output_tokens": 47,
+          "pairs": 100,
+          "primitives": 8,
+          "reader_calls": 1,
+          "verifications": 4,
+          "work": 12
+        },
+        "reuse_pairs": 100,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 1,
+        "score_sha256": "910ae585fe1474a3a8917ae9cf53b5e4e93ed59cd91dae6b9e00ce918bb08e92",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29655360500,
+        "terminal_p95_ns": 29655360500
+      },
+      {
+        "arm": "B-cert100",
+        "block": "safe",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 250000000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 13062500000,
+          "reader_cuda_stream_ns": 29015833984,
+          "rerank_cpu_ns": 1031250000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29489762500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 14643300,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "stale_publication": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15529200,
+        "key": "safe-B-cert100",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 321000,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 1,
+          "output_tokens": 47,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "399b6e938e4d3f7512692e4a959a3065dd7b6c27b369db9e7e260c50ab63ce5e",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29487437000,
+        "terminal_p95_ns": 29487437000
+      },
+      {
+        "arm": "B-certFixed",
+        "block": "safe",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 187500000,
+          "count_cpu_ns": 171875000,
+          "entailment_cpu_ns": 234375000,
+          "generate_cpu_ns": 13171875000,
+          "reader_cuda_stream_ns": 29147160156,
+          "rerank_cpu_ns": 1140625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29632815500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12981300,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "stale_publication": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13579100,
+        "key": "safe-B-certFixed",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 283800,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 1,
+          "output_tokens": 47,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "c1752e87336f5132dc755716414a7db1d402581f9091aca54a855f43844bedba",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29631005500,
+        "terminal_p95_ns": 29631005500
+      },
+      {
+        "arm": "B-refresh",
+        "block": "safe",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 187500000,
+          "count_cpu_ns": 203125000,
+          "entailment_cpu_ns": 250000000,
+          "generate_cpu_ns": 12937500000,
+          "reader_cuda_stream_ns": 28944335938,
+          "rerank_cpu_ns": 1078125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 29458744800,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12825000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "stale_publication": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 13503900,
+        "key": "safe-B-refresh",
+        "observed_edits": 1,
+        "planned": 1,
+        "publications": 1,
+        "queue_p50_ns": 396800,
+        "resources": {
+          "applications": 0,
+          "bytes": 1272,
+          "certificate_pairs": 131,
+          "output_tokens": 47,
+          "pairs": 100,
+          "primitives": 4,
+          "reader_calls": 1,
+          "verifications": 2,
+          "work": 6
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 1,
+        "score_sha256": "8131cc30b2ce69edf7be74a55498f02a1cd8aef4b852e97437f0cc5fff257d16",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29457105000,
+        "terminal_p95_ns": 29457105000
+      }
+    ],
+    "stress-00": [
+      {
+        "arm": "B-optimized",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 2875000000,
+          "count_cpu_ns": 1359375000,
+          "entailment_cpu_ns": 1125000000,
+          "generate_cpu_ns": 48156250000,
+          "reader_cuda_stream_ns": 84953289063,
+          "rerank_cpu_ns": 3343750000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 451959834700,
+        "embedding_cache": {
+          "document_encodes": 131,
+          "hit": false,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "new_shard",
+          "schema": 1,
+          "setup_ns": 3258698300,
+          "stored_bytes": 286902,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 2,
+          "global_strict": 2,
+          "validated": 2
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 3258869000,
+        "key": "00-B-optimized",
+        "observed_edits": 0,
+        "planned": 3,
+        "publications": 2,
+        "queue_p50_ns": 416400,
+        "resources": {
+          "applications": 0,
+          "bytes": 2900,
+          "output_tokens": 113,
+          "pairs": 300,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "ece47c14745daf50c337989b787dbd00ff96fd103e43683dccd3efa2c475326f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29727767833,
+        "terminal_p95_ns": 47206813600
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 125000000,
+          "count_cpu_ns": 546875000,
+          "entailment_cpu_ns": 421875000,
+          "generate_cpu_ns": 36093750000,
+          "reader_cuda_stream_ns": 84570582031,
+          "rerank_cpu_ns": 2937500000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 451960171600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 35213200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 2,
+          "global_strict": 2,
+          "validated": 2
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 36694900,
+        "key": "00-B-strictReuse",
+        "observed_edits": 0,
+        "planned": 3,
+        "publications": 2,
+        "queue_p50_ns": 288000,
+        "resources": {
+          "applications": 0,
+          "bytes": 2900,
+          "output_tokens": 113,
+          "pairs": 300,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "3bbd9d5bf5e677b6cfcdbfd7fc49d4ef9df57ba60909d0eab4847e81ce1e6c71",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29627185300,
+        "terminal_p95_ns": 29829704633
+      },
+      {
+        "arm": "B-cert100",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 93750000,
+          "count_cpu_ns": 437500000,
+          "entailment_cpu_ns": 359375000,
+          "generate_cpu_ns": 36015625000,
+          "reader_cuda_stream_ns": 84885572265,
+          "rerank_cpu_ns": 2828125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 451959959100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 14263800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 2,
+          "global_strict": 2,
+          "validated": 2
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15030600,
+        "key": "00-B-cert100",
+        "observed_edits": 0,
+        "planned": 3,
+        "publications": 2,
+        "queue_p50_ns": 322800,
+        "resources": {
+          "applications": 0,
+          "bytes": 2900,
+          "output_tokens": 113,
+          "pairs": 300,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "e08a8457e815e5e07605a1643135c3ec093038e83fe1f307d2f20bd07544473f",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29718680633,
+        "terminal_p95_ns": 29859384700
+      },
+      {
+        "arm": "C-optimized",
+        "block": "00",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 93750000,
+          "count_cpu_ns": 546875000,
+          "entailment_cpu_ns": 671875000,
+          "generate_cpu_ns": 39218750000,
+          "reader_cuda_stream_ns": 88899408203,
+          "rerank_cpu_ns": 1265625000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 451960140400,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 19506600,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 2,
+          "global_strict": 2,
+          "validated": 2
+        },
+        "failures": {
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 20871700,
+        "key": "00-C-optimized",
+        "observed_edits": 0,
+        "planned": 3,
+        "publications": 2,
+        "queue_p50_ns": 254100,
+        "resources": {
+          "applications": 0,
+          "bytes": 2900,
+          "output_tokens": 140,
+          "pairs": 96,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 0,
+        "score_sha256": "b5aab5b774a3df411faf3e7606070e6b5d67c4d506f5a77e4f675ada1e2744f0",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29977259166,
+        "terminal_p95_ns": 30300626633
+      }
+    ],
+    "stress-01": [
+      {
+        "arm": "C-optimized",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1000000000,
+          "count_cpu_ns": 1625000000,
+          "entailment_cpu_ns": 2125000000,
+          "generate_cpu_ns": 76843750000,
+          "reader_cuda_stream_ns": 146406011718,
+          "rerank_cpu_ns": 2328125000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435586900,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 19114900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 19280600,
+        "key": "01-C-optimized",
+        "observed_edits": 3,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 224100,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 232,
+          "pairs": 160,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 3,
+        "score_sha256": "6d1c66e7f47a1429b43c1c203818526105f96dce51b8ee305878b87015c61844",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59085639500,
+        "terminal_p95_ns": 75301641400
+      },
+      {
+        "arm": "B-cert100",
+        "block": "01",
+        "certified": 1,
+        "compute": {
+          "canonical_encode_cpu_ns": 500000000,
+          "count_cpu_ns": 781250000,
+          "entailment_cpu_ns": 812500000,
+          "generate_cpu_ns": 49109375000,
+          "reader_cuda_stream_ns": 113662828125,
+          "rerank_cpu_ns": 5593750000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 227435505500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 15296200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 0,
+          "validated": 1
+        },
+        "failures": {
+          "deadline": 1,
+          "stale_publication": 1,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 16396700,
+        "key": "01-B-cert100",
+        "observed_edits": 3,
+        "planned": 3,
+        "publications": 1,
+        "queue_p50_ns": 228100,
+        "resources": {
+          "applications": 0,
+          "bytes": 4169,
+          "certificate_pairs": 1,
+          "output_tokens": 160,
+          "pairs": 400,
+          "primitives": 13,
+          "reader_calls": 4,
+          "verifications": 7,
+          "work": 20
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 3,
+        "score_sha256": "6f91fa63f544e4b1148677b776bd3dcc00e94ccf0b51bfa1c10e29d93857a6af",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29668963500,
+        "terminal_p95_ns": 59841538400
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 546875000,
+          "count_cpu_ns": 843750000,
+          "entailment_cpu_ns": 1234375000,
+          "generate_cpu_ns": 48953125000,
+          "reader_cuda_stream_ns": 113921955078,
+          "rerank_cpu_ns": 5281250000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 227435331200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 24499700,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {
+          "deadline": 1,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 26160600,
+        "key": "01-B-strictReuse",
+        "observed_edits": 3,
+        "planned": 3,
+        "publications": 1,
+        "queue_p50_ns": 286300,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 160,
+          "pairs": 400,
+          "primitives": 17,
+          "reader_calls": 4,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 100,
+        "reuse_reader_calls": 1,
+        "scheduled_edits": 3,
+        "score_sha256": "c90dd4cb14667614414bfd4f16a041a22d8d2638dfffbe915e5448e1fbc1543e",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29841485400,
+        "terminal_p95_ns": 59857736400
+      },
+      {
+        "arm": "B-optimized",
+        "block": "01",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 734375000,
+          "count_cpu_ns": 953125000,
+          "entailment_cpu_ns": 1140625000,
+          "generate_cpu_ns": 62390625000,
+          "reader_cuda_stream_ns": 142397136719,
+          "rerank_cpu_ns": 7796875000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435382600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 20712200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 22122500,
+        "key": "01-B-optimized",
+        "observed_edits": 3,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 226600,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 3,
+        "score_sha256": "2e6e9aba48d110483beaa3980c4e33e09e9d039d7e5f719bf0ff5651435248e5",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59243847900,
+        "terminal_p95_ns": 59639327800
+      }
+    ],
+    "stress-02": [
+      {
+        "arm": "B-optimized",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1250000000,
+          "count_cpu_ns": 1578125000,
+          "entailment_cpu_ns": 2000000000,
+          "generate_cpu_ns": 72968750000,
+          "reader_cuda_stream_ns": 143452390625,
+          "rerank_cpu_ns": 8062500000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435725600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 18596200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 18735600,
+        "key": "02-B-optimized",
+        "observed_edits": 12,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 246000,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 12,
+        "score_sha256": "ab8ec77a23588261d19b303b15976c7db735d88f96c334b0af5efa77dc19e9b6",
+        "status": "complete/audited",
+        "terminal_p50_ns": 60250695600,
+        "terminal_p95_ns": 75352642100
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 875000000,
+          "count_cpu_ns": 953125000,
+          "entailment_cpu_ns": 1156250000,
+          "generate_cpu_ns": 62171875000,
+          "reader_cuda_stream_ns": 142622900390,
+          "rerank_cpu_ns": 8015625000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435491600,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 14660000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15764900,
+        "key": "02-B-strictReuse",
+        "observed_edits": 12,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 280100,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 12,
+        "score_sha256": "9ea1f6176d5e036cbce4d2a64e5d6c348dace9d301571b85e00025dc59dbee14",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59094105300,
+        "terminal_p95_ns": 59905414100
+      },
+      {
+        "arm": "B-cert100",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1203125000,
+          "count_cpu_ns": 937500000,
+          "entailment_cpu_ns": 1296875000,
+          "generate_cpu_ns": 62953125000,
+          "reader_cuda_stream_ns": 143438404297,
+          "rerank_cpu_ns": 7218750000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435671200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 22433700,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 23836400,
+        "key": "02-B-cert100",
+        "observed_edits": 12,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 218300,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "certificate_pairs": 4,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 12,
+        "score_sha256": "d03740a85b31e72233ca51e9bb0a0bfa2a52c68af8cc3658d239f6c59d7c1aec",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59758607300,
+        "terminal_p95_ns": 60176033900
+      },
+      {
+        "arm": "C-optimized",
+        "block": "02",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 828125000,
+          "count_cpu_ns": 1093750000,
+          "entailment_cpu_ns": 1046875000,
+          "generate_cpu_ns": 65390625000,
+          "reader_cuda_stream_ns": 146184406251,
+          "rerank_cpu_ns": 2265625000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 227435491300,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13966300,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 1,
+          "global_strict": 1,
+          "validated": 1
+        },
+        "failures": {
+          "deadline": 1,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15382400,
+        "key": "02-C-optimized",
+        "observed_edits": 12,
+        "planned": 3,
+        "publications": 1,
+        "queue_p50_ns": 286000,
+        "resources": {
+          "applications": 0,
+          "bytes": 5432,
+          "output_tokens": 232,
+          "pairs": 160,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 12,
+        "score_sha256": "c0b9625030eeee6bddf4d17f85df8767e71f74f4302d28ce06c3c1769c900ed3",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58961962100,
+        "terminal_p95_ns": 59227076500
+      }
+    ],
+    "stress-03": [
+      {
+        "arm": "C-optimized",
+        "block": "03",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1765625000,
+          "count_cpu_ns": 1828125000,
+          "entailment_cpu_ns": 2421875000,
+          "generate_cpu_ns": 78562500000,
+          "reader_cuda_stream_ns": 146732269531,
+          "rerank_cpu_ns": 2687500000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435410000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 15671000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 15791700,
+        "key": "03-C-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 462200,
+        "resources": {
+          "applications": 0,
+          "bytes": 6403,
+          "output_tokens": 232,
+          "pairs": 160,
+          "primitives": 20,
+          "reader_calls": 5,
+          "verifications": 10,
+          "work": 30
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "3c09073aaa3679eaaa588cbe2ebece8ad8abb7dd382581b1b44bd978373d227e",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59328902600,
+        "terminal_p95_ns": 77309490000
+      },
+      {
+        "arm": "B-cert100",
+        "block": "03",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1203125000,
+          "count_cpu_ns": 671875000,
+          "entailment_cpu_ns": 968750000,
+          "generate_cpu_ns": 68593750000,
+          "reader_cuda_stream_ns": 142904750000,
+          "rerank_cpu_ns": 5328125000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435099800,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 25240100,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 26962000,
+        "key": "03-B-cert100",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 266900,
+        "resources": {
+          "applications": 0,
+          "bytes": 5437,
+          "certificate_pairs": 8,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "16ece326b62a51ac88f3d97a3e451f838235b29476fadcb613810f4bd54bad0b",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59097344700,
+        "terminal_p95_ns": 59886976900
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "03",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 890625000,
+          "count_cpu_ns": 562500000,
+          "entailment_cpu_ns": 1078125000,
+          "generate_cpu_ns": 62468750000,
+          "reader_cuda_stream_ns": 143004162109,
+          "rerank_cpu_ns": 4968750000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435491900,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 20423900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 21958400,
+        "key": "03-B-strictReuse",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 294200,
+        "resources": {
+          "applications": 0,
+          "bytes": 5437,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "f1e8769355c9a6ffcc84b7f5ff246a050f42c0e6327df0e57e93ce72bec57257",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59274389600,
+        "terminal_p95_ns": 59497661700
+      },
+      {
+        "arm": "B-optimized",
+        "block": "03",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 843750000,
+          "count_cpu_ns": 593750000,
+          "entailment_cpu_ns": 953125000,
+          "generate_cpu_ns": 62312500000,
+          "reader_cuda_stream_ns": 142623810548,
+          "rerank_cpu_ns": 4984375000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 227435451700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 16562500,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 17897200,
+        "key": "03-B-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 268600,
+        "resources": {
+          "applications": 0,
+          "bytes": 5437,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "499b48aeff9c3a7035ab1fa147b6d44272ca93774bcf3ffccebf10f8339b2d4c",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59102756500,
+        "terminal_p95_ns": 59283456300
+      }
+    ],
+    "stress-04": [
+      {
+        "arm": "B-optimized",
+        "block": "04",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 640625000,
+          "count_cpu_ns": 1546875000,
+          "entailment_cpu_ns": 1046875000,
+          "generate_cpu_ns": 35343750000,
+          "reader_cuda_stream_ns": 56619613281,
+          "rerank_cpu_ns": 6359375000
+        },
+        "deadline_misses": 1,
+        "elapsed_ns": 127750756000,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 22787800,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 1,
+          "stale_frontier": 1,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 22917900,
+        "key": "04-B-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 239000,
+        "resources": {
+          "applications": 0,
+          "bytes": 1639,
+          "output_tokens": 68,
+          "pairs": 400,
+          "primitives": 5,
+          "reader_calls": 2,
+          "verifications": 3,
+          "work": 8
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "41d9a01ef26f281c355128054ed265af6d312e1c1ee284c47fdcab4e930463cd",
+        "status": "complete/audited",
+        "terminal_p50_ns": 26755682766,
+        "terminal_p95_ns": 46575243933
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "04",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 250000000,
+          "count_cpu_ns": 531250000,
+          "entailment_cpu_ns": 671875000,
+          "generate_cpu_ns": 36468750000,
+          "reader_cuda_stream_ns": 85246287108,
+          "rerank_cpu_ns": 5015625000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 127750772500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 17200000,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 17973600,
+        "key": "04-B-strictReuse",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 229600,
+        "resources": {
+          "applications": 0,
+          "bytes": 2902,
+          "output_tokens": 113,
+          "pairs": 300,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "706086b4b3285390a17e37b0bb7ab7b63daed02b21f29e69c871d89587662fb5",
+        "status": "complete/audited",
+        "terminal_p50_ns": 30132289933,
+        "terminal_p95_ns": 30543886800
+      },
+      {
+        "arm": "B-cert100",
+        "block": "04",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 234375000,
+          "count_cpu_ns": 578125000,
+          "entailment_cpu_ns": 500000000,
+          "generate_cpu_ns": 36343750000,
+          "reader_cuda_stream_ns": 84599687500,
+          "rerank_cpu_ns": 4453125000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 127750825500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 13318700,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14438400,
+        "key": "04-B-cert100",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 236100,
+        "resources": {
+          "applications": 0,
+          "bytes": 2902,
+          "output_tokens": 113,
+          "pairs": 300,
+          "primitives": 9,
+          "reader_calls": 3,
+          "verifications": 5,
+          "work": 14
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "9beb9c930b004b329d40186a5bb2cb5ee328c8d09a4841721f5df0ea73e0ab04",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29785313100,
+        "terminal_p95_ns": 30065558333
+      },
+      {
+        "arm": "C-optimized",
+        "block": "04",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 265625000,
+          "count_cpu_ns": 625000000,
+          "entailment_cpu_ns": 906250000,
+          "generate_cpu_ns": 39531250000,
+          "reader_cuda_stream_ns": 88315978516,
+          "rerank_cpu_ns": 1125000000
+        },
+        "deadline_misses": 3,
+        "elapsed_ns": 128203844100,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 17111200,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 3
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 18368800,
+        "key": "04-C-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 239000,
+        "resources": {
+          "applications": 0,
+          "bytes": 3868,
+          "output_tokens": 140,
+          "pairs": 96,
+          "primitives": 12,
+          "reader_calls": 3,
+          "verifications": 6,
+          "work": 18
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "e614bcc6da3d062ab7a6a7cc6d85cd26f0e62fcc8a512573533f6d6a3f94c68b",
+        "status": "complete/audited",
+        "terminal_p50_ns": 29925049933,
+        "terminal_p95_ns": 29972685066
+      }
+    ],
+    "stress-05": [
+      {
+        "arm": "C-optimized",
+        "block": "05",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1765625000,
+          "count_cpu_ns": 1468750000,
+          "entailment_cpu_ns": 2265625000,
+          "generate_cpu_ns": 91687500000,
+          "reader_cuda_stream_ns": 175618734375,
+          "rerank_cpu_ns": 2109375000
+        },
+        "deadline_misses": 2,
+        "elapsed_ns": 216312778700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 14473900,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "deadline": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14582300,
+        "key": "05-C-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 27394666300,
+        "resources": {
+          "applications": 0,
+          "bytes": 7672,
+          "output_tokens": 277,
+          "pairs": 192,
+          "primitives": 24,
+          "reader_calls": 6,
+          "verifications": 12,
+          "work": 36
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "79bb9eac8b19e0bb49d639fabe871620c45bedd7a94e39406365e924c6823c46",
+        "status": "complete/audited",
+        "terminal_p50_ns": 135644647800,
+        "terminal_p95_ns": 145250762833
+      },
+      {
+        "arm": "B-cert100",
+        "block": "05",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1390625000,
+          "count_cpu_ns": 500000000,
+          "entailment_cpu_ns": 875000000,
+          "generate_cpu_ns": 62828125000,
+          "reader_cuda_stream_ns": 142240095703,
+          "rerank_cpu_ns": 4843750000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 216312886700,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 23229100,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "stale_frontier": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 25444000,
+        "key": "05-B-cert100",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 10138486100,
+        "resources": {
+          "applications": 0,
+          "bytes": 5440,
+          "certificate_pairs": 15,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "b304baffae0e6814fc7658d2028498e805b7822708e4db37a3cc565b6e4eebd7",
+        "status": "complete/audited",
+        "terminal_p50_ns": 59255969300,
+        "terminal_p95_ns": 69221691333
+      },
+      {
+        "arm": "B-strictReuse",
+        "block": "05",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 1062500000,
+          "count_cpu_ns": 703125000,
+          "entailment_cpu_ns": 937500000,
+          "generate_cpu_ns": 62703125000,
+          "reader_cuda_stream_ns": 142333966797,
+          "rerank_cpu_ns": 5078125000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 216313253500,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 23781300,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "pair_budget": 1,
+          "stale_frontier": 1,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 25354300,
+        "key": "05-B-strictReuse",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 9908149400,
+        "resources": {
+          "applications": 0,
+          "bytes": 5440,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "6f3eaabe08b5c11b562ff0dffd9cae99f8a9167a4163e828e54a9ca8aa331970",
+        "status": "complete/audited",
+        "terminal_p50_ns": 69198127433,
+        "terminal_p95_ns": 88736259900
+      },
+      {
+        "arm": "B-optimized",
+        "block": "05",
+        "certified": 0,
+        "compute": {
+          "canonical_encode_cpu_ns": 921875000,
+          "count_cpu_ns": 578125000,
+          "entailment_cpu_ns": 890625000,
+          "generate_cpu_ns": 62218750000,
+          "reader_cuda_stream_ns": 142068548827,
+          "rerank_cpu_ns": 4781250000
+        },
+        "deadline_misses": 0,
+        "elapsed_ns": 216312774200,
+        "embedding_cache": {
+          "document_encodes": 0,
+          "hit": true,
+          "identity": "55f04b7d48525f1f6b00ed6997e1a5ec778a28951527616ed1a9561d12661695",
+          "reason": "verified_shard",
+          "schema": 1,
+          "setup_ns": 12970700,
+          "stored_bytes": 0,
+          "vector_sha256": "6742028b95c1d8b5433801e0b9ac1feae01fe2277c522f21d02d936b7047cce5"
+        },
+        "endpoints": {
+          "application": 0,
+          "global_strict": 0,
+          "validated": 0
+        },
+        "failures": {
+          "stale_frontier": 2,
+          "verification_rejected": 1
+        },
+        "false_certifications": 0,
+        "harmful": 0,
+        "index_prepare_ns": 14490700,
+        "key": "05-B-optimized",
+        "observed_edits": 24,
+        "planned": 3,
+        "publications": 0,
+        "queue_p50_ns": 9827774200,
+        "resources": {
+          "applications": 0,
+          "bytes": 5440,
+          "output_tokens": 205,
+          "pairs": 500,
+          "primitives": 17,
+          "reader_calls": 5,
+          "verifications": 9,
+          "work": 26
+        },
+        "reuse_pairs": 0,
+        "reuse_reader_calls": 0,
+        "scheduled_edits": 24,
+        "score_sha256": "9c0fb9d1fd61711f2ec2d72aecc53716d65c1bc86fb0a1cc2ea4e65326dbcba6",
+        "status": "complete/audited",
+        "terminal_p50_ns": 58945242400,
+        "terminal_p95_ns": 68898564933
+      }
+    ]
+  },
+  "sources": {
+    "admission": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "89eea5ddbe7217b7ebee1a573713bd9dd54f6fb8eac9d72749826f704bd53aac",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "c76548299582e1afa889c7bdbe82b3fb4d8d860dd48a0e0739749147066bcc9d",
+      "sha256": "be3c1ce912f27dd0a1561ab4f49b90f9e0964b6709858cdcfb74435d6f551d24"
+    },
+    "core": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "77cdeff521c5af40586c18bbe6c08808af4e17f4db7cab0407689ac4914f44a9",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "0f3f494d815d9f9f3f9efeff2a145ffa75053f93815682da5259a577a9cb1a11",
+      "sha256": "1d5501131050f5a13c9c81dd4b28423d70c339e3017ead805f0078a981558c5d"
+    },
+    "corpus": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "678568acdfea9eb380d2a264527c086e7c6277d0580a0a765f959bf737c2e8e1",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "12f69974400a7887873236009b02ce26f840d426d986911e1280c1720d5fbb35",
+      "sha256": "9eabab1810981d4e671aaab40cbebba36976fc8ed55d4ef001e7ea23de94bb7e"
+    },
+    "dedicated": {
+      "grid_sha256": "bd4b7e822bbd576051360982e7e51943f28dcb49049dfc4dc51681d8391e9a07",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "0d2cce21c77ea7ece9ed3eb47bf4a7aa48d650443f821af7f91b4f543608d261"
+    },
+    "depth": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "8baa54a8ff1dc937c8156d3c48068e3a8b5f309a6ca334a59d79a5e0bce24a7d",
+      "integrity": {
+        "certified": 1,
+        "certified_blocks": 1,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "1b661a290d6ffba10408343a6746ec0ef64b614adb563915b15cd2dbe14a522f",
+      "sha256": "68fb727c8b79f2ef57707e61a1aabea9d5cd827a3bc7324f5819d4da7cbeb62a"
+    },
+    "drift": {
+      "changed_grid_fields": [
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "6e02c2d7fbd442ceadc45d938ce08e8d3beb7c1c8dac760427373b52bafd3b82",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "37bad4595b354b7f9570145d03b09ef4db377ad62be5c7e9a43fb73d6c4340b6",
+      "sha256": "46e5dc4fd0eea8ae288c0176b5fa0352e024a9002a43143b89682a3ebb2a5c76"
+    },
+    "gate": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "33a1aa63ac43aeb750e5e8001d56a0dbd82a5f0d1966ee4c7ceea13dba983236",
+      "integrity": {
+        "certified": 2,
+        "certified_blocks": 2,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "b8ee8b7f68d364a1abb7c1e98d4a0b64779b223ea90387c4f40be5a401906a04",
+      "sha256": "b3a0807ba226b1252feeabe850f610aea5c2c4c9eb4094357b3726786691f850"
+    },
+    "policies": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "8b528d98507b736aac5689f52f6f2e105c42c9379ff44dd7dd9a45b9fc64b85f",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "38d34523983ecbbdccf0acaa3fe2bb97edd9ec649be47964f31e9c122d3074aa",
+      "sha256": "f2bcc37532908dfab1d85a36703874865e24b82b152fbc6db160baf892dd96db"
+    },
+    "refresh": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "ed3b58cb0da72a2bbd798b028182f53eccdedd9114e8d141a7c090ea73f15343",
+      "integrity": {
+        "certified": 3,
+        "certified_blocks": 1,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "0111e8c6d78436575d16726d2c487af807783500efffe1c2016044e660721782",
+      "sha256": "c1403df5c25150a33b0f324c732dfc385793c3ef3a3f77832d5fc86d24bf9a00"
+    },
+    "stress-00": {
+      "changed_grid_fields": [
+        "arm",
+        "development",
+        "model"
+      ],
+      "current": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          74279525600
+        ],
+        "worker": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "grid_sha256": "6ee40a1db2c32c3f38c4a1a4f8e1046156d523bb23ed45cb3eec4568bb8f69bb",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "previous": {
+        "manifest": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "reader_floor_ns": [
+          34711776000
+        ],
+        "worker": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "prior_grid_sha256": "aa809476e374433e6c0ffd5643cf6108c275a6d49cf6579202663ae64212ccbb",
+      "sha256": "1783da4945f0f527d07cc2f10b38d4d7a4f6b8bb3ebf6c6e43d16e718922f71a"
+    },
+    "stress-01": {
+      "grid_sha256": "e7901274d683723e8af3af4a7aa760c97fb575cc01ce0ae10953c0606daa94d7",
+      "integrity": {
+        "certified": 1,
+        "certified_blocks": 1,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "f5d9fd96923a0863c4e9e7b8862f381ff217ba04b09838e3ec8ebc79183c3355"
+    },
+    "stress-02": {
+      "grid_sha256": "d31c0efc7283e3657a69d9116d09ee37506546c6777c5f3107c4e034bd0a5670",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "6ce99ff0bf44f1f11cd7274c50ce79c0a29c0d9dc6d0c5fdbbef6128677b91e5"
+    },
+    "stress-03": {
+      "grid_sha256": "4d09d66e5ba660ae6b84a5572c2697b1c938f08d794c6ee5aead3088330d62cf",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "f3a464e7bab20387e28d3430187b9bd421f24a716c8be44573e7a0b9bc5df8f9"
+    },
+    "stress-04": {
+      "grid_sha256": "0e2626a60269302bd8d639e2221f801eb1559bb3139da8cbd82865d57b3f3db9",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "85dec92e3cd8dd10306cf37d3f87f990878d180a51727b8ba19a4b20418ef3df"
+    },
+    "stress-05": {
+      "grid_sha256": "417806aa03408d936002c001c7379aaa18c4893be301ce4f2a52a84a3fd3adcb",
+      "integrity": {
+        "certified": 0,
+        "certified_blocks": 0,
+        "incomplete_cells": 0,
+        "replay_discrepancies": 0,
+        "unknown_cross_edit_cells": 0,
+        "unverified_cells": 0,
+        "unverified_cross_edit_publications": 0
+      },
+      "sha256": "0d5491db869ee04067ef600d27d4d7340cd707e619a1a03dea516f2582c440b0"
+    }
+  }
+}

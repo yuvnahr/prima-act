@@ -1,0 +1,1031 @@
+{
+  "build_reproduction": {
+    "qualification_sessions": [
+      [
+        "B01",
+        "B03"
+      ],
+      [
+        "Private evidence replay"
+      ]
+    ],
+    "required_operator_inputs": [
+      "wheelhouse",
+      "native_library",
+      "private_replay"
+    ],
+    "verification": {
+      "mode": "verify",
+      "phase": "A"
+    }
+  },
+  "development_verification": {
+    "inputs": [
+      "Phase A report",
+      "qualification sessions"
+    ],
+    "mode": "verify",
+    "phase": "B",
+    "required_operator_inputs": [
+      "native_library"
+    ]
+  },
+  "launch_readiness": "BLOCKED",
+  "paired_operation": {
+    "missing_fields": [
+      "development_use_journal",
+      "device",
+      "execution_anchor",
+      "execution_anchor_sha256",
+      "exposure_registry",
+      "library",
+      "models",
+      "public",
+      "registration",
+      "study_attestation",
+      "study_attestation_sha256",
+      "truth",
+      "worker_python"
+    ],
+    "status": "requires exact independent approval and execution checkpoint"
+  },
+  "paired_release": {
+    "distinct_host_required": true,
+    "phase": "H",
+    "publication": "independently approved compact exhibits",
+    "replay_mode": "reproduce"
+  },
+  "phases": [
+    {
+      "depends_on": [],
+      "description": "Reproduce the qualified build",
+      "id": "A",
+      "permission": "engineering scope",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "A"
+      ],
+      "description": "Development and feasibility",
+      "id": "B",
+      "permission": "engineering scope",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "B"
+      ],
+      "description": "Eligibility and design",
+      "id": "C",
+      "permission": "independent exact-phase scope and execution consent",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "C"
+      ],
+      "description": "Primary paired estimation",
+      "id": "D",
+      "permission": "independent exact-phase scope and execution consent",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "C"
+      ],
+      "description": "Mechanisms and secondary experiments",
+      "id": "E",
+      "permission": "independent exact-phase scope and execution consent",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "C"
+      ],
+      "description": "Natural and external transfer",
+      "id": "F",
+      "permission": "independent exact-phase scope and execution consent",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "C"
+      ],
+      "description": "Separately justified historical confirmation",
+      "id": "G",
+      "permission": "independent exact-phase scope and execution consent",
+      "status": "NOT_RUN"
+    },
+    {
+      "depends_on": [
+        "D",
+        "E",
+        "F"
+      ],
+      "description": "Independent audit and release",
+      "id": "H",
+      "permission": "engineering scope",
+      "status": "NOT_RUN"
+    }
+  ],
+  "profile": "final-campaign-v1",
+  "protected_offline_replay": [
+    "B04-fiqa",
+    "B04-nfcorpus",
+    "B04-scifact",
+    "B05",
+    "B05-MuSiQue",
+    "B08a-Legal",
+    "B08a-Software",
+    "B08b",
+    "B09",
+    "B10",
+    "B11",
+    "B12",
+    "historical-freeze",
+    "historical-primary",
+    "protected-calibration"
+  ],
+  "protected_operations": [
+    {
+      "command": "calibrate",
+      "configured": false,
+      "operation": "protected-calibration",
+      "phase": "C",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "secondary",
+      "configured": false,
+      "operation": "B09",
+      "phase": "E",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "secondary",
+      "configured": false,
+      "operation": "B10",
+      "phase": "E",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "secondary",
+      "configured": false,
+      "operation": "B11",
+      "phase": "E",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "beir",
+      "configured": false,
+      "operation": "B04-scifact",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "beir",
+      "configured": false,
+      "operation": "B04-nfcorpus",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "beir",
+      "configured": false,
+      "operation": "B04-fiqa",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "hotpot",
+      "configured": false,
+      "operation": "B05",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "musique",
+      "configured": false,
+      "operation": "B05-MuSiQue",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "versionqa",
+      "configured": false,
+      "operation": "B08a-Software",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "versionqa",
+      "configured": false,
+      "operation": "B08a-Legal",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "history",
+      "configured": false,
+      "operation": "B08b",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "natural",
+      "configured": false,
+      "operation": "B12",
+      "phase": "F",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "freeze",
+      "configured": false,
+      "operation": "historical-freeze",
+      "phase": "G",
+      "status": "NOT_RUN"
+    },
+    {
+      "command": "primary",
+      "configured": false,
+      "operation": "historical-primary",
+      "phase": "G",
+      "status": "NOT_RUN"
+    }
+  ],
+  "roster_sha256": "3a277a4d1c384ca50744adddfa9b7206e88b5473fa468eaabf3919880675f986",
+  "route_expectations": [
+    {
+      "route": "B00",
+      "source_entry": "tools/verify_fixture.py",
+      "variants": {
+        "fixture": [
+          "smoke",
+          "probe68"
+        ],
+        "install": [
+          "fresh-offline",
+          "reused-outer-controller",
+          "clean-export-no-upstream",
+          "unicode-space-path"
+        ]
+      }
+    },
+    {
+      "route": "B01",
+      "source_entry": "tools/verify_fixture.py",
+      "variants": {
+        "evaluation": [
+          "unchanged-gold",
+          "changed-gold",
+          "historical-omission"
+        ],
+        "fixture": [
+          "smoke",
+          "probe68"
+        ]
+      }
+    },
+    {
+      "route": "B03",
+      "source_entry": "prima_act.benchmarks race",
+      "variants": {
+        "route": [
+          "barrier-matrix",
+          "ordering-controls",
+          "open-loop-2048"
+        ]
+      }
+    },
+    {
+      "route": "B02",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "policy": [
+          "full100",
+          "fixed32",
+          "fixed64",
+          "fixed68",
+          "prefix",
+          "probe68"
+        ],
+        "replay": [
+          "cold",
+          "warm-matched"
+        ]
+      }
+    },
+    {
+      "route": "Calibration",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "scope": [
+          "diagnostic",
+          "protected-disjoint-512"
+        ]
+      }
+    },
+    {
+      "route": "B04-scifact",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      }
+    },
+    {
+      "route": "B04-nfcorpus",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      }
+    },
+    {
+      "route": "B04-fiqa",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "index": [
+          "cold",
+          "restored"
+        ],
+        "query_order": [
+          "legacy-v1",
+          "counterbalanced-v2"
+        ]
+      }
+    },
+    {
+      "route": "B05",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "packer": [
+          "baseline",
+          "rank-only-v1",
+          "source-balanced-v1"
+        ],
+        "track": [
+          "native",
+          "expanded"
+        ]
+      }
+    },
+    {
+      "route": "B05-MuSiQue",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "answerability": [
+          "answerable",
+          "insufficient"
+        ],
+        "hop": [
+          "2",
+          "3",
+          "4"
+        ],
+        "review": [
+          "retained-train",
+          "reserved-protected"
+        ]
+      }
+    },
+    {
+      "route": "B06",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "control": [
+          "ordinary",
+          "confirmation",
+          "cost-sham",
+          "schedule-sham"
+        ],
+        "review": [
+          "controlled",
+          "authenticated-natural"
+        ]
+      }
+    },
+    {
+      "route": "B07",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B",
+          "C"
+        ],
+        "scope": [
+          "historical",
+          "authorized-confirmation"
+        ]
+      }
+    },
+    {
+      "route": "B08a-Software",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "replay": [
+          "static",
+          "stream"
+        ],
+        "review": [
+          "authority",
+          "effective-date",
+          "support-span"
+        ]
+      }
+    },
+    {
+      "route": "B08a-Legal",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "replay": [
+          "static",
+          "stream"
+        ],
+        "review": [
+          "authority",
+          "effective-date",
+          "support-span"
+        ]
+      }
+    },
+    {
+      "route": "B08b",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "replay": [
+          "static",
+          "stream"
+        ],
+        "time": [
+          "original",
+          "retimed"
+        ]
+      }
+    },
+    {
+      "route": "B09",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B",
+          "C"
+        ],
+        "deadline": [
+          "0.5",
+          "1",
+          "2"
+        ],
+        "load": [
+          "0.3",
+          "0.7",
+          "1.2"
+        ]
+      }
+    },
+    {
+      "route": "B10",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "factors": [
+          "retrieval",
+          "packing",
+          "verification",
+          "release",
+          "retry"
+        ],
+        "workflow": [
+          "whole-factorial",
+          "partial-bounds"
+        ]
+      }
+    },
+    {
+      "route": "B11",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "control": [
+          "unicode_support",
+          "long_support",
+          "duplicate_passages",
+          "version_twins",
+          "decisive_tail"
+        ],
+        "model": [
+          "reference",
+          "alternate-reader",
+          "alternate-reranker"
+        ]
+      }
+    },
+    {
+      "route": "B12",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "review": [
+          "independent-agreement",
+          "adjudication",
+          "unresolved"
+        ],
+        "time": [
+          "original",
+          "accelerated"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-core",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-legacy",
+          "C-legacy",
+          "B-optimized",
+          "C-optimized",
+          "B-strictReuse"
+        ],
+        "block": [
+          "0",
+          "1",
+          "2"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-gate",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "C-cert100",
+          "C-authority",
+          "C-metadata"
+        ],
+        "witness": [
+          "safe",
+          "impact",
+          "tie",
+          "authority",
+          "fresh-safe"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-depth",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-cert100",
+          "B-certFixed",
+          "fixed32-cert100",
+          "fixed32-certFixed"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-admission",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "C-cert100",
+          "C-admission"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-refresh",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-optimized",
+          "B-strictReuse",
+          "B-cert100",
+          "B-certFixed",
+          "B-refresh"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-drift",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-legacy",
+          "B-canonical",
+          "C-legacy",
+          "C-canonical"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-stress",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-optimized",
+          "B-strictReuse",
+          "B-cert100",
+          "C-optimized"
+        ],
+        "unit": [
+          "edits-0-deadline-1-load-0.3",
+          "edits-1-deadline-1-load-0.7",
+          "edits-4-deadline-1-load-0.7",
+          "edits-8-deadline-1-load-0.7",
+          "edits-8-deadline-0.5-load-1.2",
+          "edits-8-deadline-2-load-1.2"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-policies",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "eager",
+          "one",
+          "lazy",
+          "targeted"
+        ]
+      }
+    },
+    {
+      "route": "certificate-dev-v1-corpus",
+      "source_entry": "prima_act.benchmarks.quick_work",
+      "variants": {
+        "arm": [
+          "B-optimized",
+          "C-optimized"
+        ],
+        "corpus": [
+          "small",
+          "large"
+        ]
+      }
+    },
+    {
+      "route": "Dedicated final-development",
+      "source_entry": "tools/measure_development_v2.py final-development",
+      "variants": {
+        "arm": [
+          "restart",
+          "coupled",
+          "independent",
+          "reader-only",
+          "retrieval-only"
+        ],
+        "edit": [
+          "unrelated",
+          "separating",
+          "changed-evidence"
+        ]
+      }
+    },
+    {
+      "route": "Crossed paired-study",
+      "source_entry": "prima_act.benchmarks paired-study",
+      "variants": {
+        "arm": [
+          "fixed32-restart",
+          "fixed32-coupled",
+          "fixed32-independent",
+          "fixed32-reader",
+          "fixed32-retrieval",
+          "full100-restart",
+          "full100-independent",
+          "prefix-c",
+          "fixed32-ranked-context"
+        ],
+        "deadline": [
+          "0.5",
+          "1",
+          "2"
+        ],
+        "load": [
+          "0.3",
+          "0.7",
+          "1.2"
+        ],
+        "workflow": [
+          "supervised",
+          "offline-scoring"
+        ]
+      }
+    },
+    {
+      "route": "Registration negative controls",
+      "source_entry": "tests/test_paired_study.py",
+      "variants": {
+        "witness": [
+          "arm-roster",
+          "deadline",
+          "load",
+          "runtime",
+          "native",
+          "truth",
+          "source",
+          "order",
+          "mixture",
+          "execution"
+        ]
+      }
+    },
+    {
+      "route": "Recovery and audit tampering",
+      "source_entry": "tests/test_certificate.py",
+      "variants": {
+        "witness": [
+          "hard-parent-loss",
+          "arm-eight",
+          "removed-receipt",
+          "removed-completion",
+          "overbudget",
+          "rollback",
+          "post-score-measurement",
+          "fork"
+        ]
+      }
+    },
+    {
+      "route": "Equal-cap packing",
+      "source_entry": "tools/measure_final_packing.py",
+      "variants": {
+        "outcome": [
+          "support-loss",
+          "reader-abstention",
+          "release"
+        ],
+        "packer": [
+          "baseline",
+          "rank-only-v1",
+          "source-balanced-v1"
+        ]
+      }
+    },
+    {
+      "route": "BEIR wire parity",
+      "source_entry": "prima_act.benchmarks.beir_index",
+      "variants": {
+        "corpus": [
+          "scifact",
+          "nfcorpus",
+          "fiqa"
+        ],
+        "workflow": [
+          "warm-batches",
+          "cold-sample",
+          "historical-reopen",
+          "release-order-negative",
+          "full-rebuild"
+        ]
+      }
+    },
+    {
+      "route": "BEIR timing sweep",
+      "source_entry": "prima_act.benchmarks beir",
+      "variants": {
+        "corpus": [
+          "scifact",
+          "nfcorpus",
+          "fiqa"
+        ],
+        "timing": [
+          "original-wall-v2",
+          "longer-wall-v3"
+        ]
+      }
+    },
+    {
+      "route": "Guarded simulations",
+      "source_entry": "prima_act.benchmarks.final_power",
+      "variants": {
+        "protocol": [
+          "guarded-v3-smoke",
+          "shared-history-guarded-v3",
+          "crossed-estimation-precision"
+        ]
+      }
+    },
+    {
+      "route": "Exposure reconciliation",
+      "source_entry": "prima_act.benchmarks.research_reservations",
+      "variants": {
+        "control": [
+          "complete",
+          "alias-overlap",
+          "missing",
+          "stale"
+        ],
+        "history": [
+          "release_fresh",
+          "prefix_risk",
+          "exact_diagnostics",
+          "temporal_confirm",
+          "prima_act",
+          "private-use-journal"
+        ]
+      }
+    },
+    {
+      "route": "Private evidence replay",
+      "source_entry": "tools/final_replay_kit.py",
+      "variants": {
+        "check": [
+          "verified",
+          "corrupt"
+        ],
+        "host": [
+          "same-host",
+          "independent-host"
+        ],
+        "projection": [
+          "strict-retry",
+          "MuSiQue-packing"
+        ]
+      }
+    },
+    {
+      "route": "Natural and B06 reviewer pipeline",
+      "source_entry": "prima_act.benchmarks.natural_review",
+      "variants": {
+        "panel": [
+          "B06",
+          "B12"
+        ],
+        "review": [
+          "blinded",
+          "independent",
+          "conflict",
+          "adjudication",
+          "substituted-receipt"
+        ]
+      }
+    },
+    {
+      "route": "VersionQA mapping",
+      "source_entry": "tools/verify_final_release.py",
+      "variants": {
+        "domain": [
+          "software",
+          "legal"
+        ],
+        "review": [
+          "exact",
+          "ambiguous",
+          "effective-date",
+          "authority"
+        ]
+      }
+    },
+    {
+      "route": "Live VersionRAG",
+      "source_entry": "tools/versionrag_capture.py",
+      "variants": {
+        "control": [
+          "pinned-index",
+          "provider-capture",
+          "reconcile-usage"
+        ],
+        "domain": [
+          "software",
+          "legal"
+        ]
+      }
+    },
+    {
+      "route": "Protected calibration and confirmation",
+      "source_entry": "prima_act.benchmarks calibrate / primary",
+      "variants": {
+        "gate": [
+          "rehearsal-denial",
+          "separately-authorized"
+        ],
+        "phase": [
+          "calibration",
+          "confirmation"
+        ]
+      }
+    },
+    {
+      "route": "Protected transfer production routes",
+      "source_entry": "prima_act.benchmarks protected transfer commands",
+      "variants": {
+        "gate": [
+          "rehearsal-denial",
+          "separately-authorized"
+        ],
+        "panel": [
+          "HotpotQA",
+          "MuSiQue",
+          "SciFact",
+          "NFCorpus",
+          "FiQA",
+          "VersionQA Software",
+          "VersionQA Legal",
+          "LongMemEval",
+          "B12"
+        ]
+      }
+    },
+    {
+      "route": "Cloud platform qualification",
+      "source_entry": "setup.ps1",
+      "variants": {
+        "workflow": [
+          "preview",
+          "fresh-Windows-bootstrap",
+          "idle",
+          "detached",
+          "stop",
+          "resume",
+          "restore",
+          "teardown"
+        ]
+      }
+    },
+    {
+      "route": "Publication archive and exhibits",
+      "source_entry": "tools/final_replay_kit.py + tools/operating_exhibits.py",
+      "variants": {
+        "exhibit": [
+          "timeline",
+          "cohort",
+          "contrasts",
+          "opportunity",
+          "operating",
+          "cost",
+          "safety",
+          "robustness",
+          "uncertainty",
+          "reproducibility"
+        ],
+        "workflow": [
+          "complete-private",
+          "partial-private",
+          "redacted-compact",
+          "independent-restore"
+        ]
+      }
+    }
+  ],
+  "schema": 1,
+  "unqualified_routes": [
+    "B00",
+    "B01",
+    "B03",
+    "B02",
+    "Calibration",
+    "B04-scifact",
+    "B04-nfcorpus",
+    "B04-fiqa",
+    "B05",
+    "B05-MuSiQue",
+    "B06",
+    "B07",
+    "B08a-Software",
+    "B08a-Legal",
+    "B08b",
+    "B09",
+    "B10",
+    "B11",
+    "B12",
+    "certificate-dev-v1-core",
+    "certificate-dev-v1-gate",
+    "certificate-dev-v1-depth",
+    "certificate-dev-v1-admission",
+    "certificate-dev-v1-refresh",
+    "certificate-dev-v1-drift",
+    "certificate-dev-v1-stress",
+    "certificate-dev-v1-policies",
+    "certificate-dev-v1-corpus",
+    "Dedicated final-development",
+    "Crossed paired-study",
+    "Registration negative controls",
+    "Recovery and audit tampering",
+    "Equal-cap packing",
+    "BEIR wire parity",
+    "BEIR timing sweep",
+    "Guarded simulations",
+    "Exposure reconciliation",
+    "Private evidence replay",
+    "Natural and B06 reviewer pipeline",
+    "VersionQA mapping",
+    "Live VersionRAG",
+    "Protected calibration and confirmation",
+    "Protected transfer production routes",
+    "Cloud platform qualification",
+    "Publication archive and exhibits"
+  ]
+}

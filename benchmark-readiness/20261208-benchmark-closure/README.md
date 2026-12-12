@@ -1,5 +1,7 @@
 # Benchmark closure handoff
 
+This is the pre-run snapshot. See the [12 December follow-up](../20261212-local-qualification/) for the measured qualification, recoveries, regression tests and remaining launch conditions.
+
 | Item | Where to look |
 | --- | --- |
 | Reviewed revision, authorization and baseline failures | [Baseline](baseline.json) |

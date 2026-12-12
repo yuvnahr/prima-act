@@ -1,0 +1,839 @@
+[
+  {
+    "arm": "C-admission",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 48,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29712810547,
+      "success": 0,
+      "verifications": 1
+    },
+    "offered_each": 1,
+    "panel": "admission",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 48,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29300390625,
+      "success": 0,
+      "verifications": 1
+    }
+  },
+  {
+    "arm": "C-cert100",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 48,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29468109375,
+      "success": 0,
+      "verifications": 1
+    },
+    "offered_each": 1,
+    "panel": "admission",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 48,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29164029297,
+      "success": 0,
+      "verifications": 1
+    }
+  },
+  {
+    "arm": "B-legacy",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 341,
+      "pairs": 400,
+      "published": 0,
+      "reader_calls": 8,
+      "reader_cuda_stream_ns": 230097355470,
+      "success": 0,
+      "verifications": 10
+    },
+    "offered_each": 3,
+    "panel": "core",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 341,
+      "pairs": 400,
+      "published": 0,
+      "reader_calls": 8,
+      "reader_cuda_stream_ns": 232491101562,
+      "success": 0,
+      "verifications": 10
+    }
+  },
+  {
+    "arm": "B-optimized",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 160,
+      "pairs": 400,
+      "published": 1,
+      "reader_calls": 4,
+      "reader_cuda_stream_ns": 113080906251,
+      "success": 1,
+      "verifications": 7
+    },
+    "offered_each": 3,
+    "panel": "core",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 160,
+      "pairs": 400,
+      "published": 1,
+      "reader_calls": 4,
+      "reader_cuda_stream_ns": 115072009765,
+      "success": 1,
+      "verifications": 7
+    }
+  },
+  {
+    "arm": "B-strictReuse",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 84215533203,
+      "success": 2,
+      "verifications": 7
+    },
+    "offered_each": 3,
+    "panel": "core",
+    "previous": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 84837458984,
+      "success": 2,
+      "verifications": 7
+    }
+  },
+  {
+    "arm": "C-legacy",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 278,
+      "pairs": 96,
+      "published": 1,
+      "reader_calls": 6,
+      "reader_cuda_stream_ns": 178013261718,
+      "success": 1,
+      "verifications": 8
+    },
+    "offered_each": 3,
+    "panel": "core",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 372,
+      "pairs": 128,
+      "published": 1,
+      "reader_calls": 8,
+      "reader_cuda_stream_ns": 234007769531,
+      "success": 1,
+      "verifications": 10
+    }
+  },
+  {
+    "arm": "C-optimized",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 187,
+      "pairs": 128,
+      "published": 2,
+      "reader_calls": 4,
+      "reader_cuda_stream_ns": 117046888672,
+      "success": 2,
+      "verifications": 7
+    },
+    "offered_each": 3,
+    "panel": "core",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 187,
+      "pairs": 128,
+      "published": 1,
+      "reader_calls": 4,
+      "reader_cuda_stream_ns": 118170945313,
+      "success": 1,
+      "verifications": 7
+    }
+  },
+  {
+    "arm": "B-optimized",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 88,
+      "pairs": 200,
+      "published": 2,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 26470861328,
+      "success": 2,
+      "verifications": 4
+    },
+    "offered_each": 2,
+    "panel": "corpus",
+    "previous": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 88,
+      "pairs": 200,
+      "published": 2,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 36154358399,
+      "success": 2,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "C-optimized",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 88,
+      "pairs": 64,
+      "published": 2,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 26463699219,
+      "success": 2,
+      "verifications": 4
+    },
+    "offered_each": 2,
+    "panel": "corpus",
+    "previous": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 88,
+      "pairs": 64,
+      "published": 2,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 27650868164,
+      "success": 2,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "B-cert100",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59227593750,
+      "success": 1,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "depth",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59388339843,
+      "success": 1,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "B-certFixed",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59471681640,
+      "success": 1,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "depth",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59209191407,
+      "success": 1,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "fixed32-cert100",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58671744140,
+      "success": 1,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "depth",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59069031250,
+      "success": 1,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "fixed32-certFixed",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 32,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29571101562,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "depth",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 32,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29523636719,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "B-canonical",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58271933594,
+      "success": 0,
+      "verifications": 1
+    },
+    "offered_each": 1,
+    "panel": "drift",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58577509765,
+      "success": 0,
+      "verifications": 1
+    }
+  },
+  {
+    "arm": "B-legacy",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 60388974609,
+      "success": 0,
+      "verifications": 1
+    },
+    "offered_each": 1,
+    "panel": "drift",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58937671875,
+      "success": 0,
+      "verifications": 1
+    }
+  },
+  {
+    "arm": "C-canonical",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59473990234,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "drift",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58643896484,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "C-legacy",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 57955923828,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "drift",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 96,
+      "pairs": 32,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58372074219,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "C-authority",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 57978814453,
+      "success": 0,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "gate",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 60765279297,
+      "success": 0,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "C-cert100",
+    "current": {
+      "application_success": 4,
+      "harmful": 1,
+      "output_tokens": 329,
+      "pairs": 224,
+      "published": 5,
+      "reader_calls": 7,
+      "reader_cuda_stream_ns": 205077982422,
+      "success": 3,
+      "verifications": 14
+    },
+    "offered_each": 5,
+    "panel": "gate",
+    "previous": {
+      "application_success": 4,
+      "harmful": 1,
+      "output_tokens": 329,
+      "pairs": 224,
+      "published": 5,
+      "reader_calls": 7,
+      "reader_cuda_stream_ns": 207238814453,
+      "success": 3,
+      "verifications": 14
+    }
+  },
+  {
+    "arm": "C-metadata",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 57975617187,
+      "success": 0,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "gate",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 64,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59124414063,
+      "success": 0,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "eager",
+    "current": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 90,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58788880859,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "policies",
+    "previous": {
+      "application_success": 0,
+      "harmful": 0,
+      "output_tokens": 90,
+      "pairs": 100,
+      "published": 0,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 60404023437,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "lazy",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29070677734,
+      "success": 1,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "policies",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29288730469,
+      "success": 1,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "one",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 28773482422,
+      "success": 1,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "policies",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29839736328,
+      "success": 1,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "targeted",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29024302734,
+      "success": 1,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "policies",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 45,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29407849609,
+      "success": 1,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "B-cert100",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29015833984,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "refresh",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29399373047,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "B-certFixed",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29147160156,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "refresh",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29401857422,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "B-optimized",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 59264873047,
+      "success": 1,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "refresh",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 94,
+      "pairs": 200,
+      "published": 1,
+      "reader_calls": 2,
+      "reader_cuda_stream_ns": 58953810547,
+      "success": 1,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "B-refresh",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 28944335938,
+      "success": 0,
+      "verifications": 2
+    },
+    "offered_each": 1,
+    "panel": "refresh",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29337023438,
+      "success": 0,
+      "verifications": 2
+    }
+  },
+  {
+    "arm": "B-strictReuse",
+    "current": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29101970703,
+      "success": 1,
+      "verifications": 4
+    },
+    "offered_each": 1,
+    "panel": "refresh",
+    "previous": {
+      "application_success": 1,
+      "harmful": 0,
+      "output_tokens": 47,
+      "pairs": 100,
+      "published": 1,
+      "reader_calls": 1,
+      "reader_cuda_stream_ns": 29223142578,
+      "success": 1,
+      "verifications": 4
+    }
+  },
+  {
+    "arm": "B-optimized",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 84953289063,
+      "success": 2,
+      "verifications": 5
+    },
+    "offered_each": 3,
+    "panel": "stress-00",
+    "previous": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 85229007813,
+      "success": 2,
+      "verifications": 5
+    }
+  },
+  {
+    "arm": "B-strictReuse",
+    "current": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 84570582031,
+      "success": 2,
+      "verifications": 5
+    },
+    "offered_each": 3,
+    "panel": "stress-00",
+    "previous": {
+      "application_success": 2,
+      "harmful": 0,
+      "output_tokens": 113,
+      "pairs": 300,
+      "published": 2,
+      "reader_calls": 3,
+      "reader_cuda_stream_ns": 85813242187,
+      "success": 2,
+      "verifications": 5
+    }
+  }
+]

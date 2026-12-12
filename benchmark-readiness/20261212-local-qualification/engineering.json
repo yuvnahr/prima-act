@@ -1,0 +1,323 @@
+{
+  "github_push_workflows_passed": {
+    "0f37741": 48103659507,
+    "54cf3df": 48521632580,
+    "7991409": 48939032843,
+    "ff7f401": 48103664759
+  },
+  "offline": {
+    "controller_python": "3.14.8",
+    "default_library_sha256": "f9212df458c9e8fbb11308b5c503f1a5f1f226c53a49d46a688956d5ee732c35",
+    "native_passed": [
+      "prima_native_tests",
+      "prima_prefix_parity"
+    ],
+    "pytest_host": "401 passed in 236.60s (0:03:56)",
+    "pytest_sandbox_after_rebuild": "2 failed, 399 passed in 148.92s (0:02:28)",
+    "pytest_stale_library": "110 failed, 251 passed, 40 errors in 130.78s (0:02:10)",
+    "source_files_verified": 13,
+    "toolchain": "GNU 15.2.0 Release"
+  },
+  "qualification_preview_with_historical_inputs": {
+    "budget_seconds": 18000,
+    "launch_readiness": "PARTIAL",
+    "minimum_additional_executable_seconds": 26896,
+    "overflow_followups": [
+      {
+        "allocated_seconds": 10036,
+        "budget_seconds": 10651,
+        "routes": [
+          "certificate-dev-v1-depth",
+          "certificate-dev-v1-stress",
+          "Equal-cap packing"
+        ]
+      },
+      {
+        "allocated_seconds": 770,
+        "budget_seconds": 872,
+        "routes": [
+          "BEIR wire parity"
+        ]
+      },
+      {
+        "allocated_seconds": 16090,
+        "budget_seconds": 16705,
+        "routes": [
+          "BEIR timing sweep"
+        ]
+      }
+    ],
+    "presently_executable_seconds": 44110.28,
+    "roster_sha256": "3a277a4d1c384ca50744adddfa9b7206e88b5473fa468eaabf3919880675f986",
+    "rows": [
+      {
+        "allocated_seconds": 576.0,
+        "reason": null,
+        "route": "B00",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 0,
+        "reason": "independent scoring shares the B00 install and fixture receipt",
+        "route": "B01",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 30.0,
+        "reason": null,
+        "route": "B03",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 5400,
+        "reason": null,
+        "route": "B02",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 155.76000000000002,
+        "reason": null,
+        "route": "Calibration",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 525,
+        "reason": null,
+        "route": "B04-scifact",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 525,
+        "reason": null,
+        "route": "B04-nfcorpus",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 345,
+        "reason": null,
+        "route": "B04-fiqa",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B05",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 75,
+        "reason": null,
+        "route": "B05-MuSiQue",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 275.52000000000004,
+        "reason": null,
+        "route": "B06",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B07",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B08a-Software",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B08a-Legal",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B08b",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B09",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B10",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "B11",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 90,
+        "reason": null,
+        "route": "B12",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 1600,
+        "reason": null,
+        "route": "certificate-dev-v1-core",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 597,
+        "reason": null,
+        "route": "certificate-dev-v1-gate",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 924,
+        "reason": "complete workload exceeds this session's available wall",
+        "route": "certificate-dev-v1-depth",
+        "status": "OMITTED_BUDGET"
+      },
+      {
+        "allocated_seconds": 253,
+        "reason": null,
+        "route": "certificate-dev-v1-admission",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 361,
+        "reason": null,
+        "route": "certificate-dev-v1-refresh",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 750,
+        "reason": null,
+        "route": "certificate-dev-v1-drift",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 8197,
+        "reason": "complete workload exceeds this session's available wall",
+        "route": "certificate-dev-v1-stress",
+        "status": "OMITTED_BUDGET"
+      },
+      {
+        "allocated_seconds": 444,
+        "reason": null,
+        "route": "certificate-dev-v1-policies",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 427,
+        "reason": null,
+        "route": "certificate-dev-v1-corpus",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 3465,
+        "reason": null,
+        "route": "Dedicated final-development",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 1215,
+        "reason": "paired rehearsal profile or development assets failed the production preflight",
+        "route": "Crossed paired-study",
+        "status": "BLOCKED"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Registration negative controls",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Recovery and audit tampering",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 915,
+        "reason": "complete workload exceeds this session's available wall",
+        "route": "Equal-cap packing",
+        "status": "OMITTED_BUDGET"
+      },
+      {
+        "allocated_seconds": 770,
+        "reason": "complete workload exceeds this session's available wall",
+        "route": "BEIR wire parity",
+        "status": "OMITTED_BUDGET"
+      },
+      {
+        "allocated_seconds": 16090,
+        "reason": "complete workload exceeds this session's available wall",
+        "route": "BEIR timing sweep",
+        "status": "OMITTED_BUDGET"
+      },
+      {
+        "allocated_seconds": 90,
+        "reason": null,
+        "route": "Guarded simulations",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Exposure reconciliation",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 240,
+        "reason": null,
+        "route": "Private evidence replay",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Natural and B06 reviewer pipeline",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 240,
+        "reason": null,
+        "route": "VersionQA mapping",
+        "status": "NOT_RUN"
+      },
+      {
+        "reason": "real measurement requires separate phase authorization",
+        "route": "Live VersionRAG",
+        "status": "OUTSIDE_APPROVED_SCOPE"
+      },
+      {
+        "allocated_seconds": 60,
+        "route": "Protected calibration and confirmation",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 60,
+        "route": "Protected transfer production routes",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Cloud platform qualification",
+        "status": "NOT_RUN"
+      },
+      {
+        "allocated_seconds": 45,
+        "reason": null,
+        "route": "Publication archive and exhibits",
+        "status": "NOT_RUN"
+      }
+    ]
+  },
+  "source": "3e9de1b4861128c36012148444b7d31ba345fbde"
+}

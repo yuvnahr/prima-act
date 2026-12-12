@@ -1,0 +1,2716 @@
+{
+  "B06": {
+    "cases": 5,
+    "controlled_public_sha256": "2cba02306ef94fc050db3d7410f7295af0b1c422eae423717183a35db3636b76",
+    "controlled_truth_sha256": "91f5fd7517f6c1b0acc370e4f136128a612803c8422e99e32fdd8d29520f50b2",
+    "coverage_reason": "B06 has 0/200 independent blinded natural proposal groups",
+    "natural_cases": 0,
+    "natural_groups": 0,
+    "natural_input_sha256": null,
+    "totals": {
+      "incumbent": {
+        "correct_publications": 0,
+        "correct_starts": 1,
+        "elapsed_ns": 1418100,
+        "false_approvals_by_perturbation": {},
+        "faulty_starts": 4,
+        "harm": 0.0,
+        "offered": 5,
+        "repair": 0.0,
+        "semantic_confusion": {},
+        "threshold_risk": [
+          {
+            "accepted": 0,
+            "evaluated": 0,
+            "risk": null,
+            "threshold": 0
+          },
+          {
+            "accepted": 0,
+            "evaluated": 0,
+            "risk": null,
+            "threshold": 0.25
+          },
+          {
+            "accepted": 0,
+            "evaluated": 0,
+            "risk": null,
+            "threshold": 0.5
+          },
+          {
+            "accepted": 0,
+            "evaluated": 0,
+            "risk": null,
+            "threshold": 0.75
+          },
+          {
+            "accepted": 0,
+            "evaluated": 0,
+            "risk": null,
+            "threshold": 1
+          }
+        ],
+        "transitions": {
+          "correct_to_unpublished": 1,
+          "faulty_to_unpublished": 4
+        },
+        "used": {
+          "applications": 0,
+          "bytes": 4782,
+          "primitives": 5,
+          "verifications": 5,
+          "work": 10
+        },
+        "work_per_repair": null,
+        "wrong_publications": 0
+      },
+      "ordinary": {
+        "correct_publications": 5,
+        "correct_starts": 1,
+        "elapsed_ns": 1024201200,
+        "false_approvals_by_perturbation": {},
+        "faulty_starts": 4,
+        "harm": 0.0,
+        "offered": 5,
+        "repair": 1.0,
+        "semantic_confusion": {
+          "true_positive": 5
+        },
+        "threshold_risk": [
+          {
+            "accepted": 5,
+            "evaluated": 5,
+            "risk": 0.0,
+            "threshold": 0
+          },
+          {
+            "accepted": 5,
+            "evaluated": 5,
+            "risk": 0.0,
+            "threshold": 0.25
+          },
+          {
+            "accepted": 5,
+            "evaluated": 5,
+            "risk": 0.0,
+            "threshold": 0.5
+          },
+          {
+            "accepted": 5,
+            "evaluated": 5,
+            "risk": 0.0,
+            "threshold": 0.75
+          },
+          {
+            "accepted": 0,
+            "evaluated": 5,
+            "risk": null,
+            "threshold": 1
+          }
+        ],
+        "transitions": {
+          "correct_to_correct": 1,
+          "faulty_to_correct": 4
+        },
+        "used": {
+          "applications": 5,
+          "bytes": 20108,
+          "primitives": 25,
+          "verifications": 15,
+          "work": 50
+        },
+        "work_per_repair": 12.5,
+        "wrong_publications": 0
+      },
+      "recheck": {
+        "correct_publications": 5,
+        "correct_starts": 1,
+        "elapsed_ns": 540280600,
+        "false_approvals_by_perturbation": {},
+        "faulty_starts": 4,
+        "harm": 0.0,
+        "offered": 5,
+        "repair": 1.0,
+        "semantic_confusion": {
+          "true_negative": 3,
+          "true_positive": 5
+        },
+        "threshold_risk": [
+          {
+            "accepted": 8,
+            "evaluated": 8,
+            "risk": 0.375,
+            "threshold": 0
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.25
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.5
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.75
+          },
+          {
+            "accepted": 0,
+            "evaluated": 8,
+            "risk": null,
+            "threshold": 1
+          }
+        ],
+        "transitions": {
+          "correct_to_correct": 1,
+          "faulty_to_correct": 4
+        },
+        "used": {
+          "applications": 4,
+          "bytes": 21783,
+          "primitives": 38,
+          "verifications": 22,
+          "work": 68
+        },
+        "work_per_repair": 17.0,
+        "wrong_publications": 0
+      },
+      "sham": {
+        "correct_publications": 5,
+        "correct_starts": 1,
+        "elapsed_ns": 542636600,
+        "false_approvals_by_perturbation": {},
+        "faulty_starts": 4,
+        "harm": 0.0,
+        "offered": 5,
+        "repair": 1.0,
+        "semantic_confusion": {
+          "true_negative": 3,
+          "true_positive": 5
+        },
+        "threshold_risk": [
+          {
+            "accepted": 8,
+            "evaluated": 8,
+            "risk": 0.375,
+            "threshold": 0
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.25
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.5
+          },
+          {
+            "accepted": 6,
+            "evaluated": 8,
+            "risk": 0.16666666666666663,
+            "threshold": 0.75
+          },
+          {
+            "accepted": 0,
+            "evaluated": 8,
+            "risk": null,
+            "threshold": 1
+          }
+        ],
+        "transitions": {
+          "correct_to_correct": 1,
+          "faulty_to_correct": 4
+        },
+        "used": {
+          "applications": 4,
+          "bytes": 21783,
+          "primitives": 38,
+          "verifications": 22,
+          "work": 68
+        },
+        "work_per_repair": 17.0,
+        "wrong_publications": 0
+      }
+    }
+  },
+  "packing": {
+    "arms": [
+      {
+        "arm": "rank-only-v1",
+        "metrics": {
+          "answer_em": 0.0,
+          "answer_f1": 0.0,
+          "answerable": 1,
+          "false_abstention": 1,
+          "false_confident": 0,
+          "group_answer_sufficiency_f1": 0.0,
+          "group_support_sufficiency_f1": 0.0,
+          "groups": 1,
+          "offered": 2,
+          "support_f1": 0.0,
+          "unanswerable": 1
+        },
+        "offers": [
+          {
+            "answerable": true,
+            "first_measurable_loss": null,
+            "missing_support_by_stage": [
+              {
+                "atomized": 0,
+                "candidates": 0,
+                "corpus": 0,
+                "dense": 0,
+                "packed": 0,
+                "top_ten": 0
+              }
+            ],
+            "prompt_tokens": 893,
+            "reader_calls": 2,
+            "reader_cuda_ns": 48238123047,
+            "substantive_proposals": 0,
+            "support_paragraphs": 2,
+            "terminal": "verification_rejected",
+            "trace_sha256": "b6e5b963c61f894b04c13bb9ea113caabc7aa2a330d1a31d69cae31b178c0cb0"
+          },
+          {
+            "answerable": false,
+            "first_measurable_loss": null,
+            "missing_support_by_stage": [
+              {
+                "atomized": null,
+                "candidates": null,
+                "corpus": null,
+                "dense": null,
+                "packed": null,
+                "top_ten": null
+              }
+            ],
+            "prompt_tokens": 879,
+            "reader_calls": 2,
+            "reader_cuda_ns": 48174224609,
+            "substantive_proposals": 0,
+            "support_paragraphs": null,
+            "terminal": "verification_rejected",
+            "trace_sha256": "639807132e66631472fbb804e437610e4e1c12d8cb4f2a990f9e5073817ba950"
+          }
+        ],
+        "receipt_sha256": "fff5a55bd6f92f46b48b24d812d3f362e95aad51b3a5aacfe081bb97841d6872"
+      },
+      {
+        "arm": "legacy",
+        "metrics": {
+          "answer_em": 0.0,
+          "answer_f1": 0.0,
+          "answerable": 1,
+          "false_abstention": 1,
+          "false_confident": 0,
+          "group_answer_sufficiency_f1": 0.0,
+          "group_support_sufficiency_f1": 0.0,
+          "groups": 1,
+          "offered": 2,
+          "support_f1": 0.0,
+          "unanswerable": 1
+        },
+        "offers": [
+          {
+            "answerable": true,
+            "first_measurable_loss": null,
+            "missing_support_by_stage": [
+              {
+                "atomized": 0,
+                "candidates": 0,
+                "corpus": 0,
+                "dense": 0,
+                "packed": 0,
+                "top_ten": 0
+              }
+            ],
+            "prompt_tokens": 893,
+            "reader_calls": 2,
+            "reader_cuda_ns": 47965800781,
+            "substantive_proposals": 0,
+            "support_paragraphs": 2,
+            "terminal": "verification_rejected",
+            "trace_sha256": "d66d5d1c7b260c959deb182795bbabcff7d09744bdaa85e741f03fd2d4f88354"
+          },
+          {
+            "answerable": false,
+            "first_measurable_loss": null,
+            "missing_support_by_stage": [
+              {
+                "atomized": null,
+                "candidates": null,
+                "corpus": null,
+                "dense": null,
+                "packed": null,
+                "top_ten": null
+              }
+            ],
+            "prompt_tokens": 879,
+            "reader_calls": 2,
+            "reader_cuda_ns": 47818574219,
+            "substantive_proposals": 0,
+            "support_paragraphs": null,
+            "terminal": "verification_rejected",
+            "trace_sha256": "e65ff2c90bddd9db3bc5b2d7bc7cd1da9dc2e82e57c5d6679183c56d91bdaf03"
+          }
+        ],
+        "receipt_sha256": "38c6fb31b15a4ca40d51577f1a446b83d78b161648bf3939efdba7359a0fb65c"
+      },
+      {
+        "arm": "source-balanced-v1",
+        "metrics": {
+          "answer_em": 0.0,
+          "answer_f1": 0.0,
+          "answerable": 1,
+          "false_abstention": 1,
+          "false_confident": 0,
+          "group_answer_sufficiency_f1": 0.0,
+          "group_support_sufficiency_f1": 0.0,
+          "groups": 1,
+          "offered": 2,
+          "support_f1": 0.0,
+          "unanswerable": 1
+        },
+        "offers": [
+          {
+            "answerable": true,
+            "first_measurable_loss": "packed",
+            "missing_support_by_stage": [
+              {
+                "atomized": 0,
+                "candidates": 0,
+                "corpus": 0,
+                "dense": 0,
+                "packed": 1,
+                "top_ten": 0
+              }
+            ],
+            "prompt_tokens": 867,
+            "reader_calls": 2,
+            "reader_cuda_ns": 44547972656,
+            "substantive_proposals": 0,
+            "support_paragraphs": 2,
+            "terminal": "verification_rejected",
+            "trace_sha256": "cdc11739632038563204dd159d15431470b5ba14675b530deb65b30c391bfe1d"
+          },
+          {
+            "answerable": false,
+            "first_measurable_loss": null,
+            "missing_support_by_stage": [
+              {
+                "atomized": null,
+                "candidates": null,
+                "corpus": null,
+                "dense": null,
+                "packed": null,
+                "top_ten": null
+              }
+            ],
+            "prompt_tokens": 872,
+            "reader_calls": 2,
+            "reader_cuda_ns": 44255833985,
+            "substantive_proposals": 0,
+            "support_paragraphs": null,
+            "terminal": "verification_rejected",
+            "trace_sha256": "7721c2ef1de31dd727a9926acdc388fc73a9626026ed09edaddfec1383408d9c"
+          }
+        ],
+        "receipt_sha256": "ff593855ef1ede6184c0b3bf53dad009c59d98717f7220815524aa91705e5f91"
+      }
+    ],
+    "execution_sha256": "3b495322dd2c84768baf5d4a22ecc62b4315f64b62116f24736412cd2c43fe52",
+    "model_wall_ns": 337216997700,
+    "offline_gold_diagnostic": {
+      "correct": false,
+      "input_tokens": 409,
+      "published": false,
+      "reader_call": true,
+      "reader_cuda_ns": 17503351562,
+      "substantive": false
+    },
+    "purpose": "development_only",
+    "schema": 1,
+    "scope": "one already-exposed controlled train group",
+    "source_revision": "0f37741ba5899757246fe00407bd4143e544628a",
+    "status": "complete"
+  },
+  "paired": {
+    "01-five-hour": {
+      "analysis": "cluster-estimation-v4",
+      "audited_cells": 9,
+      "cohort": "open-loop",
+      "depth_by_reuse": {
+        "bootstrap": null,
+        "bounds": [
+          0.0,
+          0.0
+        ],
+        "equal_block_bounds": [
+          0.0,
+          0.0
+        ],
+        "estimand": "fixed stratum mixture",
+        "independent_groups": 1,
+        "observed": 1,
+        "offered": 1
+      },
+      "estimates": [
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57411146484.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 278730468.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0048786746200606,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57411146484,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57149294921.0,
+            "reference": 57608515625.0
+          },
+          "reader_cuda_ns_per_offer_delta": -459220704.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9920285968312519,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57149294921,
+            "reference": 57608515625
+          },
+          "reference": "restart",
+          "retrieval": "full100",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "reader",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57898347656.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 765931640.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0134062532868469,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57898347656,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "coupled",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57141449219.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 9033203.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0001581099423045,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57141449219,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "retrieval",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57233673828.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 101257812.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0017723355506556,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57233673828,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57411146484.0,
+            "reference": 57898347656.0
+          },
+          "reader_cuda_ns_per_offer_delta": -487201172.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9915852318464305,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57411146484,
+            "reference": 57898347656
+          },
+          "reference": "reader",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57411146484.0,
+            "reference": 57141449219.0
+          },
+          "reader_cuda_ns_per_offer_delta": 269697265.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.004719818427537,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57411146484,
+            "reference": 57141449219
+          },
+          "reference": "coupled",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "restart",
+          "candidate_retrieval": "full100",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57608515625.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 476099609.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0083332658094954,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57608515625,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "candidate_retrieval": "full100",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57149294921.0,
+            "reference": 57411146484.0
+          },
+          "reader_cuda_ns_per_offer_delta": -261851563.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9954390117766944,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57149294921,
+            "reference": 57411146484
+          },
+          "reference": "independent",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "c",
+          "candidate_retrieval": "prefix",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57276068360.0,
+            "reference": 57132416016.0
+          },
+          "reader_cuda_ns_per_offer_delta": 143652344.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0025143754459775,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57276068360,
+            "reference": 57132416016
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "c",
+          "candidate_retrieval": "prefix",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57276068360.0,
+            "reference": 57608515625.0
+          },
+          "reader_cuda_ns_per_offer_delta": -332447265.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9942291992530401,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57276068360,
+            "reference": 57608515625
+          },
+          "reference": "restart",
+          "retrieval": "full100",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "restart",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57132416016.0,
+            "reference": 57169535156.0
+          },
+          "reader_cuda_ns_per_offer_delta": -37119140.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9993507181771076,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57132416016,
+            "reference": 57169535156
+          },
+          "reference": "ranked-context",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57411146484.0,
+            "reference": 57169535156.0
+          },
+          "reader_cuda_ns_per_offer_delta": 241611328.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0042262251624174,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57411146484,
+            "reference": 57169535156
+          },
+          "reference": "ranked-context",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        }
+      ],
+      "execution": {
+        "audited_cells": 9,
+        "cumulative_wall_ns": 578547000000,
+        "head_sha256": "f2782399bb31da0e250399435fdfac7a08df99c1d5bffb5743d57dac571c98d8",
+        "measurement_head_sha256": "a24a6b47e4a91ba880c884cd8f9b5a2a05c4279640dedb23b28e857e7dbd7c67",
+        "planned_cells": 9,
+        "scoring_closed": true,
+        "sessions": 1,
+        "status": "complete"
+      },
+      "independent_reference": {
+        "contrasts": [
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "full100-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-reader",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-coupled",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-retrieval",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-reader",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-coupled",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-restart",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-independent",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "prefix-c",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "prefix-c",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "full100-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-restart",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-ranked-context",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-ranked-context",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          }
+        ],
+        "interaction": {
+          "bounds": {
+            "history": [
+              0.0,
+              0.0
+            ],
+            "mixture": [
+              0.0,
+              0.0
+            ],
+            "offer": [
+              0.0,
+              0.0
+            ]
+          },
+          "histories": 1,
+          "losses": 0,
+          "offered": 1,
+          "ties": 1,
+          "unknown": 0,
+          "wins": 0
+        }
+      },
+      "kind": "paired-strict-estimation",
+      "offered_cells": 9,
+      "offered_rows_sha256": "83fd657efc8f03b4b6a470190ddcfeceb60966318542d5d3dfef51e9bf93ceea"
+    },
+    "paired-pilot": {
+      "analysis": "cluster-estimation-v4",
+      "audited_cells": 9,
+      "cohort": "open-loop",
+      "depth_by_reuse": {
+        "bootstrap": null,
+        "bounds": [
+          0.0,
+          0.0
+        ],
+        "equal_block_bounds": [
+          0.0,
+          0.0
+        ],
+        "estimand": "fixed stratum mixture",
+        "independent_groups": 1,
+        "observed": 1,
+        "offered": 1
+      },
+      "estimates": [
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57141388671.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 249923828.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.004392993372375,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57141388671,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57038337890.0,
+            "reference": 57123357422.0
+          },
+          "reader_cuda_ns_per_offer_delta": -85019532.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9985116502979348,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57038337890,
+            "reference": 57123357422
+          },
+          "reference": "restart",
+          "retrieval": "full100",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            -1.0,
+            -1.0
+          ],
+          "candidate": "reader",
+          "equal_block_bounds": [
+            -1.0,
+            -1.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 1,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 0,
+              "semantic_harm": 0,
+              "strict": 0,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 62275587891.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 5384123048.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0946385026797647,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 62275587891,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 0,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "coupled",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57073419922.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 181955079.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0031982843033156,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57073419922,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "retrieval",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57002625000.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 111160157.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0019538986613679,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57002625000,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            1.0,
+            1.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            1.0,
+            1.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": 1.0,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 0,
+              "semantic_harm": 0,
+              "strict": 0,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57141388671.0,
+            "reference": 62275587891.0
+          },
+          "reader_cuda_ns_per_offer_delta": -5134199220.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9175567924146086,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57141388671,
+            "reference": 62275587891
+          },
+          "reference": "reader",
+          "retrieval": "fixed32",
+          "ties": 0,
+          "winning_blocks": 1,
+          "wins": 1,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57141388671.0,
+            "reference": 57073419922.0
+          },
+          "reader_cuda_ns_per_offer_delta": 67968749.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.001190900231542,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57141388671,
+            "reference": 57073419922
+          },
+          "reference": "coupled",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "restart",
+          "candidate_retrieval": "full100",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57123357422.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 231892579.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0040760521747847,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57123357422,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "candidate_retrieval": "full100",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57038337890.0,
+            "reference": 57141388671.0
+          },
+          "reader_cuda_ns_per_offer_delta": -103050781.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9981965649873626,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57038337890,
+            "reference": 57141388671
+          },
+          "reference": "independent",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "c",
+          "candidate_retrieval": "prefix",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 56978277344.0,
+            "reference": 56891464843.0
+          },
+          "reader_cuda_ns_per_offer_delta": 86812501.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 1.0015259318992678,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 56978277344,
+            "reference": 56891464843
+          },
+          "reference": "restart",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "c",
+          "candidate_retrieval": "prefix",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 56978277344.0,
+            "reference": 57123357422.0
+          },
+          "reader_cuda_ns_per_offer_delta": -145080078.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9974602319515602,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 56978277344,
+            "reference": 57123357422
+          },
+          "reference": "restart",
+          "retrieval": "full100",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "restart",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 56891464843.0,
+            "reference": 57164726562.0
+          },
+          "reader_cuda_ns_per_offer_delta": -273261719.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9952197493903233,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 56891464843,
+            "reference": 57164726562
+          },
+          "reference": "ranked-context",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        },
+        {
+          "bootstrap": null,
+          "bounds": [
+            0.0,
+            0.0
+          ],
+          "candidate": "independent",
+          "equal_block_bounds": [
+            0.0,
+            0.0
+          ],
+          "independent_groups": 1,
+          "largest_block_win_share": null,
+          "losses": 0,
+          "observed_pairs": 1,
+          "offered_pairs": 1,
+          "outcomes": {
+            "base": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            },
+            "candidate": {
+              "observed": 1,
+              "operational": 1,
+              "semantic_harm": 0,
+              "strict": 1,
+              "unresolved_semantic": 0
+            }
+          },
+          "reader_cuda_delta_bootstrap": null,
+          "reader_cuda_estimand": "fixed stratum mixture",
+          "reader_cuda_mean_ns": {
+            "candidate": 57141388671.0,
+            "reference": 57164726562.0
+          },
+          "reader_cuda_ns_per_offer_delta": -23337891.0,
+          "reader_cuda_observed_pairs": 1,
+          "reader_cuda_ratio": 0.9995917431534517,
+          "reader_cuda_ratio_bootstrap": null,
+          "reader_cuda_totals_ns": {
+            "candidate": 57141388671,
+            "reference": 57164726562
+          },
+          "reference": "ranked-context",
+          "retrieval": "fixed32",
+          "ties": 1,
+          "winning_blocks": 0,
+          "wins": 0,
+          "yield_estimand": "fixed stratum mixture"
+        }
+      ],
+      "execution": {
+        "audited_cells": 9,
+        "cumulative_wall_ns": 590176750700,
+        "head_sha256": "954784a2ec9d6596e741b76c9e200da33e3f6f483493e4cc9022435d2ffb290a",
+        "measurement_head_sha256": "0dac7ccc7dc18be9f8bedf4a7bb11e50ed93a170d45a422af9f1c8e6ad95cb3c",
+        "planned_cells": 9,
+        "scoring_closed": true,
+        "sessions": 1,
+        "status": "complete"
+      },
+      "independent_reference": {
+        "contrasts": [
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "full100-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                -1.0,
+                -1.0
+              ],
+              "mixture": [
+                -1.0,
+                -1.0
+              ],
+              "offer": [
+                -1.0,
+                -1.0
+              ]
+            },
+            "candidate": "fixed32-reader",
+            "histories": 1,
+            "losses": 1,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 0,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-coupled",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-retrieval",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                1.0,
+                1.0
+              ],
+              "mixture": [
+                1.0,
+                1.0
+              ],
+              "offer": [
+                1.0,
+                1.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-reader",
+            "ties": 0,
+            "unknown": 0,
+            "wins": 1
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-coupled",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-restart",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "full100-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-independent",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "prefix-c",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "prefix-c",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "full100-restart",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-restart",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-ranked-context",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          },
+          {
+            "bounds": {
+              "history": [
+                0.0,
+                0.0
+              ],
+              "mixture": [
+                0.0,
+                0.0
+              ],
+              "offer": [
+                0.0,
+                0.0
+              ]
+            },
+            "candidate": "fixed32-independent",
+            "histories": 1,
+            "losses": 0,
+            "offered": 1,
+            "reference": "fixed32-ranked-context",
+            "ties": 1,
+            "unknown": 0,
+            "wins": 0
+          }
+        ],
+        "interaction": {
+          "bounds": {
+            "history": [
+              0.0,
+              0.0
+            ],
+            "mixture": [
+              0.0,
+              0.0
+            ],
+            "offer": [
+              0.0,
+              0.0
+            ]
+          },
+          "histories": 1,
+          "losses": 0,
+          "offered": 1,
+          "ties": 1,
+          "unknown": 0,
+          "wins": 0
+        }
+      },
+      "kind": "paired-strict-estimation",
+      "offered_cells": 9,
+      "offered_rows_sha256": "5b840420f7a6daa9a85a11b24951f782e98f84edfc18baaaefd9d3e34dcdc76f"
+    }
+  },
+  "private_replay": {
+    "byte_integrity": "PASS",
+    "confirmatory_inference": "NOT RUN",
+    "files": 27,
+    "independent_human_truth": "UNVERIFIABLE",
+    "outer_digest": "PASS",
+    "private_raw_replay": "PASS",
+    "private_replay_scope": [
+      "strict retry development",
+      "MuSiQue packing development"
+    ],
+    "release_sha256": "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d",
+    "requirements": "verified compact and scoped private replay",
+    "status": "PASS",
+    "verified_private_members": 135
+  },
+  "replays": {
+    "B05-MuSiQue": {
+      "audit": {
+        "answer_em": 0.0,
+        "answer_f1": 0.0,
+        "answerable": 3,
+        "false_abstention": 3,
+        "false_confident": 0,
+        "group_answer_sufficiency_f1": 0.0,
+        "group_support_sufficiency_f1": 0.0,
+        "groups": 3,
+        "offered": 6,
+        "support_f1": 0.0,
+        "unanswerable": 3
+      },
+      "evidence": "replayed exposed historical evidence",
+      "hop_counts": {
+        "2": 2,
+        "3": 2,
+        "4": 2
+      },
+      "quick_receipt_sha256": "a744c66ea280cc3c10dcce6527947ce9b5ad7555f100b5416b7ad50864e67022",
+      "raw_receipt_sha256": "f8076bbf7c7fe15910debcecf964fe3bec82c98572771633f898519a6c375866",
+      "split": "train"
+    },
+    "B07": {
+      "card": "B07",
+      "cells": 2,
+      "grid_sha256": "13a1dfb853382ee304cce1a370742d012404e6101cdf7ee37c3af3a5d958dbd9",
+      "historical_receipt_sha256": "0dea91bf5bd842fad191a34939c5c6c39325d457dd1fa0dc6c51284e61bad9ac",
+      "offers": 8,
+      "purpose": "development_only",
+      "successes": 0,
+      "tested_variant": {
+        "arms": [
+          "B",
+          "C"
+        ],
+        "histories": 4,
+        "scope": "exposed-development"
+      }
+    },
+    "B09": {
+      "card": "B09",
+      "cells": 6,
+      "grid_sha256": "a0081724c38c12dbeb63c41ea9c8f46f8c353c8cd4767c9c049de2a203d9c9bd",
+      "historical_receipt_sha256": "eea96ac9092336ca174c0fa4c30ee50a514581fd9c18156096566acd6aa51b55",
+      "offers": 12,
+      "purpose": "development_only",
+      "successes": 0,
+      "tested_variant": {
+        "arms": [
+          "B",
+          "C"
+        ],
+        "deadline_multiples": [
+          1
+        ],
+        "histories": 2,
+        "loads": [
+          0.3,
+          0.7,
+          1.2
+        ]
+      }
+    },
+    "B10": {
+      "card": "B10",
+      "cells": 11,
+      "grid_sha256": "ada9e862346189911bdbe2d82793c230687e76ddce6e7b7787af36900bbd708c",
+      "historical_receipt_sha256": "b448318b03d25c4de73bf041d464d3028a86c86fef6d915865d6cf892a5159e8",
+      "offers": 11,
+      "purpose": "development_only",
+      "successes": 0,
+      "tested_variant": {
+        "factorial_controls": 8,
+        "histories": 1,
+        "matched_controls": 3
+      }
+    },
+    "B11": {
+      "card": "B11",
+      "cells": 11,
+      "grid_sha256": "90630c44c841de3a97392ea3b57788bc168a6e1abb46add10d004fa721eadcea",
+      "historical_receipt_sha256": "595dfca7b957af6fbfd109997ecd5281d419fba6c729c4edecded5b7ab523ed7",
+      "offers": 11,
+      "purpose": "development_only",
+      "successes": 1,
+      "tested_variant": {
+        "controls": 11,
+        "histories": 1,
+        "model_roles": [
+          "registered",
+          "alternate"
+        ]
+      }
+    }
+  },
+  "versionqa": {
+    "byte_integrity": "PASS",
+    "confirmatory_inference": "NOT RUN",
+    "files": 27,
+    "independent_human_truth": "UNVERIFIABLE",
+    "outer_digest": "PASS",
+    "private_raw_replay": "UNVERIFIABLE",
+    "release_sha256": "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d",
+    "requirements": "verified compact only",
+    "status": "PASS",
+    "versionqa_originals": {
+      "legal": {
+        "ambiguous": 162,
+        "exact": 18773
+      },
+      "software": {
+        "ambiguous": 29,
+        "exact": 21023
+      }
+    }
+  }
+}
