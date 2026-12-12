@@ -340,6 +340,9 @@ def test_windows_launcher_terminates_stalled_child_and_grandchild(tmp_path, whol
     (venv / "Scripts").mkdir(parents=True)
     (venv / "pyvenv.cfg").write_text(f"home = {Path(sys._base_executable).parent}\n", encoding="utf-8")
     shutil.copyfile(sys.executable, venv / "Scripts/python.exe")
+    # Separate the two deadlines by enough time for process startup on hosted runners.
+    budget = 12 if whole_run else 24
+    stage_seconds = 60 if whole_run else 5
     (package / "quick.py").write_text(
         'from .quick_process import NS, arguments, atomic_json, run_owned\n'
         'from pathlib import Path\n'
@@ -351,7 +354,7 @@ def test_windows_launcher_terminates_stalled_child_and_grandchild(tmp_path, whol
         'code = "import json,os,subprocess,sys,time; from pathlib import Path; " \\\n'
         '  "p=subprocess.Popen([sys._base_executable,\'-c\',\'import time;time.sleep(60)\']); " \\\n'
         '  "Path(sys.argv[1]).write_text(json.dumps([os.getpid(),p.pid])); time.sleep(60)"\n'
-        f'assert run_owned([sys._base_executable, "-c", code, case], perf_counter_ns() + {60 if whole_run else 2} * NS, '
+        f'assert run_owned([sys._base_executable, "-c", code, case], perf_counter_ns() + {stage_seconds} * NS, '
         'args.run / "stalled.log") is None\n'
         'atomic_json(args.run / "matrix.json", [{"id":"stalled","status":"partial","terminal_rows":1}])\n'
         'atomic_json(args.run / "summary.json", {"status":"partial","child_timeout":True})\n'
@@ -360,12 +363,13 @@ def test_windows_launcher_terminates_stalled_child_and_grandchild(tmp_path, whol
     )
     start = perf_counter()
     result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                             str(tmp_path / "Run-QuickBenchmarks.ps1"), "-BudgetSeconds", "8"],
-                            capture_output=True, text=True, timeout=12)
+                             str(tmp_path / "Run-QuickBenchmarks.ps1"), "-BudgetSeconds", str(budget)],
+                            capture_output=True, text=True, timeout=budget + 6)
     elapsed = perf_counter() - start
     run, = (tmp_path / "runs/quick-benchmarks").iterdir()
     assert result.returncode == (124 if whole_run else 0), (result, (run / "controller.log").read_text())
-    assert 2 < elapsed < 9.5
+    earliest = budget - 2 if whole_run else stage_seconds - 1
+    assert earliest < elapsed < budget + 4
     summary = json.loads((run / "summary.json").read_bytes())
     assert summary["status"] == ("interrupted" if whole_run else "partial")
     record, = json.loads((run / "matrix.json").read_bytes())
