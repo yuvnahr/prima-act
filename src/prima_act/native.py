@@ -105,7 +105,8 @@ class Native:
                          for name in names if (folder / name).is_file()), None)
         if path is None:
             raise FileNotFoundError("Build the native library in build/ or set PRIMA_NATIVE_LIBRARY")
-        self.lib = c.CDLL(str(Path(path).resolve()))
+        self.path = Path(path).resolve()
+        self.lib = c.CDLL(str(self.path))
         signatures = {
             "error": (c.c_char_p,),
             "prefix": (c.c_int, c.POINTER(c.c_double), c.POINTER(c.c_int), c.c_double,

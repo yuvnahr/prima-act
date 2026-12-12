@@ -1,5 +1,6 @@
 """Exercise the Windows supervisor and nine arms on one previously exposed history."""
 import argparse
+from math import isfinite
 from pathlib import Path
 import sys
 from time import perf_counter_ns
@@ -7,10 +8,12 @@ from time import perf_counter_ns
 from prima_act.benchmarks import paired_study
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.models import Worker
+from prima_act.benchmarks.local_preflight import native_probe
 from prima_act.benchmarks.paired_design import orders
 from prima_act.benchmarks.paired_registration import build, host_identity, require_pins
 from prima_act.benchmarks.pilot import select_units, wiki_labels
 from prima_act.benchmarks.quick_work import verify_partition
+from prima_act.benchmarks.quick_process import NS, duration_ns, shortfall_seconds
 from prima_act.benchmarks.serve import LIMITS, Serving
 from prima_act.native import Native
 from prima_act.project import project_root
@@ -57,6 +60,9 @@ def prepare(args):
         private = dict(schema=1, cases={offer: dict(demand_sha256=digest(encode([group, unit["question"]])),
                                                    sources=[source_id], by_snapshot=cases)})
     profile = read(args.profile)
+    elapsed = profile.get("profile_seconds")
+    require(type(elapsed) in (int, float) and isfinite(elapsed) and elapsed > 0,
+            "profile needs a finite positive cold startup observation. Recapture it on the intended host.")
     require_pins(profile["host"], host_identity(args, include_installation="installation_sha256" in profile["host"]),
                  "local rehearsal host changed")
     draft = dict(id="exposed-nine-arm-diagnostic-v1", study_scope="previously exposed engineering rehearsal",
@@ -67,15 +73,22 @@ def prepare(args):
                  deadline_ns=75_000_000_000, deadline_multiples=[1], load_multiples=[1],
                  execution=dict(wall_seconds=args.seconds, minimum_output_free_bytes=512 * 1024**2))
     public, registration, request = build(draft, public, profile, digest(encode(private)) if private else "0" * 64)
+    startup_ns = duration_ns(elapsed) * 5 // 4
+    grid = paired_study.study_grid(public, registration)
+    required = paired_study.block_allowance_ns(grid) + startup_ns + 2_250_000_000
+    minimum = shortfall_seconds(required, 0)
     if args.plan_only:
         print(encode(dict(status="previously exposed sample plan only", counts=request["counts"],
-                          source_revision=profile["host"]["source_revision"], wall_seconds=args.seconds)).decode())
+                          source_revision=profile["host"]["source_revision"], wall_seconds=args.seconds,
+                          minimum_wall_seconds=minimum, cold_profile_seconds=elapsed)).decode())
         return None
+    require(args.seconds >= minimum, f"whole rehearsal needs at least {minimum} seconds before exposure")
+    native_probe(args.library, project_root())
     args.out.mkdir(parents=True)
     for filename, value in (("public.json", public), ("registration.json", registration), ("truth.json", private)):
         write_json(args.out / filename, value)
     write_json(args.out / "exposure-intent.json", exposure)
-    return public, registration, digest(encode(exposure))
+    return public, registration, digest(encode(exposure)), startup_ns
 
 
 def checked_inputs(args):
@@ -119,6 +132,7 @@ def main():
         worker(args)
         return
     out, anchor = args.out / "run", args.out / "anchor"
+    startup_ns = None
     require(0 < args.seconds <= 1200, "bounded engineering rehearsal wall is outside its allowed range")
     if args.resume or args.audit_only:
         public, registration, evidence_sha = checked_inputs(args)
@@ -128,12 +142,14 @@ def main():
             host = registration["host"]
             require_pins(host, host_identity(args, include_installation="installation_sha256" in host),
                          "rehearsal resume host changed")
+            native_probe(args.library, project_root())
+            startup_ns = 300 * NS
     else:
         require(args.profile and args.seconds > 675, "requires the exact host profile and a full sample allowance")
         prepared = prepare(args)
         if args.plan_only:
             return
-        public, registration, evidence_sha = prepared
+        public, registration, evidence_sha, startup_ns = prepared
         first = paired_study.initialize_execution(public, registration, out, evidence_sha, anchor)["head_sha256"]
 
     def command(session, head):
@@ -146,7 +162,7 @@ def main():
         started = perf_counter_ns()
         try:
             result = paired_study.supervise_study(public, registration, out, args.seconds, evidence_sha, [], anchor=anchor,
-                                                  trusted_head=first, owned_command=command)
+                                                  trusted_head=first, owned_command=command, startup_ns=startup_ns)
         finally:
             print(f"exposed nine-arm elapsed {(perf_counter_ns() - started) / 1e9:.3f} seconds", flush=True)
         head = result["head_sha256"]

@@ -1,7 +1,9 @@
 """Run and verify indivisible four-arm qualification stress levels."""
 import argparse
 from math import ceil
+import os
 from pathlib import Path
+from shutil import disk_usage
 import sys
 from time import perf_counter_ns
 
@@ -9,9 +11,10 @@ from ..wire import digest, encode, read_json, require
 from .certificate import PANEL
 from .certificate_panel import qualification_audit
 from .data import file_hash
+from .local_preflight import OUTPUT_MINIMUM
 from .paired_inventory import durable_json
 from .quick_plan import V2, V2_STRESS_ARMS, V2_STRESS_LEVELS, V2_STRESS_OFFERS
-from .quick_process import NS, run_owned
+from .quick_process import NS, parent_deadline, run_owned, shortfall_seconds
 
 
 REFERENCE_SHA256 = "6be500c5e26a238198e3ea3ac7ca3a6df31ba0bd692bf2f7757229ac9e8b8a10"
@@ -120,7 +123,15 @@ def main():
         for name in (*inputs, "development-sha256", "model-check-sha256"):
             command.extend(("--" + name, str(getattr(args, name.replace("-", "_")))))
         usage, start = {}, perf_counter_ns()
-        exit_code = run_owned(command, start + layout["stage_seconds"] * NS, args.out / f"level-{index:02d}.log", usage=usage)
+        deadline = start + layout["stage_seconds"] * NS
+        required = deadline + 2 * NS
+        extra = shortfall_seconds(required, parent_deadline(required))
+        free = max(0, int(os.environ.get(OUTPUT_MINIMUM, "1")) - disk_usage(args.out).free)
+        if extra or free:
+            durable_json(receipt, record | {"deferred": dict(levels=[item["index"] for item in roster[len(results):]],
+                                                           minimum_additional_seconds=extra, additional_free_bytes=free)})
+            return final or 3
+        exit_code = run_owned(command, deadline, args.out / f"level-{index:02d}.log", usage=usage)
         result = dict(level=index, exit_code=exit_code, elapsed_ns=perf_counter_ns() - start, **usage)
         if exit_code == 0:
             result["quick_receipt_sha256"] = file_hash(raw / "quick-receipt.json")
@@ -129,7 +140,7 @@ def main():
         if usage.get("remaining_job_processes") != 0:
             return 1
         if exit_code != 0:
-            final = 124 if exit_code is None else final or 1
+            final = 124 if exit_code in (None, 124) else final or 1
     return final
 
 

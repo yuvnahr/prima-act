@@ -7,9 +7,10 @@ import sys
 from time import perf_counter_ns
 
 from .certificate import PANEL, PROFILE
+from .local_preflight import native_probe, storage_probe
 from .quick_plan import (CERT_STAGES, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATORY, V2_POLICY, V2_STAGES,
                          V2_STRESS_LEVELS, allocation, choose, compatible_timings, forecast, trace_window_seconds)
-from .quick_process import NS, arguments, atomic_json, monotonic_clock, run_owned
+from .quick_process import NS, arguments, atomic_json, duration_ns, monotonic_clock, parent_deadline, run_owned, shortfall_seconds
 from .quick_inputs import sha
 
 FIXTURE_IDS = ("B00", "B01", "B03")
@@ -23,7 +24,20 @@ def prior_summaries(run):
     for folder in sorted(run.parent.iterdir(), reverse=True)[:32]:
         if folder != run:
             try:
-                yield read(folder / "summary.json")
+                summary = read(folder / "summary.json")
+                if not isinstance(summary, dict) or not isinstance(summary.get("timings"), list):
+                    continue
+                verified = []
+                for row in summary.get("timings", []):
+                    if not isinstance(row, dict) or row.get("status") != "complete/audited" or row.get("coverage") != "full":
+                        continue
+                    name = row.get("artifact")
+                    if not isinstance(name, str) or not name:
+                        continue
+                    receipt = (folder / name).resolve()
+                    if receipt.is_relative_to(folder.resolve()) and receipt.is_file() and sha(receipt) == row.get("sha256"):
+                        verified.append(row)
+                yield dict(summary, timings=verified)
             except (OSError, ValueError):
                 continue
 
@@ -33,7 +47,7 @@ class Scheduler:
         self.args, self.argv, self.clock, self.invoke = args, argv, clock, invoke
         self.run = args.run
         self.entered = args.entered * NS // args.frequency
-        self.deadline = self.entered + args.budget * NS
+        self.deadline = parent_deadline(self.entered + args.budget * NS)
         self.reserve = min(600, args.budget / 5) * NS
         self.work_end = self.deadline - int(self.reserve)
         self.rows = {}
@@ -89,9 +103,11 @@ class Scheduler:
                              elapsed_seconds=0, forecast_seconds=forecast_seconds, planned=planned)
         self.checkpoint()
 
-    def run_stage(self, id, command, seconds, *, card=None, coverage="setup", artifact=None, planned=None, end=None):
+    def run_stage(self, id, command, seconds, *, card=None, coverage="setup", artifact=None, planned=None, end=None, whole=False):
         start = self.clock()
-        stop = min(end if end is not None else self.work_end, start + int(seconds * NS))
+        limit = end if end is not None else self.work_end
+        required = duration_ns(seconds)
+        stop = min(limit, start + required)
         if start >= stop:
             self.skip(id, "elapsed-time budget", card=card, forecast_seconds=seconds, planned=planned)
             return False
@@ -104,6 +120,19 @@ class Scheduler:
             row["artifact"] = artifact.relative_to(self.run).as_posix()
         self.rows[id] = row
         self.checkpoint()
+        if whole:
+            try:
+                storage_probe(self.run, 1)
+            except ValueError as error:
+                self.skip(id, str(error), status="blocked", card=card, forecast_seconds=seconds, planned=planned)
+                return False
+            start = self.clock()
+            extra = shortfall_seconds(required, limit - start)
+            if extra:
+                self.skip(id, f"whole stage needs {extra} additional seconds at dispatch", card=card,
+                          forecast_seconds=seconds, planned=planned)
+                return False
+            stop = start + required
         env = os.environ | {"PRIMA_STAGE_RESOURCES": str(resources), "HF_HUB_OFFLINE": "1",
                             "TRANSFORMERS_OFFLINE": "1"}
         if self.plan.get("device") == "cuda":
@@ -115,7 +144,7 @@ class Scheduler:
             row.update(status="failed", reason=f"launch failure: {exc}")
         else:
             row["exit_code"] = result
-            if result is None:
+            if result in (None, 124):
                 row.update(status="partial", reason="stage deadline reached")
             elif result != 0:
                 row.update(status="failed", reason=f"exit {result}; see stage and worker logs")
@@ -183,12 +212,12 @@ class Scheduler:
                 wheels = self.args.wheelhouse or self.args.root / "runs/followup-wheelhouse"
                 if wheels.is_dir():
                     command.extend(("--wheelhouse", wheels))
-                self.run_stage(id, command, seconds, coverage="full", artifact=folder / "receipt.json", planned=1)
+                self.run_stage(id, command, seconds, coverage="full", artifact=folder / "receipt.json", planned=1, whole=True)
             else:
                 folder = self.run / "B03"
                 self.run_stage(id, self.py("", "race", "--out", folder, "--stress-offers", str(row["selected_size"])),
                                seconds, coverage=row["coverage"], artifact=folder / "receipt.json",
-                               planned=row["selected_size"])
+                               planned=row["selected_size"], whole=True)
         if self.rows["B00"]["status"] == "complete/audited":
             self.rows["B01"] = dict(id="B01", card="B01", status="complete/audited", coverage="full",
                                     reason="shared independent fixture scoring", elapsed_seconds=0,
@@ -202,7 +231,7 @@ class Scheduler:
         if not state.get("model_available"):
             self.skip("Model", "selected local model, worker or memory unavailable", status="blocked")
             return None
-        if self.seconds_left() < 45:
+        if self.seconds_left() < 360:
             self.skip("Model", "callback verification does not fit remaining work window")
             return None
         fixture_native = self.run / "B00/build-candidate/libprima_act_native.disabled"
@@ -213,8 +242,10 @@ class Scheduler:
                               artifact=native):
                 state["library"] = str(native)
                 self.plan["native_sha256"] = self.rows["Native"]["sha256"]
-        if not Path(state["library"]).is_file():
-            self.skip("Model", "native DLL unavailable", status="blocked")
+        try:
+            self.plan["native_preflight"] = native_probe(state["library"], self.args.root)
+        except ValueError as error:
+            self.skip("Model", str(error), status="blocked")
             return None
         prepare = self.py(".quick_panels", "prepare", state["prepared"], dev)
         if self.v2:
@@ -228,8 +259,7 @@ class Scheduler:
             return None
         probe = self.run / "Model"
         command = self.worker_command(state, "Model", probe, inputs)
-        if not self.run_stage("Model", command, min(360, self.seconds_left() / 2),
-                              artifact=probe / "receipt.json", planned=1):
+        if not self.run_stage("Model", command, 360, artifact=probe / "receipt.json", planned=1, whole=True):
             self.plan["device_note"] = "effective callback profile unavailable; independent CPU work remains usable"
             return None
         result = read(probe / "receipt.json")
@@ -268,8 +298,10 @@ class Scheduler:
         dev = self.run / "development"
         command = self.worker_command(state, card, folder, dev)
         seconds = allocation(row) if seconds is None else seconds
+        if self.v2 and card == "B02":
+            seconds = max(5400, seconds)
         command.extend(("--count", str(row["selected_size"]), "--index", str(index),
-                        "--stage-seconds", str(min(self.seconds_left(), seconds))))
+                        "--stage-seconds", str(seconds)))
         if card == "B12":
             command.extend(("--natural-mode", row.get("mode", "accelerated")))
             if source_block := row.get("source_block"):
@@ -280,7 +312,7 @@ class Scheduler:
             command.append("--full")
         return self.run_stage(id, command, seconds, card=card,
                               coverage=row["coverage"], artifact=folder / "quick-receipt.json",
-                              planned=row["selected_size"])
+                              planned=row["selected_size"], whole=True)
 
     def price_trace(self, row, measured, *, stress_index=0):
         pilot_path = self.run / "B02/pilot.json"

@@ -11,8 +11,9 @@ from .__main__ import (authorize_protected, freeze_registered_inputs, inference_
                        protected_transfer, transfer_exposure_receipt)
 from . import named_custody
 from .data import file_hash, write_json
+from .local_preflight import native_probe, storage_probe
 from .paired_inventory import durable_json
-from .quick_process import NS, run_owned
+from .quick_process import NS, PARENT_STOP, owned_work_stop, parent_deadline, run_owned, shortfall_seconds
 from .research_assurance import PIN
 
 
@@ -163,13 +164,24 @@ def diagnostic_inventory(out):
     return {path.name: file_hash(path) for path in paths if path.is_file()}
 
 
-def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None):
+def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None, deadline=None, minimum_free=None):
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
-    deadline = entered + seconds * NS
-    stop = deadline - min(600 * NS, max(NS, seconds * NS // 10))
+    end = parent_deadline(entered + seconds * NS)
+    deadline = min(end, deadline) if deadline is not None else end
+    reserve = min(600 * NS, max(NS, seconds * NS // 10))
+    extra = shortfall_seconds(entered + seconds * NS - reserve, deadline)
+    require(not extra, f"effective parent stop leaves the approved operation {extra} seconds short before launch")
+    stop = deadline - reserve
     require(clock() < stop, "no time remains after protected preflight")
     require(not out.exists(), "named operation requires a new run directory")
     require((anchor is not None) == ("custody_path_sha256" in plan), "named execution custody differs from the approved plan")
+    library = next((str(item).partition("=")[2] for item in plan["argv"] if str(item).startswith("--library=")), None)
+    if library is not None:
+        native_probe(library, root)
+    storage_probe(out, minimum_free)
+    if anchor is not None:
+        storage_probe(anchor)
+    require(clock() < stop, "no time remains after native and storage preflight")
     start, terminal, reserved = named_custody.reserve(out, plan, seconds, anchor) if anchor is not None else (None, None, None)
     out.mkdir(parents=True)
     if plan["operation"] == "historical-freeze":
@@ -184,7 +196,8 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
     durable_json(status, dict(record, state="running"))
     usage = {}
     error = None
-    env = os.environ | {"PRIMA_STAGE_RESOURCES": str(out / "stage-resources.jsonl")}
+    env = os.environ | {"PRIMA_STAGE_RESOURCES": str(out / "stage-resources.jsonl"),
+                        PARENT_STOP: str(owned_work_stop(stop, clock()))}
     if start is not None:
         env["PRIMA_OPERATION_RESERVATION"] = str(start)
     try:
@@ -192,10 +205,9 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
                       cancelled=(out / "stop.request").is_file)
     except OSError as failure:
         code, error = None, str(failure)
-    elapsed = clock() - entered
     cleaned = usage.get("remaining_job_processes") == 0
     result = (1 if error is not None or not cleaned else
-              124 if code is None or elapsed >= seconds * NS else 1 if code != 0 else 0)
+              124 if code in (None, 124) or clock() >= deadline else 1 if code != 0 else 0)
     state = {0: "measured-awaiting-independent-audit", 1: "failed", 124: "interrupted"}[result]
     if result == 0 and plan["operation"] == "historical-freeze":
         state = "frozen-awaiting-independent-audit"

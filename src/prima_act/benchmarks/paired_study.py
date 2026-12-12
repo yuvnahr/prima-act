@@ -17,13 +17,15 @@ from ..wire import digest, encode, read_json, require
 from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
 from .data import connected_groups, file_hash, normalize, validate_source
+from .local_preflight import storage_probe
+from .models import CALLBACK_SECONDS
 from .packing import RANKED_CONTEXT
 from .paired_analysis import reference as reference_estimates
 from .paired_design import CROSSED_ARMS, INTERACTION, NINE_ARMS, POLICIES, paired_contrasts, validate_design
 from .paired_inventory import SESSION, ExecutionInventory, durable_json, output_inventory, path_pair
 from .paired_registration import require_pins
 from .quick_plan import V2_POLICY
-from .quick_process import NS, monotonic_clock, run_owned
+from .quick_process import NS, PARENT_STOP, monotonic_clock, owned_work_stop, parent_deadline, run_owned, shortfall_seconds
 from .scoring import strict_observation
 from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
@@ -382,8 +384,13 @@ def request_study_stop(out):
     return dict(state="stop-requested", session=session)
 
 
+def block_allowance_ns(specs):
+    windows = sum(max(row["source_window_ns"], max(d["deadline"] for d in row["demands"])) for row in specs)
+    return (5 * windows + 3) // 4 + 2 * NS
+
+
 def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
-                    owned_command=None, campaign_clock=None):
+                    owned_command=None, campaign_clock=None, startup_ns=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
@@ -400,7 +407,7 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
     maximum, free = execution["wall_seconds"], execution["minimum_output_free_bytes"]
     require(type(maximum) is int and type(seconds) is int and 1 <= seconds <= maximum and type(free) is int and free > 0,
             "paired study needs an approved wall and disk budget")
-    deadline = start + seconds * NS
+    deadline = parent_deadline(start + seconds * NS)
     anchored = registration.get("design_schema") == 1
     reserve = (min(600 * NS, max(2 * NS, seconds * NS // 10)) if campaign_clock is not None
                else min(2 * NS, seconds * NS // 10) if anchored else 0)
@@ -443,11 +450,27 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         session = uuid4().hex
         stop_requested = (out / f"stop.{session}.request").is_file
         record = dict(schema=1, session=session, seconds=seconds, grid_sha256=grid_sha256, approval_sha256=approval_sha256)
-        if inventory:
-            complete = {spec["block"] for spec, _ in completed_cells(out, grid, sessions=inventory.sessions)}
+        guarded_dispatch = campaign_clock is not None or startup_ns is not None
+        if inventory or guarded_dispatch:
+            complete = {spec["block"] for spec, _ in completed_cells(out, grid, sessions=inventory.sessions if inventory else None)}
             pending = [spec for spec in grid if spec["block"] not in complete]
+        if inventory:
             record.update(planned_blocks=sorted({spec["block"] for spec in pending}),
                           planned_offers=sorted({offer["id"] for spec in pending for offer in spec["demands"]}))
+        if guarded_dispatch:
+            storage_probe(out, free)
+            if inventory:
+                storage_probe(anchor)
+            if pending:
+                first = pending[0]["block"]
+                need = block_allowance_ns([spec for spec in pending if spec["block"] == first])
+                need += CALLBACK_SECONDS * NS if startup_ns is None else startup_ns
+                now = clock()
+                extra = shortfall_seconds(need, owned_work_stop(worker_deadline, now) - now)
+                if extra:
+                    print(json.dumps(dict(status="whole-block-deferred", block=first, minimum_additional_seconds=extra,
+                                          head_sha256=inventory.head if inventory else None)), flush=True)
+                    raise SystemExit(3)
         started_head = inventory.append("start", receipt=record, prior_spent_ns=spent) if inventory else None
         durable_json(sessions / (session + ".json"), record)
         code = ("from prima_act.benchmarks.__main__ import main; "
@@ -458,6 +481,8 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         reason = "launch-or-verification-failed"
         try:
             env = os.environ | {"PRIMA_STAGE_RESOURCES": str(sessions / f"{session}.resources.jsonl")}
+            if guarded_dispatch:
+                env[PARENT_STOP] = str(worker_deadline - 250_000_000)
             status = run_owned(command, worker_deadline,
                                sessions / (session + ".log"), env=env, clock=clock, usage=usage,
                                cancelled=lambda: anchored and stop_requested())
@@ -560,6 +585,16 @@ def run_study(public, registration, out, serving, session):
         if spec["key"] not in complete:
             groups[spec["block"]].append(spec)
     for specs in groups.values():
+        if PARENT_STOP in os.environ:
+            now = perf_counter_ns()
+            required = now + block_allowance_ns(specs)
+            extra = shortfall_seconds(required, parent_deadline(required))
+            if extra:
+                print(json.dumps(dict(status="whole-block-deferred", block=specs[0]["block"],
+                                      minimum_additional_seconds=extra)), flush=True)
+                raise SystemExit(3)
+            require(disk_usage(out).free >= registration["execution"]["minimum_output_free_bytes"],
+                    "paired study output volume fell below its approved headroom before the next block")
         block, _ = block_and_cell(out, specs[0])
         cells = {}
         for spec in specs:

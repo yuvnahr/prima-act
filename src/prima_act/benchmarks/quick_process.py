@@ -2,11 +2,13 @@
 import argparse
 import ctypes as c
 from ctypes import wintypes as w
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
 import subprocess
-from time import perf_counter_ns, sleep
+from time import perf_counter_ns, sleep, time_ns
 from uuid import uuid4
 
 
@@ -14,6 +16,36 @@ NS = 1_000_000_000
 EXTENDED_LIMITS = 9
 KILL_ON_CLOSE = 0x2000
 CREATE_SUSPENDED = 0x4
+PARENT_STOP = "PRIMA_CAMPAIGN_PARENT_STOP_NS"
+
+
+def duration_ns(seconds):
+    return int((Decimal(str(seconds)) * NS).to_integral_value(rounding="ROUND_CEILING"))
+
+
+def shortfall_seconds(required_ns, available_ns):
+    return (max(0, required_ns - available_ns) + NS - 1) // NS
+
+
+def utc_stop_ns(value):
+    stop = datetime.fromisoformat(value)
+    if stop.utcoffset() != timezone.utc.utcoffset(None):
+        raise ValueError("provider_stop_utc requires an explicit UTC offset or Z")
+    return (stop - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1) * 1000
+
+
+def provider_deadline(value, clock, wall=time_ns):
+    earlier = clock()
+    return earlier + (utc_stop_ns(value) - wall()) if value is not None else None
+
+
+def parent_deadline(deadline):
+    inherited = os.environ.get(PARENT_STOP)
+    return min(deadline, int(inherited)) if inherited is not None else deadline
+
+
+def owned_work_stop(deadline, now):
+    return deadline - min(250_000_000, max(0, deadline - now) // 10)
 
 
 def monotonic_clock(entered, boot_tick):
@@ -82,7 +114,7 @@ def run_owned(argv, deadline_ns, log, *, env=None, usage=None, clock=perf_counte
     if not job:
         raise c.WinError(c.get_last_error())
     limits = JobLimits(flags=KILL_ON_CLOSE)
-    stop_work = deadline_ns - min(250_000_000, max(0, deadline_ns - clock()) // 10)
+    stop_work = owned_work_stop(deadline_ns, clock())
     try:
         if not kernel.SetInformationJobObject(job, EXTENDED_LIMITS, c.byref(limits), c.sizeof(limits)):
             raise c.WinError(c.get_last_error())
@@ -179,8 +211,10 @@ def supervise(argv):
     atomic_json(args.run / "matrix.json", [])
     reason = None
     try:
+        end = deadline - margin
+        env = os.environ | {PARENT_STOP: str(end - 250_000_000)}
         code = run_owned([args.controller, "-B", "-m", "prima_act.benchmarks.quick", *argv],
-                         deadline - margin, args.run / "controller.log", clock=clock)
+                         end, args.run / "controller.log", clock=clock, env=env)
         if code == 0:
             return int(json.loads(summary_path.read_bytes()).get("status") in {
                 "partial_report", "partial_development", "partial_fixtures"})

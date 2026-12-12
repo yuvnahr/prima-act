@@ -247,7 +247,7 @@ paired_study.run_study(public, registration, out, Serving(crossed_fixture()[3]()
     entered = perf_counter_ns() - 2_000_000_000
     boot_tick = (tick() - 2000) & 0xFFFFFFFF
     result = paired_study.supervise_study(public, registration, out, 25, approval, [], anchor=anchor, trusted_head=first_head,
-                                         campaign_clock=(entered, boot_tick))
+                                         campaign_clock=(entered, boot_tick), startup_ns=0)
     assert deadlines[-1] == entered + 22_500_000_000
     terminal, = (read_json(path.read_bytes()) for path in (out / "executions").glob("*.json") if path.stem != first_session.name)
     assert terminal["elapsed_ns"] >= 2_000_000_000
@@ -338,6 +338,7 @@ def test_deferred_generation_replays_single_ledger(first, mode, calls, decision)
     ({"work": 2}, 0, "confirmation_budget"),
     ({"bytes": 560}, 0, "confirmation_budget"),
     ({}, 90, "reader_slack"),
+    ({}, 91, "reader_slack"),
 ])
 def test_deferred_candidate_respects_remaining_limits(changes, seconds, reason):
     class Reader(Model):
@@ -353,6 +354,19 @@ def test_deferred_candidate_respects_remaining_limits(changes, seconds, reason):
     assert len(attempt["reader"]) == 1
     cells.audit_inference(trace, dict(demands=demands, events=[], arm=arm, caps=caps, reader_output_cap=48,
                                      certificate=configuration(arm, caps)), RECORDS)
+
+
+def test_paid_alternate_has_room_one_tick_below_the_deadline():
+    class Reader(Model):
+        def generate(self, prompt, max_new_tokens):
+            answer = super().generate(prompt, max_new_tokens)
+            return answer if ALTERNATE in prompt else answer | {"text": "malformed"}
+
+    arm = dict(FIXED, scoring_profile=PROFILE, serving_v2=dict(generation="lazy", efficient=True,
+                                                             min_reader_ns=89, strict_reuse=False))
+    trace, _ = controlled([], arm, engine=Serving(Reader(), Native()))
+    attempt, = trace["rows"][0]["attempts"]
+    assert len(attempt["reader"]) == 2 and attempt["generation_v2"]["admission"][1]["denial"] is None
 
 
 @pytest.mark.parametrize("retrieval,index,expected", [
@@ -652,6 +666,32 @@ def test_authority_blocks_low_score_public_correction(mode):
     first["authority"] = "covered"
     with pytest.raises(ValueError, match="authority disposition"):
         audit(trace, demands, events, arm)
+
+
+def test_material_authority_amendment_keeps_the_unsafe_arm_and_both_abstaining_controls():
+    amendment, safe = edit(), edit(1)
+    base = RECORDS[0]
+    fields = ("source_id", "revision", "sha256", "effective_at")
+    authority = dict(version=1, complete=True, scopes={"offer": "service-profile"}, records=[
+        {key: base[key] for key in fields} | dict(scope="service-profile", kind="authority"),
+        {key: amendment["record"][key] for key in fields} | dict(
+            scope="service-profile", kind="correction", supersedes=[base["source_id"], base["revision"]]),
+    ])
+    arm = with_certificate(FIXED)
+    original, demands = controlled([amendment], arm)
+    assert audit(original, demands, [amendment], arm)["certified_releases"] == 1
+    assert original["rows"][0]["attempts"][0]["frontier"] < original["rows"][0]["attempts"][0]["accepted"]
+    for mode in ("guard", "metadata"):
+        trace, demands = controlled([amendment], arm, authority=authority | {"mode": mode})
+        assert audit(trace, demands, [amendment], arm)["certified_releases"] == 0
+        assert trace["rows"][0]["artifact"] is None
+    safe_metadata = authority | {"mode": "guard", "records": [
+        authority["records"][0], {key: safe["record"][key] for key in fields} | dict(scope="other", kind="unrelated")
+    ]}
+    trace, demands = controlled([safe], arm, authority=safe_metadata)
+    assert audit(trace, demands, [safe], arm)["certified_releases"] == 1
+    score = score_trace(trace, demands, [safe], RECORDS, truth)
+    assert score["endpoints"]["global_strict"] == 0
 
 
 def test_certificate_seals_real_pool_and_scores_accepted_unapplied_truth(tmp_path, monkeypatch):

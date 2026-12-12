@@ -411,5 +411,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except TimeoutError as error:
+        print(str(error), file=sys.stderr, flush=True)
+        raise SystemExit(124) from error
     finally:
         record_stage_resources(controller_cpu_ns=process_time_ns())

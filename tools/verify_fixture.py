@@ -136,6 +136,7 @@ def verify(out, revision="HEAD", wheelhouse=None):
     current_build = build("candidate", source, tests=True)
     old_build = build("baseline", baseline, tests=False)
     env["PRIMA_NATIVE_LIBRARY"] = str(current_build / "libprima_act_native.dll")
+    run("native-interface", python, "-I", "-m", "prima_act.benchmarks.local_preflight", cwd=source)
     run("ctest", "ctest", "--test-dir", current_build, "-C", "Release", "--output-on-failure")
     run("pytest", python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", cwd=source)
     run("cli-help", python, "-m", "prima_act", "--help", cwd=source)

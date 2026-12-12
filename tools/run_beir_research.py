@@ -1,6 +1,8 @@
 """Run the committed B04 training diagnostic with a bound on each corpus."""
 import argparse
+import os
 from pathlib import Path
+from shutil import disk_usage
 import subprocess
 import sys
 from time import perf_counter_ns
@@ -9,9 +11,10 @@ from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qual
 from prima_act.benchmarks.beir_audit import qualification_spot, qualification_sweep
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
+from prima_act.benchmarks.local_preflight import OUTPUT_MINIMUM
 from prima_act.benchmarks.quick_panels import (BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS,
                                              beir_development, historical_beir_model, sweep_corpora)
-from prima_act.benchmarks.quick_process import NS, atomic_json, run_owned
+from prima_act.benchmarks.quick_process import NS, atomic_json, parent_deadline, run_owned, shortfall_seconds
 from prima_act.wire import digest, encode, read_json, require
 
 
@@ -177,8 +180,21 @@ def main():
                 stage.extend(["--beir-worker-script", args.historical_worker])
             if spot:
                 stage.append("--beir-spot-check")
+        entered = perf_counter_ns()
+        deadline = entered + seconds * NS
+        required = deadline + 2 * NS
+        extra = shortfall_seconds(required, parent_deadline(required))
+        free = max(0, int(os.environ.get(OUTPUT_MINIMUM, "1")) - disk_usage(args.out).free)
+        if extra or free:
+            results.pop(name, None)
+            execution["deferred"] = dict(corpora=selected[selected.index(name):],
+                                         minimum_additional_seconds=extra, additional_free_bytes=free)
+            atomic_json(args.out / "execution.json", execution)
+            break
+        # Keep the existing cap and its receipt origin for the historical protocols.
+        deadline = min(deadline, started + seconds * NS)
         code = run_owned([sys.executable, "-B", "-m", *stage, "--models", args.models,
-                          "--worker-python", args.worker_python, "--device", "cuda"], started + seconds * NS,
+                          "--worker-python", args.worker_python, "--device", "cuda"], deadline,
                          args.out / f"{name}.log", usage=usage, cancelled=stop_requested)
         results[name] = dict(exit_code=code, elapsed_ns=perf_counter_ns() - started, cap_seconds=seconds, **usage)
         if args.qualification_wire and code == 0:
@@ -191,7 +207,13 @@ def main():
     if args.qualification_sweep:
         audit = qualification_sweep(args.out, args.qualification_sweep, selected)
         atomic_json(args.out / "qualification-audit.json", audit)
-        return 0 if audit["complete"] else 124
+        return 0 if audit["complete"] else 3 if "deferred" in execution and all(
+            row["exit_code"] == 0 for row in results.values()) else 124
+    if "deferred" in execution and all(row["exit_code"] == 0 for row in results.values()):
+        return 3
+    if (args.qualification_spot or args.qualification_wire) and any(
+            row["exit_code"] in (None, 124) for row in results.values()):
+        return 124
     if len(results) != len(selected) or not all(row["exit_code"] == 0 for row in results.values()):
         return 2
     if args.qualification_wire:

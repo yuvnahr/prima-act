@@ -555,6 +555,9 @@ def main(*, paired_session=None, paired_anchor_head=None):
             elif args.export_archive:
                 result = export_study(args)
             else:
+                from .local_preflight import native_probe
+
+                native_probe(args.library, project_root())
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
                                          approval, sys.argv[1:], anchor=anchor, trusted_head=head, campaign_clock=args.campaign_clock)
         elif args.command == "beir":
@@ -638,6 +641,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                                                    review_manifest=args.public.parent / REVIEW_MANIFEST)
         if args.command in {"hotpot", "versionqa", "history"}:
             seal(args.out, "exposure.json", transfer_exposure_receipt(args, transfer_binding))
+    except TimeoutError as exc:
+        parser.exit(124, f"{args.command} timed out: {exc}\n")
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         parser.exit(1, f"{args.command} failed: {exc}\n")
     print(json.dumps(result, indent=2))

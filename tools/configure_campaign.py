@@ -8,6 +8,7 @@ import sys
 
 from prima_act.benchmarks import approved_campaign, campaign, reviewed_qualification
 from prima_act.benchmarks.data import file_hash, write_json
+from prima_act.benchmarks.local_preflight import native_probe
 from prima_act.benchmarks.quick_panels import BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS
 from prima_act.project import project_root
 from prima_act.wire import encode, read_json, require
@@ -35,6 +36,7 @@ def schema():
     for name in ("dedicated_development", "packing_development"):
         spec["properties"][name]["properties"]["source_checkout"] = path
     spec["properties"].update(schema={"const": 1, "type": "integer"}, paired=pairs, beir_sweep=sweep,
+                              provider_stop_utc={"type": "string", "format": "date-time"},
                               minimum_output_free_bytes={"type": "integer", "minimum": 1},
                               certificate_stress_indices=dict(type="array", minItems=1, uniqueItems=True,
                                                               items={"type": "integer", "enum": campaign.ALL_STRESS_INDICES}),
@@ -65,9 +67,7 @@ def build(root, *, setup_receipt=None, wheelhouse=None, library=None, minimum=10
     subprocess.run([sys.executable, "-B", root / "tools/verify_wheelhouse.py", str(wheelhouse.resolve()),
                     root / "requirements-dev.txt"], cwd=root, check=True, timeout=120,
                    stdout=subprocess.DEVNULL)
-    from prima_act.native import Native
-
-    require(Native(library.resolve()).lib.prima_confirm_lazy_v2, "native library lacks the installed controller interface")
+    native_probe(library.resolve(), root)
     return dict(schema=1, wheelhouse=str(wheelhouse.resolve()), native_library=str(library.resolve()),
                 minimum_output_free_bytes=minimum)
 

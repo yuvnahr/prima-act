@@ -82,7 +82,7 @@ V2_STAGES = tuple(
 def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verification_seconds=None):
     measured = prior.get(stage.id)
     known = type(measured) in (int, float) and isfinite(measured) and measured >= 0
-    full = measured if known else stage.full_seconds
+    full = max(stage.full_seconds, measured) if known else stage.full_seconds
     short = full < SHORT_LIMIT
     full_coverage = short or stage.full_size == stage.unit_size
     if full_coverage:
@@ -159,6 +159,9 @@ def compatible_timings(summaries, fingerprint):
                 comparable = all(prior.get(key) == fingerprint.get(key) for key in ("host", "code", "working_source_sha256"))
             if not comparable:
                 continue
-            if row.get("status") == "complete/audited" and row.get("coverage") == "full" and not row["id"].startswith(PANEL):
-                estimates.setdefault(row["id"], row["elapsed_seconds"])
+            elapsed = row.get("elapsed_seconds")
+            if (row.get("status") == "complete/audited" and row.get("coverage") == "full"
+                    and not row["id"].startswith(PANEL) and type(elapsed) in (int, float)
+                    and isfinite(elapsed) and elapsed > 0):
+                estimates[row["id"]] = max(estimates.get(row["id"], 0), elapsed)
     return estimates

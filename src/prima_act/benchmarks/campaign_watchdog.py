@@ -10,7 +10,7 @@ from ..wire import digest, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
 from .paired_study import study_lock
-from .quick_process import NS, monotonic_clock, run_owned
+from .quick_process import NS, PARENT_STOP, monotonic_clock, provider_deadline, run_owned
 
 
 def qualification_history(directory, head):
@@ -45,11 +45,14 @@ def qualification_history(directory, head):
     return original, spent, chain[0]
 
 
-def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qualification=None, run=None):
+def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qualification=None, run=None,
+              provider_stop=None):
     directory.mkdir(parents=True, exist_ok=True)
     tag = uuid4().hex[:12]
     log, receipt = (directory / (tag + suffix) for suffix in (".log", ".json"))
     deadline = entered + budget * NS
+    if provider_stop is not None:
+        deadline = min(deadline, provider_stop)
     reserve = min(NS, budget * NS // 10)
     usage = {}
     result, state = None, "launch-failed"
@@ -59,7 +62,10 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
         command = [*command, "--watchdog-receipt", str(receipt)]
     durable_json(receipt, dict(record, state="starting"))
     try:
-        result = run_owned(command, deadline - reserve, log, clock=clock, usage=usage)
+        worker_end = deadline - reserve
+        # Publish a conservative bound including the Job Object's maximum cleanup reserve.
+        env = os.environ | {PARENT_STOP: str(worker_end - 250_000_000)}
+        result = run_owned(command, worker_end, log, clock=clock, usage=usage, env=env)
         if usage.get("remaining_job_processes") != 0:
             state = "cleanup-unverified"
         elif clock() >= deadline:
@@ -76,7 +82,8 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
     return 124 if state != "exited" else result
 
 
-def supervise_qualification(command, run, entered, budget, *, previous=None, resume=False, clock=perf_counter_ns):
+def supervise_qualification(command, run, entered, budget, *, previous=None, resume=False, clock=perf_counter_ns,
+                            provider_stop=None):
     directory = run.with_name(run.name + ".watchdog")
     directory.mkdir(parents=True, exist_ok=True)
     with study_lock(directory):
@@ -93,7 +100,8 @@ def supervise_qualification(command, run, entered, budget, *, previous=None, res
         require(budget > 0, "qualification has no time left in the original budget")
         session = dict(original_budget_seconds=original, prior_elapsed_ns=spent, previous_sha256=previous,
                        previous_status_sha256=prior.get("status_sha256"))
-        return supervise(command, directory, entered, budget, clock=clock, qualification=session, run=run)
+        return supervise(command, directory, entered, budget, clock=clock, qualification=session, run=run,
+                         provider_stop=provider_stop)
 
 
 def main():
@@ -113,15 +121,20 @@ def main():
     entered = args.entered_ns
     clock = monotonic_clock(entered, args.boot_tick)
     command = [args.controller, "-B", "-m", "prima_act.benchmarks.campaign", *args.arguments[1:]]
-    if args.qualification:
-        try:
+    try:
+        config_arg = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        config_arg.add_argument("--config", type=Path)
+        cfg, _ = config_arg.parse_known_args(args.arguments[1:])
+        stop = provider_deadline(read_json(cfg.config.read_bytes()).get("provider_stop_utc"), clock) if cfg.config else None
+        if args.qualification:
             return supervise_qualification(command, args.run_path.resolve(), entered, args.budget_seconds,
-                                           previous=args.previous_watchdog, resume=args.resume, clock=clock)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print(str(error), file=sys.stderr)
-            return 2
-    run = args.run_path.resolve()
-    return supervise(command, run.with_name(run.name + ".watchdog"), entered, args.budget_seconds, clock=clock, run=run)
+                                           previous=args.previous_watchdog, resume=args.resume, clock=clock, provider_stop=stop)
+        run = args.run_path.resolve()
+        return supervise(command, run.with_name(run.name + ".watchdog"), entered, args.budget_seconds,
+                         clock=clock, run=run, provider_stop=stop)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
