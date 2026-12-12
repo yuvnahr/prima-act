@@ -76,15 +76,16 @@ def verify(out, revision="HEAD", wheelhouse=None):
     env["PRIMA_SOURCE_ROOT"] = str(out / "absent-upstream")
     commands = []
 
-    def run(name, *args, cwd=ROOT):
+    def run(name, *args, cwd=ROOT, environment=None):
+        child_env = env if environment is None else environment
         command = list(map(str, args))
         print(name, flush=True)
         receipt = dict(name=name, argv=command, cwd=str(cwd))
         commands.append(receipt)
         try:
-            executable = which(command[0], path=env["PATH"])
+            executable = which(command[0], path=child_env["PATH"])
             check(executable is not None, f"executable not found: {command[0]}")
-            result = subprocess.run(command, executable=executable, cwd=cwd, env=env, capture_output=True)
+            result = subprocess.run(command, executable=executable, cwd=cwd, env=child_env, capture_output=True)
             receipt["exit_code"] = result.returncode
             (out / f"{name}.stdout").write_bytes(result.stdout)
             (out / f"{name}.stderr").write_bytes(result.stderr)
@@ -138,7 +139,10 @@ def verify(out, revision="HEAD", wheelhouse=None):
     env["PRIMA_NATIVE_LIBRARY"] = str(current_build / "libprima_act_native.dll")
     run("native-interface", python, "-I", "-m", "prima_act.benchmarks.local_preflight", cwd=source)
     run("ctest", "ctest", "--test-dir", current_build, "-C", "Release", "--output-on-failure")
-    run("pytest", python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", cwd=source)
+    # The outer job still owns pytest; its fixtures exercise their own clocks and deadlines.
+    test_env = env.copy()
+    test_env.pop("PRIMA_CAMPAIGN_PARENT_STOP_NS", None)
+    run("pytest", python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests", cwd=source, environment=test_env)
     run("cli-help", python, "-m", "prima_act", "--help", cwd=source)
     run("source-provenance", python, "tools/check_sources.py", cwd=source)
     for name in FIXTURES:
