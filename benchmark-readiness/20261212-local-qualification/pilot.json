@@ -1,0 +1,698 @@
+{
+  "calibration": {
+    "calibration_sha256": "2cba02306ef94fc050db3d7410f7295af0b1c422eae423717183a35db3636b76",
+    "corpus_sha256": "2237ca7be44d24f5646cd11e25ef2c36b78d27a0e86679aae4e04601ecc81e3c",
+    "fallback": "full100",
+    "gate_passed": false,
+    "groups": 4,
+    "harms": 0,
+    "model": {
+      "device": "cuda",
+      "manifest_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+      "runtime": {
+        "cuda": "12.6",
+        "gpu": "NVIDIA GeForce GTX 1650",
+        "memory_bytes": 4294639616,
+        "python": "3.10.11 (tags/v3.10.11:7d4cc5a, Apr  5 2023, 00:38:17) [MSC v.1929 64 bit (AMD64)]",
+        "torch": "2.9.1+cu126",
+        "transformers": "4.57.6"
+      },
+      "worker_sha256": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+    },
+    "policy": "BOOST family 0, threshold 0.30",
+    "purpose": "development_only",
+    "status": "calibrated",
+    "target": 0.01,
+    "upper95": 0.5271291954984121
+  },
+  "dec04": {
+    "audit": {
+      "audited_blocks": 21,
+      "cells": [
+        {
+          "arm": "full100",
+          "key": "full100-cold",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-saturated",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-without-journal",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        }
+      ],
+      "cold_offers": 3,
+      "discordance": 0.0,
+      "distinct_units": 3,
+      "peak_gpu_bytes": 3241094656,
+      "planned_blocks": 21,
+      "planned_offers": 63,
+      "primary_deadline_ns": 59041512225,
+      "primary_rate": 0.011876944968508043,
+      "retained_offers": 63,
+      "selected_fixed": "full100",
+      "status": "complete/audited",
+      "success_lower": 63,
+      "success_upper": 63
+    },
+    "pilot_sha256": "7c923ea957a3db646df62699984e62e4c0759f5b851bbd58e833aa3432b21773",
+    "receipt_seconds": 4310.0573,
+    "timing": {
+      "instrumentation": {
+        "detailed_p50_ns": 58335274100,
+        "without_journal_p50_ns": 59295706500
+      },
+      "model": {
+        "device": "cuda",
+        "manifest_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "runtime": {
+          "cuda": "12.6",
+          "gpu": "NVIDIA GeForce GTX 1650",
+          "memory_bytes": 4294639616,
+          "python": "3.10.11 (tags/v3.10.11:7d4cc5a, Apr  5 2023, 00:38:17) [MSC v.1929 64 bit (AMD64)]",
+          "torch": "2.9.1+cu126",
+          "transformers": "4.57.6"
+        },
+        "worker_sha256": "69004e7db7f71accfedec813ef8b0d9226193ff08f3759a33ac42490d6760064"
+      },
+      "rate_reference": "selected fixed depth saturated warm block",
+      "results": {
+        "fixed32": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 59394512750,
+          "paid_stages_ns": {
+            "dense": 189856800,
+            "encoding": 225500,
+            "lexical_index": 3519400,
+            "packing": 669967200,
+            "reader": 527416449900,
+            "rerank": 1045018800,
+            "verification": 565772400
+          },
+          "successful": 9
+        },
+        "fixed64": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 59267852050,
+          "paid_stages_ns": {
+            "dense": 143224800,
+            "encoding": 212700,
+            "lexical_index": 3985700,
+            "packing": 655539300,
+            "reader": 525511301000,
+            "rerank": 1716400400,
+            "verification": 585112600
+          },
+          "successful": 9
+        },
+        "fixed68": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 59133344150,
+          "paid_stages_ns": {
+            "dense": 164365000,
+            "encoding": 212000,
+            "lexical_index": 3243800,
+            "packing": 631814700,
+            "reader": 525802474700,
+            "rerank": 2061622000,
+            "verification": 533696600
+          },
+          "successful": 9
+        },
+        "full100": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 59041512225,
+          "paid_stages_ns": {
+            "dense": 134786600,
+            "encoding": 224700,
+            "lexical_index": 3204900,
+            "packing": 647734400,
+            "reader": 525624521800,
+            "rerank": 2858366400,
+            "verification": 521997100
+          },
+          "successful": 9
+        },
+        "prefix": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 58971994700,
+          "paid_stages_ns": {
+            "dense": 155664800,
+            "encoding": 215200,
+            "lexical_index": 3527900,
+            "packing": 691450000,
+            "reader": 525241102600,
+            "rerank": 862434700,
+            "verification": 525709600
+          },
+          "successful": 9
+        },
+        "probe68": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 59352616425,
+          "paid_stages_ns": {
+            "dense": 150019200,
+            "encoding": 217600,
+            "lexical_index": 3087000,
+            "lexical_tail": 1756100,
+            "packing": 610415400,
+            "reader": 526529177000,
+            "rerank": 2081501000,
+            "verification": 498893800
+          },
+          "successful": 9
+        }
+      },
+      "seeds": [
+        17,
+        29,
+        43
+      ],
+      "service_rate": 0.016967064240725777,
+      "warm_offer_interval_ns": 73749651375
+    }
+  },
+  "dec12": {
+    "audit": {
+      "audited_blocks": 21,
+      "cells": [
+        {
+          "arm": "full100",
+          "key": "full100-cold",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "full100",
+          "key": "full100-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed64",
+          "key": "fixed64-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed68",
+          "key": "fixed68-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "prefix",
+          "key": "prefix-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-17",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-29",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "probe68",
+          "key": "probe68-warm-43",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-saturated",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        },
+        {
+          "arm": "fixed32",
+          "key": "fixed32-without-journal",
+          "planned": 3,
+          "status": "complete/audited",
+          "success_lower": 3,
+          "success_upper": 3,
+          "terminal_rows": 3
+        }
+      ],
+      "cold_offers": 3,
+      "discordance": 0.0,
+      "distinct_units": 3,
+      "peak_gpu_bytes": 3241094656,
+      "planned_blocks": 21,
+      "planned_offers": 63,
+      "primary_deadline_ns": 58719686550,
+      "primary_rate": 0.012097556980746339,
+      "retained_offers": 63,
+      "selected_fixed": "fixed32",
+      "status": "complete/audited",
+      "success_lower": 63,
+      "success_upper": 63
+    },
+    "pilot_sha256": "6e023d2528c701369abb156615fae897ca0e478ffc9c65ed001c93655573f855",
+    "receipt_seconds": 3273.9771282,
+    "timing": {
+      "instrumentation": {
+        "detailed_p50_ns": 58080350900,
+        "without_journal_p50_ns": 58105820500
+      },
+      "model": {
+        "device": "cuda",
+        "manifest_sha256": "25832c9c7b4840ce21616c48e00d212e4669a5168c086ce67f3f0736ed1b8c67",
+        "runtime": {
+          "cuda": "12.6",
+          "gpu": "NVIDIA GeForce GTX 1650",
+          "memory_bytes": 4294639616,
+          "python": "3.10.11 (tags/v3.10.11:7d4cc5a, Apr  5 2023, 00:38:17) [MSC v.1929 64 bit (AMD64)]",
+          "torch": "2.9.1+cu126",
+          "transformers": "4.57.6"
+        },
+        "worker_sha256": "d161960ee6a5833da4b4496a85afd28af1e61464dd0d17e8ee09911c7132c841"
+      },
+      "rate_reference": "selected fixed depth saturated warm block",
+      "results": {
+        "fixed32": {
+          "low_load_offers": 8,
+          "offered": 9,
+          "p75_reference_ns": 58719686550,
+          "paid_stages_ns": {
+            "dense": 237263200,
+            "encoding": 258800,
+            "lexical_index": 3758000,
+            "packing": 936854700,
+            "reader": 570621672800,
+            "rerank": 1483774800,
+            "verification": 879522200
+          },
+          "successful": 9
+        },
+        "fixed64": {
+          "low_load_offers": 7,
+          "offered": 9,
+          "p75_reference_ns": 59053496350,
+          "paid_stages_ns": {
+            "dense": 240627900,
+            "encoding": 259800,
+            "lexical_index": 4004800,
+            "packing": 886921400,
+            "reader": 555520166300,
+            "rerank": 2732178800,
+            "verification": 768863100
+          },
+          "successful": 9
+        },
+        "fixed68": {
+          "low_load_offers": 7,
+          "offered": 9,
+          "p75_reference_ns": 58719778450,
+          "paid_stages_ns": {
+            "dense": 210727500,
+            "encoding": 262500,
+            "lexical_index": 3446200,
+            "packing": 841976900,
+            "reader": 573215077000,
+            "rerank": 2622059400,
+            "verification": 927534200
+          },
+          "successful": 9
+        },
+        "full100": {
+          "low_load_offers": 9,
+          "offered": 9,
+          "p75_reference_ns": 58782336250,
+          "paid_stages_ns": {
+            "dense": 163632400,
+            "encoding": 219400,
+            "lexical_index": 3363400,
+            "packing": 739221700,
+            "reader": 521562190400,
+            "rerank": 2763130700,
+            "verification": 570827900
+          },
+          "successful": 9
+        },
+        "prefix": {
+          "low_load_offers": 7,
+          "offered": 9,
+          "p75_reference_ns": 59227727200,
+          "paid_stages_ns": {
+            "dense": 219894200,
+            "encoding": 290900,
+            "lexical_index": 3614300,
+            "packing": 901056700,
+            "reader": 574046417300,
+            "rerank": 1263261900,
+            "verification": 938996000
+          },
+          "successful": 9
+        },
+        "probe68": {
+          "low_load_offers": 7,
+          "offered": 9,
+          "p75_reference_ns": 59401234150,
+          "paid_stages_ns": {
+            "dense": 250738200,
+            "encoding": 258300,
+            "lexical_index": 4327800,
+            "lexical_tail": 2338300,
+            "packing": 929597900,
+            "reader": 571815714500,
+            "rerank": 2991301400,
+            "verification": 980999000
+          },
+          "successful": 9
+        }
+      },
+      "seeds": [
+        17,
+        29,
+        43
+      ],
+      "service_rate": 0.017282224258209057,
+      "warm_offer_interval_ns": 73488116375
+    }
+  },
+  "unchanged_imported_traces": [
+    "fixed32-warm-17",
+    "fixed64-warm-17",
+    "fixed68-warm-17",
+    "full100-cold",
+    "full100-warm-17",
+    "probe68-warm-17"
+  ]
+}

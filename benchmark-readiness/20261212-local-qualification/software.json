@@ -1,0 +1,4101 @@
+{
+  "B00_B01": {
+    "baseline": "b5ec46dc6809afebf80146a57592350099a1f377",
+    "fixtures": {
+      "probe68": {
+        "denominator": 5,
+        "manifest_sha256": "aaaa4d6b863d7a9368d5047a0ee0f3225018edef0db702802067f6159fc28b52",
+        "numerator": 1
+      },
+      "smoke": {
+        "denominator": 8,
+        "manifest_sha256": "624896aaa818de5357a5e6c05b9c20412d757c93d0b02c831ead04b0bdfd14df",
+        "numerator": 3
+      }
+    },
+    "lock_sha256": "6951904ef75057c0137e26c9ace33d1e005a7e34e60a56fdc0c39f3d9dd2b36c",
+    "revision": "54cf3df42b8ce02bbbf1c28411ebafbafe186093"
+  },
+  "B03": {
+    "controls": 9,
+    "matrix_conditions": 270,
+    "stress": {
+      "edits": 27,
+      "offered": 2048,
+      "publications": 256
+    },
+    "witnesses": {
+      "loose_stale": 30,
+      "offered": 282,
+      "strict_recovered": 15,
+      "strict_unrelated_invalidated": 20
+    }
+  },
+  "denied_operations": {
+    "Protected calibration and confirmation": {
+      "calibration": 1,
+      "confirmation-freeze": 1,
+      "confirmation-primary": 1
+    },
+    "Protected transfer production routes": {
+      "B12": 1,
+      "FiQA": 1,
+      "HotpotQA": 1,
+      "LongMemEval": 1,
+      "MuSiQue": 1,
+      "NFCorpus": 1,
+      "SciFact": 1,
+      "VersionQA Legal": 1,
+      "VersionQA Software": 1
+    }
+  },
+  "fixtures": {
+    "fixture-B05": {
+      "cases": [
+        "test_hotpot_exports_every_offered_arm_and_recomputes_from_release_trace[True]",
+        "test_beir_ranking_and_hotpot_unicode_offset_oracles"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "0.853"
+    },
+    "fixture-B08a-Legal": {
+      "cases": [
+        "test_public_versionqa_finishes_all_serving_before_opening_scoring_truth[legal]",
+        "test_final_release_rejects_a_resealed_versionqa_domain_swap"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "2.357"
+    },
+    "fixture-B08a-Software": {
+      "cases": [
+        "test_public_versionqa_finishes_all_serving_before_opening_scoring_truth[software]",
+        "test_versionqa_report_replays_matched_upstream_artifact"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "1.539"
+    },
+    "fixture-B08b": {
+      "cases": [
+        "test_history_panel_retains_independent_prefix_and_distinguishes_abstention",
+        "test_history_preserves_two_offers_in_one_approved_family"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "1.298"
+    },
+    "fixture-B12": {
+      "cases": [
+        "test_natural_replay_validates_original_time_and_regenerates_paired_tables",
+        "test_natural_review_handout_omits_unassigned_cases_and_provisional_answers"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "19.955"
+    },
+    "fixture-Cloud": {
+      "cases": [
+        "test_detached_windows_controller_survives_launcher_exit",
+        "test_outer_campaign_watchdog_reaps_a_controller_and_its_stalled_child",
+        "test_stalled_model_callback_is_bounded_and_reaped",
+        "test_cloud_preview_cost_timebox_and_protected_disk"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "4",
+      "time": "3.807"
+    },
+    "fixture-Exposure": {
+      "cases": [
+        "test_paired_exposure_rejects_renamed_sibling_partial_family_and_stale_journal",
+        "test_prelock_development_reservation_checks_authentic_family_before_use",
+        "test_observed_packet_exposure_is_journaled_without_claiming_approval",
+        "test_transfer_freeze_cannot_omit_all_exposure_inputs"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "4",
+      "time": "0.400"
+    },
+    "fixture-Natural": {
+      "cases": [
+        "test_correction_v2_preserves_occurrences_and_authenticates_adjudication",
+        "test_natural_review_handout_omits_unassigned_cases_and_provisional_answers",
+        "test_two_reviewers_must_use_snapshot_matched_support",
+        "test_reviewed_correction_requires_a_separate_import_pin_before_worker"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "4",
+      "time": "0.258"
+    },
+    "fixture-Publication": {
+      "cases": [
+        "test_partial_paired_archive_repeats_restore_and_production_rejects_fixture_approval",
+        "test_named_private_return_round_trip_preserves_terminal_state[complete]",
+        "test_named_private_return_round_trip_preserves_terminal_state[interrupted]",
+        "test_named_private_return_round_trip_preserves_terminal_state[failed]",
+        "test_named_hard_deadline_return_preserves_raw_evidence_without_scoring",
+        "test_merge_indexes_compatible_named_replays_without_promoting_interruptions",
+        "test_raw_archive_import_rejects_traversal_and_checks_digest",
+        "test_private_diagnostic_archive_validates_before_publishing",
+        "test_operating_exhibits_preserve_unmeasured_conditions_and_bind_their_data"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "9",
+      "time": "10.518"
+    },
+    "fixture-Recovery": {
+      "cases": [
+        "test_external_execution_inventory_detects_rollback_budget_and_deleted_receipts",
+        "test_recover_abandoned_parent_charges_full_wall_and_quarantines_uncommitted_blocks",
+        "test_crossed_anchored_windows_watchdog_restarts_interrupted_arm_eight",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[pre_retrieval-0]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[post_retrieval-0]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[post_selection-0]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[reader_admission_0-1]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[paid_reader_0-1]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[post_final-1]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[during_encode-1]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[certificate_sample-1]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[reader_admission_1-2]",
+        "test_independent_retry_edit_interleavings_keep_frontier_and_paid_budget[paid_reader_1-2]",
+        "test_open_loop_follower_keeps_its_deadline_when_retry_reuses_the_reader"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "14",
+      "time": "6.547"
+    },
+    "fixture-Registration": {
+      "cases": [
+        "test_crossed_builder_reconciles_registered_deadlines_loads_and_analysis",
+        "test_paired_exposure_rejects_renamed_sibling_partial_family_and_stale_journal"
+      ],
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2",
+      "time": "0.220"
+    }
+  },
+  "simulations": {
+    "crossed-precision-smoke-v1": {
+      "bootstrap_draws": 79,
+      "campaigns": 32,
+      "confidence_method": "shared connected-history percentile resampling",
+      "kind": "synthetic-precision-planning",
+      "nominal_marginal_coverage": 0.95,
+      "projections": [
+        {
+          "id": "null",
+          "points": [
+            {
+              "arm_offers": 360,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.37343750000000003,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.2453125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.24609375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.25234375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 4,
+                    "fraction": 0.125,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.04970134387480073,
+                      0.2806830548165022
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.26015625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.25,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 27,
+                    "fraction": 0.84375,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.6824585040246961,
+                      0.931355797174943
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.2390625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 5,
+                    "fraction": 0.15625,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.06864420282505711,
+                      0.3175414959753039
+                    ]
+                  }
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.26171875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.23750000000000002,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.265625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.23125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.24609375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.23750000000000002,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.25,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                }
+              },
+              "fits_time_budget": true,
+              "groups": 8,
+              "joint_coverage": {
+                "draws": 32,
+                "events": 18,
+                "fraction": 0.5625,
+                "mc_standard_error": 0.08769509500251425,
+                "wilson95": [
+                  0.39325591136851984,
+                  0.7183466888495962
+                ]
+              },
+              "joint_defined": 32,
+              "offers": 40,
+              "projected_compute_cost": 0.5533333333333333,
+              "projected_wall_seconds": 996.0
+            },
+            {
+              "arm_offers": 1440,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.194921875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 27,
+                    "fraction": 0.84375,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.6824585040246961,
+                      0.931355797174943
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.133984375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 5,
+                    "fraction": 0.15625,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.06864420282505711,
+                      0.3175414959753039
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.1470703125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.13828125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.147265625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 32,
+                    "fraction": 1.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.8928208017449296,
+                      1.0
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.139453125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 0,
+                    "fraction": 0.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.0,
+                      0.10717919825507058
+                    ]
+                  }
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.140234375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.134375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.134375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.14609375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.1408203125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.13046875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.137890625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 27,
+                    "fraction": 0.84375,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.6824585040246961,
+                      0.931355797174943
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.1455078125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 5,
+                    "fraction": 0.15625,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.06864420282505711,
+                      0.3175414959753039
+                    ]
+                  }
+                }
+              },
+              "fits_time_budget": false,
+              "groups": 32,
+              "joint_coverage": {
+                "draws": 32,
+                "events": 17,
+                "fraction": 0.53125,
+                "mc_standard_error": 0.08821554523934542,
+                "wilson95": [
+                  0.36449517118974645,
+                  0.6913061289193116
+                ]
+              },
+              "joint_defined": 32,
+              "offers": 160,
+              "projected_compute_cost": 1.7133333333333334,
+              "projected_wall_seconds": 3084.0
+            }
+          ]
+        },
+        {
+          "id": "small-favorable",
+          "points": [
+            {
+              "arm_offers": 360,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 26,
+                    "fraction": 0.8125,
+                    "mc_standard_error": 0.06899813176818631,
+                    "wilson95": [
+                      0.6469084479862404,
+                      0.9111045531043405
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.010000000000000004,
+                  "mean_interval_width": 0.36171875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.23828125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 4,
+                    "fraction": 0.125,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.04970134387480073,
+                      0.2806830548165022
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.25859375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 24,
+                    "fraction": 0.75,
+                    "mc_standard_error": 0.07654655446197431,
+                    "wilson95": [
+                      0.5789344100575552,
+                      0.8674759908149096
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.26796875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.009999999999999998,
+                  "mean_interval_width": 0.25390625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.27578125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 27,
+                    "fraction": 0.84375,
+                    "mc_standard_error": 0.06418623720763665,
+                    "wilson95": [
+                      0.6824585040246961,
+                      0.931355797174943
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.020000000000000004,
+                  "mean_interval_width": 0.25390625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.26171875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.2546875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 24,
+                    "fraction": 0.75,
+                    "mc_standard_error": 0.07654655446197431,
+                    "wilson95": [
+                      0.5789344100575552,
+                      0.8674759908149096
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.010000000000000004,
+                  "mean_interval_width": 0.24609375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 25,
+                    "fraction": 0.78125,
+                    "mc_standard_error": 0.07307924583542855,
+                    "wilson95": [
+                      0.6124500635075647,
+                      0.8897616374739581
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.04000000000000001,
+                  "mean_interval_width": 0.2609375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.2671875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.23750000000000002,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.25,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 3,
+                    "fraction": 0.09375,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.032401551298366194,
+                      0.24218154728387864
+                    ]
+                  }
+                }
+              },
+              "fits_time_budget": true,
+              "groups": 8,
+              "joint_coverage": {
+                "draws": 32,
+                "events": 8,
+                "fraction": 0.25,
+                "mc_standard_error": 0.07654655446197431,
+                "wilson95": [
+                  0.1325240091850904,
+                  0.4210655899424448
+                ]
+              },
+              "joint_defined": 32,
+              "offers": 40,
+              "projected_compute_cost": 0.5533333333333333,
+              "projected_wall_seconds": 996.0
+            },
+            {
+              "arm_offers": 1440,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.010000000000000004,
+                  "mean_interval_width": 0.2015625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 32,
+                    "fraction": 1.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.8928208017449296,
+                      1.0
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.143359375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 0,
+                    "fraction": 0.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.0,
+                      0.10717919825507058
+                    ]
+                  }
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.1443359375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.14375,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 29,
+                    "fraction": 0.90625,
+                    "mc_standard_error": 0.05152697639950359,
+                    "wilson95": [
+                      0.7578184527161214,
+                      0.9675984487016338
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.009999999999999998,
+                  "mean_interval_width": 0.139453125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.03,
+                  "mean_interval_width": 0.1470703125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.020000000000000004,
+                  "mean_interval_width": 0.1400390625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.13828125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.1498046875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 28,
+                    "fraction": 0.875,
+                    "mc_standard_error": 0.05846339666834283,
+                    "wilson95": [
+                      0.7193169451834979,
+                      0.9502986561251993
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.010000000000000004,
+                  "mean_interval_width": 0.1330078125,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.04000000000000001,
+                  "mean_interval_width": 0.1466796875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": null
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 31,
+                    "fraction": 0.96875,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.8425573617998745,
+                      0.994462139835997
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.1400390625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 1,
+                    "fraction": 0.03125,
+                    "mc_standard_error": 0.030757843257858637,
+                    "wilson95": [
+                      0.005537860164003122,
+                      0.15744263820012555
+                    ]
+                  }
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.132421875,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": {
+                    "draws": 32,
+                    "events": 30,
+                    "fraction": 0.9375,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.7985287685584542,
+                      0.982689432968359
+                    ]
+                  },
+                  "defined": 32,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.134765625,
+                  "mean_missingness_width": 0.0,
+                  "null_exclusion_rate": {
+                    "draws": 32,
+                    "events": 2,
+                    "fraction": 0.0625,
+                    "mc_standard_error": 0.0427908248050911,
+                    "wilson95": [
+                      0.01731056703164098,
+                      0.20147123144154577
+                    ]
+                  }
+                }
+              },
+              "fits_time_budget": false,
+              "groups": 32,
+              "joint_coverage": {
+                "draws": 32,
+                "events": 18,
+                "fraction": 0.5625,
+                "mc_standard_error": 0.08769509500251425,
+                "wilson95": [
+                  0.39325591136851984,
+                  0.7183466888495962
+                ]
+              },
+              "joint_defined": 32,
+              "offers": 160,
+              "projected_compute_cost": 1.7133333333333334,
+              "projected_wall_seconds": 3084.0
+            }
+          ]
+        },
+        {
+          "id": "unfavorable-with-missing",
+          "points": [
+            {
+              "arm_offers": 360,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.41953124999999997,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.20390624999999998,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.21562499999999998,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.221875,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.08000000000000002,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.2140625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.21015625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.020000000000000004,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.20234375,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.21015625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.21875,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.21796875,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.20937499999999998,
+                  "null_exclusion_rate": null
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.20156249999999998,
+                  "null_exclusion_rate": null
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": {
+                    "draws": 1,
+                    "events": 1,
+                    "fraction": 1.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.20654931437723745,
+                      1.0
+                    ]
+                  },
+                  "defined": 1,
+                  "expected": 0.0,
+                  "mean_interval_width": 0.225,
+                  "mean_missingness_width": 0.20078125,
+                  "null_exclusion_rate": {
+                    "draws": 1,
+                    "events": 0,
+                    "fraction": 0.0,
+                    "mc_standard_error": 0.0,
+                    "wilson95": [
+                      0.0,
+                      0.7934506856227626
+                    ]
+                  }
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.20390624999999998,
+                  "null_exclusion_rate": null
+                }
+              },
+              "fits_time_budget": true,
+              "groups": 8,
+              "joint_coverage": null,
+              "joint_defined": 0,
+              "offers": 40,
+              "projected_compute_cost": 0.5533333333333333,
+              "projected_wall_seconds": 996.0
+            },
+            {
+              "arm_offers": 1440,
+              "contrasts": {
+                "depth by reuse interaction": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.38515625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-coupled minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.191796875,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-coupled": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.1994140625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-ranked-context": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.18828124999999998,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-reader": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.08000000000000002,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.19296875,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-independent minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": -0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.1919921875,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-reader minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.020000000000000004,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.18535156249999998,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-restart minus fixed32-ranked-context": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.1806640625,
+                  "null_exclusion_rate": null
+                },
+                "fixed32-retrieval minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.1875,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus fixed32-independent": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.06,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.1984375,
+                  "null_exclusion_rate": null
+                },
+                "full100-independent minus full100-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.19316406249999998,
+                  "null_exclusion_rate": null
+                },
+                "full100-restart minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.18671875,
+                  "null_exclusion_rate": null
+                },
+                "prefix-c minus fixed32-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.190625,
+                  "null_exclusion_rate": null
+                },
+                "prefix-c minus full100-restart": {
+                  "coverage": null,
+                  "defined": 0,
+                  "expected": 0.0,
+                  "mean_interval_width": null,
+                  "mean_missingness_width": 0.19296875,
+                  "null_exclusion_rate": null
+                }
+              },
+              "fits_time_budget": false,
+              "groups": 32,
+              "joint_coverage": null,
+              "joint_defined": 0,
+              "offers": 160,
+              "projected_compute_cost": 1.7133333333333334,
+              "projected_wall_seconds": 3084.0
+            }
+          ]
+        }
+      ],
+      "protocol_sha256": "6480f82389eea33b56b6bc3816143aa091cca6499608f86907ea0d7e33aa8849",
+      "schema": 1,
+      "scope": "synthetic",
+      "seed": 71203,
+      "simultaneous_decision": "none registered"
+    },
+    "full-decision-guarded-v3-smoke": {
+      "design": {
+        "available_blocks": 12,
+        "block_size": 8,
+        "bootstrap_draws": 199,
+        "decision_rule": "guarded-v3",
+        "family_size": 2,
+        "minimum_independent_blocks": 12,
+        "mixture": {
+          "even": 0.5,
+          "odd": 0.5
+        },
+        "planned_blocks": 12,
+        "seconds_per_arm_offer": 55.3,
+        "seed": 17,
+        "trials": 12
+      },
+      "expected_model_hours_per_family": 5.898666666666666,
+      "family": "Bonferroni across declared contrasts with gain before efficiency",
+      "outcomes": [
+        {
+          "decision_rejections": {},
+          "missing_pairs": 0,
+          "prescheduled_pairs": 2304,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 12,
+              "events": 12,
+              "fraction": 1.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.7575059933447593,
+                1.0
+              ]
+            },
+            "any_claim": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_efficiency": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_gain": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 12,
+              "events": 11,
+              "fraction": 0.9166666666666666,
+              "mc_standard_error": 0.07978559231302819,
+              "wilson95": [
+                0.6461200888588832,
+                0.9851349055950829
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "correlation": 0,
+            "cost_ratio": 1,
+            "discordance": 0.2,
+            "effect": 0,
+            "id": "joint-null",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0
+          },
+          "true_strict_yield_delta": 0.0,
+          "unresolved_strict_pairs": 0
+        },
+        {
+          "decision_rejections": {
+            "degenerate_or_undefined_yield_interval": 24,
+            "release_harm_or_unresolved_truth": 24,
+            "unresolved_paired_strict_outcomes": 24
+          },
+          "missing_pairs": 0,
+          "prescheduled_pairs": 2304,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_claim": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_efficiency": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_gain": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 1,
+            "correlation": 0.15,
+            "cost_ratio": 0.8,
+            "discordance": 0.2,
+            "effect": 0.05,
+            "id": "unknown-truth",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0
+          },
+          "true_strict_yield_delta": 0.05,
+          "unresolved_strict_pairs": 1316
+        },
+        {
+          "decision_rejections": {
+            "degenerate_or_undefined_yield_interval": 24,
+            "ineligible_or_estimation_only": 24,
+            "missing_reader_cuda_measurement": 24,
+            "unresolved_paired_strict_outcomes": 24
+          },
+          "missing_pairs": 2304,
+          "prescheduled_pairs": 2304,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_claim": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_efficiency": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_gain": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 12,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.2424940066552408
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "correlation": 0.15,
+            "cost_ratio": 0.8,
+            "discordance": 0.2,
+            "effect": 0.05,
+            "id": "entirely-missing",
+            "missing_cost": 0,
+            "missing_pair": 1,
+            "operational_failure": 0,
+            "semantic_harm": 0
+          },
+          "true_strict_yield_delta": 0.05,
+          "unresolved_strict_pairs": 2304
+        }
+      ],
+      "protocol_sha256": "b7e46c7dbf20ba8c878a2ace6e54df1831fdaf6e6d6fd4f2fcd07dbba0b807a2",
+      "schema": 2,
+      "scope": "synthetic planning only",
+      "stop": "fixed available block budget"
+    },
+    "receipt": {
+      "crossed": {
+        "protocol_sha256": "6480f82389eea33b56b6bc3816143aa091cca6499608f86907ea0d7e33aa8849",
+        "result_sha256": "cc344bfe640b3885211f0c279c8bdd1ae189b516799d3abfd2c8810e7209cbb5"
+      },
+      "evidence_class": "synthetic planning",
+      "historical": {
+        "full-decision-guarded-v3-smoke.json": {
+          "protocol_sha256": "b7e46c7dbf20ba8c878a2ace6e54df1831fdaf6e6d6fd4f2fcd07dbba0b807a2",
+          "result_sha256": "27b5c1fa13e34af8561968db351fcdcae417c966fff79c2299601a7df24a3ebc"
+        },
+        "shared-family-simulation-guarded-v3.json": {
+          "executed_protocol_sha256": "ef962618b24f9973b8d53f1e406a74faecd9095ced4df89415afde1c92f6a667",
+          "protocol_sha256": "c450510844654dcbfce0f79fb36501005c6455145ffc3a5f2b97473333b70409",
+          "result_sha256": "a73afe3ceec69e0a6400f2c44a70517c33f0b7c8bab0983c0ef568c6f6c46e9e"
+        }
+      },
+      "schema": 1,
+      "scope": "sampled shared-family protocol"
+    },
+    "shared-family-simulation-guarded-v3": {
+      "contrasts": [
+        "coupled",
+        "independent",
+        "reader_only",
+        "retrieval_only"
+      ],
+      "design": {
+        "block_size": 8,
+        "bootstrap_draws": 160,
+        "decision_rule": "guarded-v3",
+        "minimum_independent_blocks": 12,
+        "mixture": {
+          "in_flight": 0.25,
+          "irrelevant": 0.25,
+          "prearrival": 0.25,
+          "stable": 0.25
+        },
+        "planned_blocks": 12,
+        "seconds_per_arm_offer": 55.3,
+        "seed": 20261207,
+        "trials": 3
+      },
+      "expected_model_hours_per_family": 7.373333333333333,
+      "outcomes": [
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {},
+          "missing_pairs": 0,
+          "observed_connected_block_range": [
+            12,
+            12
+          ],
+          "observed_histories": 288,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 3,
+              "fraction": 1.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.4385029682449546,
+                1.0
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 2,
+              "fraction": 0.6666666666666666,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.20765960080204782,
+                0.9385080552796038
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "available_blocks": 12,
+            "block_loss": 0,
+            "cost_ratios": {
+              "coupled": 1,
+              "independent": 1,
+              "reader_only": 1,
+              "retrieval_only": 1
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": 0,
+              "independent": 0,
+              "reader_only": 0,
+              "retrieval_only": 0
+            },
+            "history_repeats": 1,
+            "id": "clustered-joint-null",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0,
+            "shared_transition": 0.65,
+            "within_block": 0.15
+          },
+          "true_strict_yield_deltas": {
+            "coupled": 0.0,
+            "independent": 0.0,
+            "reader_only": 0.0,
+            "retrieval_only": 0.0
+          },
+          "unresolved_strict_pairs": 0
+        },
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {},
+          "missing_pairs": 0,
+          "observed_connected_block_range": [
+            12,
+            12
+          ],
+          "observed_histories": 288,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 3,
+              "fraction": 1.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.4385029682449546,
+                1.0
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 2,
+              "fraction": 0.6666666666666666,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.20765960080204782,
+                0.9385080552796038
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "available_blocks": 12,
+            "block_loss": 0,
+            "cost_ratios": {
+              "coupled": 0.9,
+              "independent": 0.8,
+              "reader_only": 0.85,
+              "retrieval_only": 0.9
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": 0.01,
+              "independent": 0.03,
+              "reader_only": 0.02,
+              "retrieval_only": 0.01
+            },
+            "history_repeats": 1,
+            "id": "at-gain-margin",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0,
+            "shared_transition": 0.5,
+            "within_block": 0
+          },
+          "true_strict_yield_deltas": {
+            "coupled": 0.01,
+            "independent": 0.03,
+            "reader_only": 0.02,
+            "retrieval_only": 0.01
+          },
+          "unresolved_strict_pairs": 0
+        },
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {},
+          "missing_pairs": 0,
+          "observed_connected_block_range": [
+            12,
+            12
+          ],
+          "observed_histories": 288,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 3,
+              "fraction": 1.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.4385029682449546,
+                1.0
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 2,
+              "fraction": 0.6666666666666666,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.20765960080204782,
+                0.9385080552796038
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "available_blocks": 12,
+            "block_loss": 0,
+            "cost_ratios": {
+              "coupled": 0.9,
+              "independent": 0.8,
+              "reader_only": 0.85,
+              "retrieval_only": 0.9
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": 0.02,
+              "independent": 0.05,
+              "reader_only": 0.03,
+              "retrieval_only": 0.01
+            },
+            "history_repeats": 1,
+            "id": "above-margin-clustered",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0,
+            "shared_transition": 0.65,
+            "within_block": 0.15
+          },
+          "true_strict_yield_deltas": {
+            "coupled": 0.02,
+            "independent": 0.05,
+            "reader_only": 0.03,
+            "retrieval_only": 0.01
+          },
+          "unresolved_strict_pairs": 0
+        },
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 1,
+                "fraction": 0.3333333333333333,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.06149194472039632,
+                  0.7923403991979523
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {
+            "degenerate_or_undefined_yield_interval": 7,
+            "ineligible_or_estimation_only": 4,
+            "missing_reader_cuda_measurement": 12,
+            "release_harm_or_unresolved_truth": 5,
+            "unresolved_paired_strict_outcomes": 7
+          },
+          "missing_pairs": 32,
+          "observed_connected_block_range": [
+            11,
+            12
+          ],
+          "observed_histories": 280,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 1,
+              "fraction": 0.3333333333333333,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.06149194472039632,
+                0.7923403991979523
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0.007,
+            "available_blocks": 12,
+            "block_loss": 0.01,
+            "cost_ratios": {
+              "coupled": 0.9,
+              "independent": 0.8,
+              "reader_only": 0.85,
+              "retrieval_only": 0.9
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": -0.01,
+              "independent": 0.05,
+              "reader_only": 0.03,
+              "retrieval_only": 0.01
+            },
+            "history_repeats": 1,
+            "id": "degraded-support",
+            "missing_cost": 0.01,
+            "missing_pair": 0.01,
+            "operational_failure": 0.003,
+            "semantic_harm": 0.004,
+            "shared_transition": 0.65,
+            "within_block": 0.15
+          },
+          "true_strict_yield_deltas": {
+            "coupled": -0.011470000000000001,
+            "independent": 0.048350000000000004,
+            "reader_only": 0.028409999999999998,
+            "retrieval_only": 0.00847
+          },
+          "unresolved_strict_pairs": 36
+        },
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 2,
+                "fraction": 0.6666666666666666,
+                "mc_standard_error": 0.2721655269759087,
+                "wilson95": [
+                  0.20765960080204782,
+                  0.9385080552796038
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 3,
+                "fraction": 1.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.4385029682449546,
+                  1.0
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {
+            "degenerate_or_undefined_yield_interval": 1,
+            "insufficient_prospectively_justified_independent_blocks": 12
+          },
+          "missing_pairs": 0,
+          "observed_connected_block_range": [
+            6,
+            6
+          ],
+          "observed_histories": 288,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 2,
+              "fraction": 0.6666666666666666,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.20765960080204782,
+                0.9385080552796038
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 2,
+              "fraction": 0.6666666666666666,
+              "mc_standard_error": 0.2721655269759087,
+              "wilson95": [
+                0.20765960080204782,
+                0.9385080552796038
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "available_blocks": 12,
+            "block_loss": 0,
+            "cost_ratios": {
+              "coupled": 0.9,
+              "independent": 0.65,
+              "reader_only": 0.85,
+              "retrieval_only": 0.9
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": 0.01,
+              "independent": 0.07,
+              "reader_only": 0.03,
+              "retrieval_only": 0.01
+            },
+            "history_repeats": 2,
+            "id": "repeated-histories",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0,
+            "shared_transition": 0.65,
+            "within_block": 0.15
+          },
+          "true_strict_yield_deltas": {
+            "coupled": 0.01,
+            "independent": 0.07,
+            "reader_only": 0.03,
+            "retrieval_only": 0.01
+          },
+          "unresolved_strict_pairs": 0
+        },
+        {
+          "comparisons": {
+            "coupled": {
+              "covered": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "independent": {
+              "covered": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "reader_only": {
+              "covered": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            },
+            "retrieval_only": {
+              "covered": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "defined": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "efficiency": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              },
+              "gain": {
+                "draws": 3,
+                "events": 0,
+                "fraction": 0.0,
+                "mc_standard_error": 0.0,
+                "wilson95": [
+                  0.0,
+                  0.5614970317550454
+                ]
+              }
+            }
+          },
+          "decision_rejections": {
+            "degenerate_or_undefined_yield_interval": 12,
+            "ineligible_or_estimation_only": 12,
+            "missing_reader_cuda_measurement": 12,
+            "unresolved_paired_strict_outcomes": 12
+          },
+          "missing_pairs": 480,
+          "observed_connected_block_range": [
+            7,
+            7
+          ],
+          "observed_histories": 168,
+          "offered_histories": 288,
+          "prescheduled_pairs": 1152,
+          "rates": {
+            "all_intervals_defined": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_claim": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_efficiency": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_false_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_gain": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_operational_violation": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "any_semantic_harm": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            },
+            "full_interval_coverage": {
+              "draws": 3,
+              "events": 0,
+              "fraction": 0.0,
+              "mc_standard_error": 0.0,
+              "wilson95": [
+                0.0,
+                0.5614970317550454
+              ]
+            }
+          },
+          "scenario": {
+            "ambiguous_publication": 0,
+            "available_blocks": 7,
+            "block_loss": 0,
+            "cost_ratios": {
+              "coupled": 0.9,
+              "independent": 0.65,
+              "reader_only": 0.85,
+              "retrieval_only": 0.9
+            },
+            "discordance": 0.2,
+            "effects": {
+              "coupled": 0.01,
+              "independent": 0.07,
+              "reader_only": 0.03,
+              "retrieval_only": 0.01
+            },
+            "history_repeats": 1,
+            "id": "only-1024-offers-per-arm",
+            "missing_cost": 0,
+            "missing_pair": 0,
+            "operational_failure": 0,
+            "semantic_harm": 0,
+            "shared_transition": 0.65,
+            "within_block": 0.15
+          },
+          "true_strict_yield_deltas": {
+            "coupled": 0.01,
+            "independent": 0.07,
+            "reader_only": 0.03,
+            "retrieval_only": 0.01
+          },
+          "unresolved_strict_pairs": 480
+        }
+      ],
+      "protocol_sha256": "ef962618b24f9973b8d53f1e406a74faecd9095ced4df89415afde1c92f6a667",
+      "schema": 3,
+      "scope": "synthetic planning only"
+    }
+  }
+}
