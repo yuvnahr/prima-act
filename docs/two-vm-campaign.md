@@ -1,0 +1,189 @@
+# Two-VM campaign
+
+`Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
+
+## Operator checklist
+
+1. Freeze the same clean Git revision and tree on both authorized Windows GPU VMs. Match image, GPU, driver, controller and worker packages, native binary, model bytes, runtime settings and storage class. Keep each project's billing cap, account, quota and credentials separate. Record each installation identity.
+2. Retain the independently reviewed release, complete workload roster and original schedules. Record measured cold and warm storage and startup, exact scheduled cells and offers, trace bytes and retries, caps, charge rates, network and storage quotas, and an applicable UTC stop for each authorized project window.
+3. Build the shared plan on A and B from the same redacted inputs. Compare canonical file hashes and retain the embedded plan digest independently. Inspect capacity, every omitted or pending variant, ownership, duplicate input bytes and the five metric deltas.
+4. Exchange the plan, fingerprints, scoped requests and verified receipts with the custodian. Obtain separately approved operations and a global allocation before protected access. Approve any explicit per-metric tolerance against the new digest. Hold Phase D sharding until its two exact side requests are independently approved. A host-pinned legacy registration stays on its authorized host.
+5. Verify assigned assets. Verify Phase A and then Phase B locally on both VMs. Verify the independently bound eligibility decision and retained calibration receipt before downstream protected work. Obtain separate confirmation approval for G.
+6. Run one ready operation at a time under its bounded watchdog. Retain each reservation and terminal head independently. When waiting for a peer or a new approval window, persist the waiting report and stop the VM. Keep the original owner for every exposed unit.
+7. Seal each restricted return and retain an independent backup. Check process cleanup, checkpoint restore and archive checksums before destroying any guest storage. Confirm VM stop and record retained disk charges separately.
+8. Have the custodian verify both side archives on an installation distinct from both VM installations. Close global capture before joining truth. Recompute the registered analysis on the original grid and release only independently approved redacted exhibits.
+
+## Owner and custodian
+
+Use the pinned Windows controller and separately staged local inputs. The provisional example uses public roster facts and leaves comparable VM data empty. The synthetic tests generate deliberately invented plans, profiles, executions and closures in isolated roots.
+
+```powershell
+$controller = (Resolve-Path .venv/Scripts/python.exe).Path
+$env:PYTHONPATH = (Resolve-Path src).Path
+$private = 'D:\Prima Campaign Private'
+$preview = Join-Path $private 'provisional.json'
+.\Run-PrimaAct-A.ps1 -ControllerPython $controller -Mode BuildSplit `
+    -SplitInputs .\configs\two-vm-provisional.example.json -Destination $preview
+$candidate = Get-Content -Raw -LiteralPath $preview | ConvertFrom-Json
+$candidate.feasibility.status
+$candidate.feasibility.missing
+```
+
+For each VM collect the controller and native build receipts as described in the original operations guide. Run the short worker profile in the separately approved window. Use observed footprint, trace and network measurements from comparable operations. Keep all path-bearing outputs private. [Campaign operations](campaign-operations.md) · [Goal 1 profiling examples](final-local-touchups.md)
+
+```powershell
+& $controller tools/configure_campaign.py --schema
+& $controller tools/configure_campaign.py --setup-receipt $setupReceipt --out $operatorConfig
+& $controller -m prima_act.benchmarks.paired_registration profile --worker-python $workerPython `
+    --models $models --library $library --device cuda --out $profileDirectory
+& $controller tools/cloud_storage.py --config $privateStorageMeasurement --out $measuredStorage
+& $controller tools/final_asset_bill.py --data $datasetRoot `
+    --release benchmark-readiness/20261205-final-engineering --out $assetBill
+```
+
+Use the independently frozen Phase D public schedule and registration. Build with identical bytes on both sides before any scientific exposures. Keep reviewed schedules that contain identities or prompts in restricted storage. The shared plan contains digests and opaque occurrence identifiers.
+
+```powershell
+$planA = Join-Path $private 'split-a.json'
+$planB = Join-Path $private 'split-b.json'
+$frozen = @{
+    ControllerPython = $controller
+    Mode = 'BuildSplit'
+    SplitInputs = $frozenRedactedInputs
+    PublicSchedule = $pairedPublic
+    Registration = $pairedRegistration
+}
+.\Run-PrimaAct-A.ps1 @frozen -Destination $planA
+.\Run-PrimaAct-B.ps1 @frozen -Destination $planB
+if ((Get-FileHash -LiteralPath $planA).Hash -ne (Get-FileHash -LiteralPath $planB).Hash) { throw 'Split plan bytes differ' }
+$plan = Get-Content -Raw -LiteralPath $planA | ConvertFrom-Json
+$plan.feasibility.status
+$plan.feasibility.deltas
+$plan.feasibility.forecast.hosts
+$plan.gates
+$plan.paired_approval_request
+```
+
+Produce the assignment table from the frozen plan. An empty owner is an unassigned pending unit. Historical evidence grades and unscheduled variants remain in `inventory.variant_inventory`.
+
+```powershell
+$plan.units.PSObject.Properties | ForEach-Object {
+    $id = $_.Name
+    $row = $_.Value
+    [pscustomobject]@{
+        ID = $id
+        Work = $row.label
+        Scope = $row.scope
+        Owner = ($plan.feasibility.assignments.$id -join ',')
+        State = $row.state
+        Reason = $row.reason
+        Dependencies = ($row.depends -join ',')
+        Cells = $row.cell_count
+        AssetHashes = ($row.assets -join ',')
+        AWorkMs = $row.costs.A.work_ms
+        BWorkMs = $row.costs.B.work_ms
+        Measurement = $row.manifest.measurement_sha256
+        HostPrerequisite = $row.replicated
+        Uncovered = ($row.uncovered | ConvertTo-Json -Compress -Depth 8)
+    }
+} | Export-Csv -LiteralPath (Join-Path $private 'assignment.csv') -Encoding UTF8 -NoTypeInformation
+```
+
+### Inputs and independent approvals
+
+| Input | Required contents |
+| --- | --- |
+| Redacted profiles `profiles.A` and `profiles.B` | Installation, runtime, measured profile, campaign host and authorization SHA-256 values. The exact field names are `identity_sha256`, `runtime_sha256`, `profile_sha256`, `campaign_host_sha256`, and `authorization_sha256`. Include the two UTC stops and common UTC start, setup and shutdown ms, storage and reserve bytes, cumulative reservation and wall ms, download and transfer quotas and rates, price in micros per hour, budget in micros, common asset hashes and individually verified cache hits. `feasibility.missing` lists the machine-readable numerical fields. |
+| `assets` | Keys are SHA-256 of staged bytes. Each value has the source/license commitment, kind, other content hashes it needs, cold and warm preparation ms, and download, expanded, index, runtime and temporary bytes. Cache entries require actual SHA-256 verification. Use private copies for restricted inputs and evaluation data. |
+| `work` | Keys are the plan's labels. Supply dataset, protocol, schedule and measurement digests, the assets, complete opaque cell and offer occurrences, admitted variants, any independently justified host pin and comparable per-side costs. Include startup, useful work, inference, audit, cleanup, export, reservation, retry, trace, log, checkpoint, archive and backup costs. Keep B01 as the B00 receipt alias. Supply the full study files for actual D components. |
+| Private side config | Supply `schema`, `binding`, `run_root`, `custody`, `head_sha256`, `allocation`, `allocation_sha256`, `profile_path`, `assets`, available `phase_receipts`, and any independently retained peer pin. Paths resolve relative to this config. The example contains no approval or credentials. |
+| Custodian allocation | Pin the exact plan digest, assignments, installation IDs, independent approver ID, eligibility digest and tolerance. For each side pin its separate output and custody path and each allowed operation's `config_sha256`, `operation_sha256`, and `max_seconds`. Obtain the hashes from scoped plans and approved operation requests. The operator config digest excludes the moving paired execution head. No plan or forecast is an authorization. |
+
+The solver minimizes the maximum and sum of the five imbalances as exact fractions, followed by makespan, duplicate download bytes and global ownership IDs. Capacity uses integer bytes and ms, upward rounding of transfer and billed micros and the 50% storage margin once for generated and extra traces. The baseline uses A as the reference and identifies B-only cost inputs using the approved corresponding measurement. Forecasts assume serial preparation per VM and one active queue on each side. An external approval with unknown wait time needs its own new bounded execution window.
+
+| Status | Operator action |
+| --- | --- |
+| `MISSING_INPUTS` | Use the listed measured fields and collect the missing manifests. Retain pending units and variants. |
+| `NO_CAPACITY` | Consult the limiting storage, time, spend, quota or stratum constraints. Obtain independently authorized capacity and rebuild the plan. |
+| `SEARCH_LIMIT` | Inspect the best feasible alternative if one exists. A larger deterministic node limit changes the plan digest. |
+| `PROVEN_INFEASIBLE` | Review the largest indivisible units and per-metric deltas. Have the owner independently approve a new plan with explicit bounds per metric if suitable. |
+| `EXACT_ESTIMATE` | Recheck provenance, disk, cache, custody, source and authorization. Exact predicted equality is an estimate. |
+| Waiting for a phase or peer | Exchange the independently retained checkpoint. Stop and book a bounded window if a dependency will outlast this one. |
+| Interrupted, orphaned or lost terminal | Keep the external reservation open or retain the terminal checkpoint. Verify child cleanup and original recovery evidence. Use the current independent head. Named operations require fresh authorization. |
+
+## VM A and VM B
+
+Use the corresponding launcher with the same shared digest. The examples below use A. Run the same commands with `Run-PrimaAct-B.ps1` and B's own config, root, profile, allocations and pins.
+
+```powershell
+$launcher = '.\Run-PrimaAct-A.ps1'
+$common = @{
+    ControllerPython = $controller
+    SplitPlan = $planA
+    SplitDigest = $trustedSplitDigest
+    SideConfig = $sideConfig
+}
+& $launcher @common -Mode Inventory
+& $launcher @common -Mode Prepare -Destination $newPreparationReceipt
+& $launcher @common -Mode InitializeAnchor
+& $launcher @common -Mode Plan -WorkId $workId -Config $operatorConfig -RunPath $allocatedRunPath -BudgetSeconds $approvedSeconds
+& $launcher @common -Mode Run -WorkId $workId -Config $operatorConfig -RunPath $allocatedRunPath -BudgetSeconds $approvedSeconds
+& $launcher @common -Mode Status -WorkId $workId -RunPath $allocatedRunPath
+& $launcher @common -Mode Verify -WorkId $workId -RunPath $allocatedRunPath -TrustedDigest $statusDigest
+```
+
+`Prepare` hashes assigned local files and lists missing assets. `-DownloadAssets -Config $operatorConfig` requires the independent side authorization and the approved UTC window. It can fetch pinned ordinary public source documents and releases in the setup allowlist. Stage trained model and index bytes, restricted materials and datasets containing evaluation queries or truth through the repository acquisition and review procedures. Read the data terms for each project. [Acquisition runbook](acquisition-runbook.md)
+
+```powershell
+& $launcher @common -Mode Verify -Profile final-campaign-v1 -Phase A -WorkId $verifyAId `
+    -Config $operatorConfig -SessionPath $phaseASessions -SessionDigest $phaseADigests -Destination $phaseAReceipt
+& $launcher @common -Mode Verify -Profile final-campaign-v1 -Phase B -WorkId $verifyBId `
+    -Config $operatorConfig -SessionPath $phaseBSessions -SessionDigest $phaseBDigests `
+    -Bundle $phaseAReceipt -TrustedDigest $phaseAPin -Destination $phaseBReceipt
+& $launcher @common -Mode Request -Profile final-campaign-v1 -Phase D -WorkId $pairedCaptureId `
+    -Config $operatorConfig -RunPath $pairedRun -BudgetSeconds $approvedSeconds -Destination $newApprovalRequest
+& $launcher @common -Mode InitializeAnchor -Profile final-campaign-v1 -Phase D -WorkId $pairedCaptureId `
+    -Config $operatorConfig -RunPath $pairedRun
+& $launcher @common -Mode Run -Profile final-campaign-v1 -Phase D -WorkId $pairedCaptureId `
+    -Config $operatorConfig -RunPath $pairedRun -BudgetSeconds $approvedSeconds -PeerReceipt $peerCheckpoint -EnableFinalMeasurement
+```
+
+Add `-EnableFiveHour` only for an explicitly authorized qualification allowance above 900 seconds. A targeted qualification can return exit 3 even when the selected work verifies. For Phase D use the required side attestation, the latest inner paired anchor head in the private operator config and the separately retained split reservation head in the side config. The private config may use a placeholder truth filename for the capture. Keep the actual registered truth with the independent custodian. For named C, E, F and G select the exact `-Phase` and `-Operation`, use the original operation's request and retain its separate custody files. [Crossed registration](paired-registration.md) · [Final campaign runbook](final-benchmark-runbook.md)
+
+```powershell
+# Request stop from a separate terminal on the same VM.
+& $launcher @common -Mode Stop -WorkId $workId -RunPath $allocatedRunPath
+# After cleanup verification, retain the watchdog receipt and refresh the independently pinned heads.
+& $launcher @common -Mode Resume -WorkId $workId -RunPath $allocatedRunPath -Config $operatorConfig `
+    -TrustedDigest $watchdogPin -BudgetSeconds $remainingApprovedSeconds
+& $launcher @common -Mode Export -Profile final-campaign-v1 -Phase D -WorkId $pairedCaptureId `
+    -Config $operatorConfig -RunPath $pairedRun -Destination $restrictedSideArchive -StorageBytes $authorizedArchiveCap
+```
+
+## Independent custodian
+
+Hash each side's retained original verification, terminal records and capture archive. Record each scheduled cell and offer occurrence explicitly in the pinned side manifest. Keep failed, interrupted, omitted and unresolved records in the manifest. Before issuing a global closure, verify the completed cells against the original side capture, the phase dependencies, the current anchors and the independently approved exact operation. The closure pins the two side manifests, parent grid and each capture archive, approval and checkpoint. Only use terminal partial closure with independent authorization. Keep the manifests, original archives, trusted pins and protected truth in restricted storage.
+
+```powershell
+$receipts = @($sideManifestA, $sideManifestB)
+$receiptPins = @($sideManifestPinA, $sideManifestPinB)
+.\Run-PrimaAct-B.ps1 -ControllerPython $controller -Mode Reconcile -SplitPlan $planA `
+    -SplitDigest $trustedSplitDigest -SessionPath $receipts -SessionDigest $receiptPins -Destination $newCombinedIndex
+.\Run-PrimaAct-A.ps1 -ControllerPython $controller -Mode Reconcile -SplitPlan $planA `
+    -SplitDigest $trustedSplitDigest -SessionPath $receipts -SessionDigest $receiptPins -CaptureClosure $closure `
+    -CaptureClosureDigest $closurePin -CaptureArchive @($archiveA, $archiveB) -PublicSchedule $pairedPublic `
+    -Registration $pairedRegistration -Truth $restrictedTruth -RestrictedDestination $newRestrictedScore `
+    -Destination $newIndependentIndex -StorageBytes $authorizedReplayCap
+```
+
+Return Phase H's portable index, signed release decision and approved exhibits through the original custody procedures. Reconciliation retains work and offer states and computes actual makespan from overlapping elapsed periods. Methods requiring underlying observations remain unavailable where no verified evidence supports them.
+
+## Local baseline
+
+Starting commit `0ae7240b2e088806a0627515438824a51f795f29`, tree `89282e36dd51df500765e31d5859e54f8f0d5989`. Launcher SHA-256 values measured before edits are below.
+
+| Launcher | SHA-256 |
+| --- | --- |
+| `Run-PrimaAct.ps1` | `f2386bfcd7c9406ae87fad6781e49b66d9da00553415474ead5859bfb9bc6746` |
+| `Run-Benchmarks.ps1` | `82fa8db8970b4ef678581a4e8484ee8b6216c05c1a3284b05611f70f9b3dd36c` |
+| `Run-QuickBenchmarks.ps1` | `a4e7d88248b66d59d76669754aa7dd802fbd57157377741395621d7be3b6bc26` |

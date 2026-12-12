@@ -318,15 +318,17 @@ def require_unscored(out):
             "study measurement closed for offline scoring")
 
 
-def execution_identity(grid, registration, approval):
-    return dict(grid_sha256=digest(encode(grid)), approval_sha256=approval,
-                maximum_ns=registration["execution"]["wall_seconds"] * NS)
+def execution_identity(grid, registration, approval, split=None):
+    identity = dict(grid_sha256=digest(encode(grid)), approval_sha256=approval,
+                    maximum_ns=(registration["execution"]["wall_seconds"] if split is None else split["wall_seconds"]) * NS)
+    return identity if split is None else identity | {"two_host": split}
 
 
-def initialize_execution(public, registration, out, approval, anchor):
+def initialize_execution(public, registration, out, approval, anchor, *, split=None):
     require(registration.get("design_schema") == 1, "execution commitments require a current crossed registration")
     out, anchor = path_pair(out, anchor)
-    grid = study_grid(public, registration)
+    grid = study_grid(public, registration) if split is None else split[0]
+    terms = None if split is None else split[1]
     out.mkdir(parents=True, exist_ok=True)
     anchor.mkdir(parents=True, exist_ok=True)
     with study_lock(out), study_lock(anchor):
@@ -334,7 +336,7 @@ def initialize_execution(public, registration, out, approval, anchor):
         require(not output_inventory(out) and not list(anchor.glob("*.json")),
                 "execution anchor requires a fresh output and fresh independent anchor")
         durable_json(out / "grid.json", grid)
-        head = ExecutionInventory.initialize(anchor, execution_identity(grid, registration, approval), output_inventory(out))
+        head = ExecutionInventory.initialize(anchor, execution_identity(grid, registration, approval, terms), output_inventory(out))
     return dict(status="execution-anchor-initialized", head_sha256=head)
 
 
@@ -390,7 +392,7 @@ def block_allowance_ns(specs):
 
 
 def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
-                    owned_command=None, campaign_clock=None, startup_ns=None):
+                    owned_command=None, campaign_clock=None, startup_ns=None, split=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
@@ -405,6 +407,8 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
     clock = monotonic_clock(start, tick)
     execution = registration["execution"]
     maximum, free = execution["wall_seconds"], execution["minimum_output_free_bytes"]
+    if split is not None:
+        maximum = split[1]["wall_seconds"]
     require(type(maximum) is int and type(seconds) is int and 1 <= seconds <= maximum and type(free) is int and free > 0,
             "paired study needs an approved wall and disk budget")
     deadline = parent_deadline(start + seconds * NS)
@@ -413,7 +417,7 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
                else min(2 * NS, seconds * NS // 10) if anchored else 0)
     worker_deadline = deadline - reserve
     require(clock() < worker_deadline, "no paired work time remains after campaign preflight")
-    grid = study_grid(public, registration)
+    grid = study_grid(public, registration) if split is None else split[0]
     out.mkdir(parents=True, exist_ok=True)
     require(disk_usage(out).free >= free, "study output volume lacks the approved headroom")
     with ExitStack() as locks:
@@ -425,7 +429,8 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         if anchored:
             out, anchor = path_pair(out, anchor)
             locks.enter_context(study_lock(anchor))
-            inventory = ExecutionInventory(anchor, execution_identity(grid, registration, approval_sha256), trusted_head)
+            terms = None if split is None else split[1]
+            inventory = ExecutionInventory(anchor, execution_identity(grid, registration, approval_sha256, terms), trusted_head)
             require(inventory.closure is None, "study measurement closed for offline scoring")
             if inventory.active:
                 recovered = recover_execution(out, grid, inventory)
@@ -515,10 +520,13 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
     return result | {"head_sha256": head} if inventory else result
 
 
-def verify_execution(public, registration, out, approval, anchor, trusted_head, *, active_session=None, close=False):
+def verify_execution(public, registration, out, approval, anchor, trusted_head, *, active_session=None, close=False,
+                     split=None):
     out, anchor = path_pair(out, anchor)
-    grid = study_grid(public, registration)
-    identity = execution_identity(grid, registration, approval)
+    require(split is None or not close, "side capture cannot authorize scoring closure")
+    grid = study_grid(public, registration) if split is None else split[0]
+    terms = None if split is None else split[1]
+    identity = execution_identity(grid, registration, approval, terms)
     inventory = ExecutionInventory(anchor, identity, trusted_head)
     if active_session:
         path = out / "executions" / (active_session + ".json")
@@ -570,9 +578,9 @@ def completed_cells(out, grid, *, sessions=None):
             yield spec, cell
 
 
-def run_study(public, registration, out, serving, session):
+def run_study(public, registration, out, serving, session, *, split=None):
     require_unscored(out)
-    grid = study_grid(public, registration)
+    grid = study_grid(public, registration) if split is None else split[0]
     require_pins(registration["model"], serving.worker.provenance, "worker differs from the estimation registration")
     require(serving.output_cap == registration["reader_output_cap"], "reader cap differs from the estimation registration")
     require((out / "grid.json").read_bytes() == encode(grid), "execution differs from the durable study plan")
@@ -660,6 +668,11 @@ def score_study(public, registration, truth, out, *, execution):
         require(marker.read_bytes() == encode(closure), "sealed study scoring inputs changed")
     else:
         seal(out, SCORING_SEAL, closure)
+    return score_verified_cells(public, registration, truth, out, grid, completed, execution)
+
+
+def score_verified_cells(public, registration, truth, out, grid, completed, execution):
+    """Score previously verified captures against the original full denominator."""
     raw_truth = truth.read_bytes()
     require(digest(raw_truth) == registration["data"]["truth_sha256"], "scoring truth differs from registration")
     scored = {}

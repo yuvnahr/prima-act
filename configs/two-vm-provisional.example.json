@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "study": "prima-act-december-provisional",
+  "paired_mode": "whole",
+  "profiles": {
+    "A": {"identity_sha256": null, "runtime_sha256": null},
+    "B": {"identity_sha256": null, "runtime_sha256": null}
+  },
+  "assets": {},
+  "work": {},
+  "node_limit": 50000
+}

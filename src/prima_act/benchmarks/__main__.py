@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -82,7 +83,11 @@ def authorize_protected(args):
         if registration.get("design_schema") == 1:
             verify_paired_exposure(args.exposure_registry, identity["identity_frame_sha256"], args.development_use_journal,
                                    public, grid, approved["plan"]["id"])
-        if args.wall_seconds is not None:
+        from .split_paired import CONTEXT, authorize_capture
+        action = approved["plan"]["operations"][name]
+        if "two_host" in action or CONTEXT in os.environ:
+            args.split_execution = authorize_capture(args, action, public, registration)
+        elif args.wall_seconds is not None:
             require(registration.get("design_schema") == 1 and registration.get("host") and args.library,
                     "measured paired estimation requires a crossed registration built for the exact host")
             host = registration["host"]
@@ -125,13 +130,13 @@ def authorize_protected(args):
             require(registration["primary"].get("decision_support") == design_support,
                     "primary registration differs from the independently attested power design")
     action = approved["plan"]["operations"][name]
-    binding = protected_operation_binding(args, project)
+    binding = protected_operation_binding(args, project, split=getattr(args, "split_execution", None) is not None)
     require(all(action[key] == value for key, value in binding.items()),
             "protected input bytes or operation parameters differ from the authorized plan")
     return approved, identity["identity_frame_sha256"]
 
 
-def protected_operation_binding(args, project):
+def protected_operation_binding(args, project, *, split=False):
     """Derive the exact operation input pins both approval and admission use."""
     name = args.command
     paths = {}
@@ -168,6 +173,11 @@ def protected_operation_binding(args, project):
         parameters["timing_profile"] = args.timing_profile
     if name == "natural" or name == "freeze" and args.natural_review_manifest_sha256:
         parameters["natural_review_manifest_sha256"] = args.natural_review_manifest_sha256
+    if split:
+        require(name == "paired-study", "two-host input binding is only available for the paired study")
+        paths.pop("truth")
+        truth = read_json(args.registration.read_bytes())["data"]["truth_sha256"]
+        return dict(inputs={key: file_hash(path) for key, path in paths.items()} | {"truth": truth}, parameters=parameters)
     return dict(inputs={key: file_hash(path) for key, path in paths.items()}, parameters=parameters)
 
 
@@ -543,23 +553,30 @@ def main(*, paired_session=None, paired_anchor_head=None):
             public = read_json(args.public.read_bytes())
             registration = read_json(args.registration.read_bytes())
             approval, anchor, head = args.study_attestation_sha256, args.execution_anchor, args.execution_anchor_sha256
+            split = getattr(args, "split_execution", None)
             if args.audit_only:
                 result = audit_study(public, registration, args.truth, args.out, approval=approval, anchor=anchor, trusted_head=head)
             elif args.init_execution_anchor:
-                result = initialize_execution(public, registration, args.out, approval, anchor)
+                result = initialize_execution(public, registration, args.out, approval, anchor, split=split)
             elif args.verify_execution:
                 require(anchor and (anchor / "study.lock").is_file() and (args.out / "study.lock").is_file(),
                         "execution status requires an initialized output and anchor")
                 with study_lock(args.out), study_lock(anchor):
-                    result = verify_execution(public, registration, args.out, approval, anchor, head)
+                    result = verify_execution(public, registration, args.out, approval, anchor, head, split=split)
             elif args.export_archive:
-                result = export_study(args)
+                if split is None:
+                    result = export_study(args)
+                else:
+                    from .split_capture_archive import export_capture
+
+                    result = export_capture(args, public, registration, split)
             else:
                 from .local_preflight import native_probe
 
                 native_probe(args.library, project_root())
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
-                                         approval, sys.argv[1:], anchor=anchor, trusted_head=head, campaign_clock=args.campaign_clock)
+                                         approval, sys.argv[1:], anchor=anchor, trusted_head=head, campaign_clock=args.campaign_clock,
+                                         split=split)
         elif args.command == "beir":
             protected_scope = inference_scope(args, transfer_binding, f"BEIR {args.name}")
             inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule,
@@ -575,7 +592,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                 registration = read_json(args.registration.read_bytes())
                 require(paired_session is not None and paired_anchor_head is not None, "paired worker requires its owned execution session")
                 verify_execution(read_json(args.public.read_bytes()), registration, args.out, args.study_attestation_sha256,
-                                 args.execution_anchor, paired_anchor_head, active_session=paired_session)
+                                 args.execution_anchor, paired_anchor_head, active_session=paired_session,
+                                 split=getattr(args, "split_execution", None))
                 worker_log = args.out / "executions" / f"{paired_session}.worker.log"
             args.out.parent.mkdir(parents=True, exist_ok=True)
             with (serving_worker(args, log=worker_log) if worker_log else serving_worker(args)) as worker:
@@ -622,7 +640,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                         if args.command == "primary":
                             result = run_primary(args.prepared, registration, args.out, serving)
                         elif args.command == "paired-study":
-                            result = run_study(read_json(args.public.read_bytes()), registration, args.out, serving, paired_session)
+                            result = run_study(read_json(args.public.read_bytes()), registration, args.out, serving, paired_session,
+                                               split=getattr(args, "split_execution", None))
                         elif args.command == "versionqa":
                             receipt = versionqa_panel(args.dataset, args.out, serving, registration, legal=args.legal,
                                                       annotations=args.annotations, count=args.count,

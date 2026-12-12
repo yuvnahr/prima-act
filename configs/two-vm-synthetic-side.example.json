@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "binding": {
+    "plan": "<synthetic plan digest>",
+    "side": "A",
+    "host": "<synthetic profile A installation digest>"
+  },
+  "run_root": "Synthetic A / runs",
+  "custody": "Synthetic custodian / A",
+  "assets": {},
+  "phase_receipts": {},
+  "availability": {}
+}
