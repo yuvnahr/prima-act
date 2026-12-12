@@ -20,8 +20,11 @@ def native_probe(library, root, *, env=None, timeout=10):
     command = [sys.executable, "-B", str(Path(__file__).resolve())]
     if library is not None:
         command.append(str(library))
+    child_env = dict(os.environ if env is None else env)
+    if pythonpath := child_env.get("PYTHONPATH"):
+        child_env["PYTHONPATH"] = os.pathsep.join(os.path.abspath(path) for path in pythonpath.split(os.pathsep))
     try:
-        result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=timeout)
+        result = subprocess.run(command, cwd=root, env=child_env, capture_output=True, timeout=timeout)
         lines = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
         require(result.returncode == 0, lines[-1] if lines else f"native probe exited {result.returncode}")
         return json.loads(result.stdout)

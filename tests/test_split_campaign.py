@@ -22,6 +22,23 @@ from prima_act.project import project_root
 from prima_act.wire import digest, encode, read_json
 
 
+@pytest.fixture(scope="module", autouse=True)
+def split_source_revision(tmp_path_factory):
+    root = project_root()
+    if (root / ".git").exists():
+        yield
+        return
+    # B00 runs this suite from a clean source export.
+    git_dir = tmp_path_factory.mktemp("split-source-revision")
+    subprocess.run(["git", "init", "--bare", "--quiet", git_dir], check=True)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_DIR", str(git_dir))
+        patch.setenv("GIT_WORK_TREE", str(root))
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "--allow-empty", "--quiet", "-m", "Synthetic source revision"], cwd=root, check=True)
+        yield
+
+
 def profile(side):
     return dict.fromkeys(HOST_FIELDS, 10**9) | dict(
         setup_ms=0, shutdown_ms=0, reserve_bytes=0, rate_micros_per_hour=0,

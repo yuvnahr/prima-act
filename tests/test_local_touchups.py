@@ -14,8 +14,12 @@ from prima_act.wire import read_json
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_isolated_native_probe_uses_the_actual_library_and_rejects_an_incompatible_file(tmp_path):
+def test_isolated_native_probe_uses_the_actual_library_and_rejects_an_incompatible_file(tmp_path, monkeypatch):
     assert Path(native_probe(None, ROOT)["path"]) == Path(Native().lib._name)
+    library = Path(Native().lib._name).resolve()
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("PYTHONPATH", "src")
+    assert Path(native_probe(library, tmp_path)["path"]) == library
     foreign = tmp_path / "unusable.dll"
     foreign.write_bytes(b"fixture")
     with pytest.raises(ValueError, match="Rebuild Release"):
