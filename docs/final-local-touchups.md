@@ -26,6 +26,8 @@ Baseline `003c75e146342544dd4e27087b0514f67f4c3edb`. Inventory retained 45 quali
 
 The qualification session reserves `min(600, max(2, budget_seconds // 10))` seconds for finalization and plans 15 s for initial dispatch. Child caps include job cleanup. Route allowances already include their stated adapter overhead. Where startup, useful work and audit timings come bundled, the plan reports the bundled allowance and leaves unavailable components blank. Deferrals carry stable identifiers, additional seconds, prerequisites and a scoped plan-only command. Already-started work uses the existing trusted recovery or disjoint follow-up rules.
 
+Named operations price bundled work from the independently approved cap after the existing finalization reserve and a bounded preflight allowance of up to 15 s. A tighter allocation can defer before the custody reservation. The separately registered Phase D block allowance derives from the scheduled windows with headroom and the cold startup budget.
+
 The original main session used 7,036.72 of 18,000 seconds before the stage failure. The frozen 18,000 s preview admitted 38, deferred five, blocked the paired profile and excluded live VersionRAG. It estimated 44,110.28 executable seconds and 26,896 additional executable seconds. The [engineering receipt](../benchmark-readiness/20261212-local-qualification/engineering.json), [route ledger](../benchmark-readiness/20261212-local-qualification/qualification.json) and [pilot receipt](../benchmark-readiness/20261212-local-qualification/pilot.json) preserve these observations. Current previews must be read with their own profile and source refusals.
 
 ## Development diagnostics

@@ -439,6 +439,22 @@ def retry_plan(routes, allocated_seconds, *, overrides=None):
                              f"-Route {quoted} -BudgetSeconds {budget}")
 
 
+def row_followup(row):
+    route = row["route"]
+    partitions = row["admission"]["partition_units"]
+    if not partitions:
+        return retry_plan([route], row["allocated_seconds"])
+    remaining = [unit for unit in partitions if unit["id"] not in row.get("verified_units", ())]
+    if not remaining:
+        return None
+    ids = [unit["id"] for unit in remaining]
+    overhead = 90 if route == BEIR_SWEEP else 0
+    allowance = overhead + sum(unit["bundled_child_seconds"] + unit.get("audit_dispatch_seconds", 0)
+                               for unit in remaining)
+    overrides = {"beir_sweep": {"corpora": ids}} if route == BEIR_SWEEP else {"certificate_stress_indices": ids}
+    return retry_plan([route], allowance, overrides=overrides) | {"operator_overrides": overrides}
+
+
 def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=None, inspect_host=False):
     rows, roster_hash = coverage(root)
     selected = set(routes)
@@ -461,7 +477,7 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                        if source["status"] == "OUTSIDE_APPROVED_SCOPE" else "NOT_RUN")
         elif manifest := paths.get("reviewed_samples", {}).get(route):
             try:
-                    variant, _, assets, *_ = reviewed_qualification.plan(manifest, route)
+                variant, _, assets, *_ = reviewed_qualification.plan(manifest, route)
                 row.update(command=[sys.executable, "-B", "-m", "prima_act.benchmarks.reviewed_qualification", route,
                                     "--manifest", str(manifest), "--manifest-sha256", variant["manifest_sha256"],
                                     "--out", str(out / route)],
@@ -1401,16 +1417,9 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                     remaining = stop - now
                     if work_ns <= remaining:
                         return now
-                    tested = row.get("tested_variant") or {}
-                    overrides = (dict(certificate_stress_indices=tested["stress_indices"])
-                                 if "stress_indices" in tested else dict(beir_sweep={"corpora": tested["corpora"]})
-                                 if route == BEIR_SWEEP else None)
-                    followup = retry_plan([route], row["allocated_seconds"], overrides=overrides)
-                    if overrides:
-                        followup["operator_overrides"] = overrides
                     row.update(status="OMITTED_BUDGET", reason="elapsed overhead leaves too little time for the complete unit",
                                minimum_additional_seconds=shortfall_seconds(work_ns, remaining),
-                               followup=followup)
+                               followup=row_followup(row))
                     return None
 
                 if dispatch_time() is None:
@@ -1423,7 +1432,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                         row["native_preflight"] = checked
                     row["storage_preflight"] = storage_probe(out, paths.get("minimum_output_free_bytes"), cache=cache)
                 except (OSError, ValueError) as error:
-                    row.update(status="BLOCKED", reason=str(error), followup=retry_plan([route], row["allocated_seconds"]))
+                    row.update(status="BLOCKED", reason=str(error), followup=row_followup(row))
                     continue
                 row.update(status="RUNNING", reason=None)
                 checkpoint("running")
@@ -1435,7 +1444,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                         require(file_hash(Path(checked["path"])) == checked["sha256"],
                                 "Selected native library changed before dispatch. Rebuild or restore the pinned asset.")
                 except (OSError, ValueError) as error:
-                    row.update(status="BLOCKED", reason=str(error), followup=retry_plan([route], row["allocated_seconds"]))
+                    row.update(status="BLOCKED", reason=str(error), followup=row_followup(row))
                     continue
                 start = dispatch_time()
                 if start is None:
@@ -1471,6 +1480,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                         row.update(**route_receipt(out, route, variant, independent=False), status=receipt_status(route, variant))
                     if result != 0 and route in PARTITION_RECEIPTS and (out / route / PARTITION_RECEIPTS[route]).is_file():
                         row.update(route_receipt(out, route, row["tested_variant"], partial=True))
+                        row["followup"] = row_followup(row)
                 except (OSError, ValueError, KeyError, ParseError, subprocess.SubprocessError) as err:
                     row.update(status="FAILED", reason=str(err))
                     if code != EXIT_TIMEOUT:

@@ -65,6 +65,9 @@ def test_final_operation_binds_its_phase_wall_and_evidence(tmp_path, monkeypatch
     plan = approved_campaign.preflight("E", "B09", binding, out, identity)
     assert "--card=B09" in plan["argv"] and not out.exists()
     assert plan["custody_path_sha256"] == path_pin(anchor)
+    assert approved_campaign.run(0, tmp_path, out, plan, 50, clock=lambda: NS, anchor=anchor,
+                                 launch=lambda *_a, **_kw: pytest.fail("underfunded launch")) == 3
+    assert not out.exists() and not list(anchor.iterdir())
     another_anchor = tmp_path / "another custody"
     another_anchor.mkdir()
     wrong = (tmp_path, dict(options, execution_anchor=another_anchor.name))
@@ -147,7 +150,7 @@ def test_named_hard_deadline_return_preserves_raw_evidence_without_scoring(tmp_p
     out = tmp_path / "original"
     anchor = tmp_path / "custody"
     anchor.mkdir()
-    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=60, source_revision="a" * 40,
+    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=8, source_revision="a" * 40,
                 scope=["B09"], purpose="estimation", attestation_sha256="b" * 64, custody_path_sha256=named_custody.path_pin(anchor))
     terms = {key: plan[key] for key in ("phase", "operation", "wall_seconds", "custody_path_sha256")}
     approval = dict(mode="estimation", scope=["B09"], source_revision=plan["source_revision"],

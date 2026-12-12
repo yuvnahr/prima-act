@@ -208,6 +208,11 @@ def test_local_gpu_plan_schedules_the_bounded_real_paired_sample(tmp_path, monke
     assert not overflow["short_conflict"] and paired["route"] in overflow["overflow_routes"]
     conflict = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 200)
     assert conflict["short_conflict"] and paired["route"] in conflict["overflow_routes"]
+    monkeypatch.setattr(campaign.subprocess, "run", lambda command, **_: CompletedProcess(
+        command, 0, b'{"counts":{"cells":9,"scheduled_arm_offers":9},"minimum_wall_seconds":905,"cold_profile_seconds":47.45}'))
+    cold = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 900, [paired["route"]])
+    assert cold["overflow_routes"] == [paired["route"]]
+    assert cold["overflow_followups"][0]["budget_seconds"] >= 1215
     monkeypatch.setattr(campaign.subprocess, "run", lambda command, **_: CompletedProcess(command, 2, b""))
     stale = qualification_plan(ROOT, tmp_path / "run", {"paired_rehearsal": files}, 18000)
     row, = (row for row in stale["rows"] if row["route"] == paired["route"])

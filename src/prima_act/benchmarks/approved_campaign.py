@@ -164,13 +164,19 @@ def diagnostic_inventory(out):
     return {path.name: file_hash(path) for path in paths if path.is_file()}
 
 
+def named_allowance(seconds):
+    cap = seconds * NS
+    reserve = min(600 * NS, max(NS, cap // 10))
+    dispatch = min(15 * NS, max(2 * NS, cap // 10), (cap - reserve) // 2)
+    return reserve, cap - reserve - dispatch
+
+
 def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None, deadline=None, minimum_free=None):
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
     end = parent_deadline(entered + seconds * NS)
     deadline = min(end, deadline) if deadline is not None else end
-    reserve = min(600 * NS, max(NS, seconds * NS // 10))
-    extra = shortfall_seconds(entered + seconds * NS - reserve, deadline)
-    require(not extra, f"effective parent stop leaves the approved operation {extra} seconds short before launch")
+    reserve, _ = named_allowance(seconds)
+    _, work = named_allowance(plan["wall_seconds"])
     stop = deadline - reserve
     require(clock() < stop, "no time remains after protected preflight")
     require(not out.exists(), "named operation requires a new run directory")
@@ -181,7 +187,11 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
     storage_probe(out, minimum_free)
     if anchor is not None:
         storage_probe(anchor)
-    require(clock() < stop, "no time remains after native and storage preflight")
+    extra = shortfall_seconds(work, stop - clock())
+    if extra:
+        print(f"{plan['operation']} needs at least {extra} additional seconds before launch. "
+              "Review the plan under the remaining approved wall and parent stop.", file=sys.stderr)
+        return 3
     start, terminal, reserved = named_custody.reserve(out, plan, seconds, anchor) if anchor is not None else (None, None, None)
     out.mkdir(parents=True)
     if plan["operation"] == "historical-freeze":
@@ -220,6 +230,8 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
                 state, result = "failed", 1
         except (OSError, ValueError) as failure:
             state, result, error = "failed", 1, str(failure)
+    if result == 0 and clock() >= deadline:
+        state, result, error = "interrupted", 124, "evidence inventory reached the effective wall deadline"
     diagnostic = {"error": error} if error is not None else {}
     durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
                              process_exit=code, exit_code=result, evidence=files,

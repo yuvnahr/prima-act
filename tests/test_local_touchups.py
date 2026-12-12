@@ -93,3 +93,12 @@ def test_sparse_and_partial_timings_cannot_replace_the_safety_floor():
     prior = compatible_timings([summary(30), summary(40), summary(900, "partial"), summary("broken")], "same")
     assert prior == {"B00": 40}
     assert campaign.forecast(campaign.V2_STAGES[0], prior)["projected_seconds"] == 480
+
+
+def test_partition_followup_excludes_already_verified_complete_corpora():
+    row = dict(route=campaign.BEIR_SWEEP, verified_units=["scifact"], admission={"partition_units": [
+        dict(id="scifact", bundled_child_seconds=4000),
+        dict(id="nfcorpus", bundled_child_seconds=5500), dict(id="fiqa", bundled_child_seconds=6500)]})
+    followup = campaign.row_followup(row)
+    assert followup["operator_overrides"] == {"beir_sweep": {"corpora": ["nfcorpus", "fiqa"]}}
+    assert followup["budget_seconds"] == 12705
