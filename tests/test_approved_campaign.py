@@ -150,7 +150,9 @@ def test_named_hard_deadline_return_preserves_raw_evidence_without_scoring(tmp_p
     out = tmp_path / "original"
     anchor = tmp_path / "custody"
     anchor.mkdir()
-    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=8, source_revision="a" * 40,
+    # The child must have time to import and reach the simulated stall before Windows stops it.
+    budget = 30
+    plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=budget, source_revision="a" * 40,
                 scope=["B09"], purpose="estimation", attestation_sha256="b" * 64, custody_path_sha256=named_custody.path_pin(anchor))
     terms = {key: plan[key] for key in ("phase", "operation", "wall_seconds", "custody_path_sha256")}
     approval = dict(mode="estimation", scope=["B09"], source_revision=plan["source_revision"],
@@ -173,12 +175,13 @@ def interrupted(*args, **kwargs):
     (out / 'evidence').mkdir()
     (out / 'evidence/in-progress.jsonl').write_bytes(b'{"realized_fixture_prefix":')
     sleep(60)
-run(int(sys.argv[4]), fixture.parent, out, read_json(fixture.read_bytes()), 8, clock=perf_counter_ns,
+plan = read_json(fixture.read_bytes())
+run(int(sys.argv[4]), fixture.parent, out, plan, plan["wall_seconds"], clock=perf_counter_ns,
     launch=interrupted, anchor=anchor)
 """
         entered = perf_counter_ns()
         command = [sys.executable, "-B", "-c", program, str(fixture), str(out), str(anchor), str(entered)]
-        assert supervise(command, watchdog, entered, 8, run=out) == 124
+        assert supervise(command, watchdog, entered, budget, run=out) == 124
         receipt, = watchdog.glob("*.json")
     else:
         def interrupted(*_, **kwargs):
@@ -187,11 +190,11 @@ run(int(sys.argv[4]), fixture.parent, out, read_json(fixture.read_bytes()), 8, c
             raise KeyboardInterrupt
 
         with pytest.raises(KeyboardInterrupt):
-            approved_campaign.run(0, tmp_path, out, plan, 8, clock=lambda: NS, launch=interrupted, anchor=anchor)
+            approved_campaign.run(0, tmp_path, out, plan, budget, clock=lambda: NS, launch=interrupted, anchor=anchor)
         watchdog.mkdir()
         receipt = watchdog / "owned.json"
         write_json(receipt, dict(state="hard-deadline", exit_code=None, status_sha256=file_hash(out / "status.json"), elapsed_ns=7 * NS,
-                                 budget_seconds=8, process_tree={"remaining_job_processes": 0}))
+                                 budget_seconds=budget, process_tree={"remaining_job_processes": 0}))
     original = file_hash(out / "status.json")
     package = tmp_path / "private.zip"
     with pytest.raises(ValueError, match="final operation inventory"):
