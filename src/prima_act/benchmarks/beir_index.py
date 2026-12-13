@@ -20,16 +20,24 @@ from .quick_inputs import hardware
 QUALIFICATION_WIRE_CAPS = {"scifact": 170, "nfcorpus": 240, "fiqa": 330}
 
 
-def verify_qualification_wire(run):
-    """Verify the terminal evidence for the bounded three-corpus wire diagnostic."""
+def verify_qualification_wire(run, corpora=tuple(QUALIFICATION_WIRE_CAPS), *, partial=False):
+    """Verify the selected wire-parity roster and any retained complete prefix."""
     path = run / "execution.json"
     evidence = read_json(path.read_bytes())
     require(evidence["index_parity"] == "wire-batches-top100"
             and evidence["timing_profile"] == "legacy-v1" and evidence["prior_execution_sha256"] is None
-            and evidence["stages"].keys() == QUALIFICATION_WIRE_CAPS.keys(),
+            and (evidence.get("wire_corpora", list(QUALIFICATION_WIRE_CAPS)) == list(corpora))
+            and evidence["stages"].keys() <= set(corpora),
             "BEIR wire qualification has a different workload or corpus roster")
-    for name, cap in QUALIFICATION_WIRE_CAPS.items():
-        stage = evidence["stages"][name]
+    verified = []
+    for name in corpora:
+        stage = evidence["stages"].get(name)
+        if partial and (stage is None or stage.get("exit_code") != 0):
+            require(stage is None or stage.get("remaining_job_processes") == 0,
+                    "BEIR wire qualification process cleanup is unverified")
+            continue
+        require(stage is not None, "BEIR wire qualification has a different workload or corpus roster")
+        cap = QUALIFICATION_WIRE_CAPS[name]
         raw = (run / f"{name}.json").read_bytes()
         require(stage["receipt_sha256"] == digest(raw), f"{name} wire parity receipt changed")
         receipt = read_json(raw)
@@ -47,7 +55,8 @@ def verify_qualification_wire(run):
                 and all(shard["documents"] > 0 and shard["vectors_exact"] is True for shard in shards)
                 and all(row["cold_sample_exact"] is True and row["mixed_full_exact"] is True for row in queries),
                 f"{name} lacks complete restored, cold-batch and ranking parity evidence")
-    return path
+        verified.append(name)
+    return (path, verified) if partial else path
 
 
 def inputs(records, model, profile, archive_sha256):

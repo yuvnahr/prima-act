@@ -36,6 +36,10 @@ def schema():
     for name in ("dedicated_development", "packing_development"):
         spec["properties"][name]["properties"]["source_checkout"] = path
     spec["properties"].update(schema={"const": 1, "type": "integer"}, paired=pairs, beir_sweep=sweep,
+                              beir_wire_corpora=sweep["properties"]["corpora"],
+                              timing_history=path,
+                              resource_profile=dict(type="object", additionalProperties=False, required=["path", "sha256"],
+                                                    properties={"path": path, "sha256": sha}),
                               provider_stop_utc={"type": "string", "format": "date-time"},
                               minimum_output_free_bytes={"type": "integer", "minimum": 1},
                               certificate_stress_indices=dict(type="array", minItems=1, uniqueItems=True,
@@ -96,8 +100,11 @@ def qualification_series(root, source, out, *, budget=campaign.FIVE_HOURS):
     sessions = []
     for plan, options, routes, name in prepared:
         cfg = out / f"{name}.local.json"
+        serialized = dict(schema=1) | options
+        if binding := options.get("resource_profile"):
+            serialized["resource_profile"] = dict(path=binding[0], sha256=binding[1])
         with cfg.open("x", encoding="utf-8") as stream:
-            stream.write(dumps(dict(schema=1) | options, default=fspath, ensure_ascii=False, allow_nan=False))
+            stream.write(dumps(serialized, default=fspath, ensure_ascii=False, allow_nan=False))
         require(campaign.config(cfg) == options, "relocated qualification inputs changed")
         preview = out / f"{name}-preview.json"
         write_json(preview, plan)

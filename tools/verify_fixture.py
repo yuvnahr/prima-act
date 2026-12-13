@@ -4,9 +4,10 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-from shutil import which
+from shutil import disk_usage, which
 import subprocess
 import sys
+from tempfile import gettempdir
 from zipfile import ZipFile
 
 
@@ -66,8 +67,37 @@ def independent_score(bundle, gold):
     return results
 
 
+def fixture_storage(out, revision, wheelhouse):
+    # Both exports retain the ZIP and its uncompressed files. The stage installs
+    # the wheels into a new venv and pip may unpack another copy in TEMP.
+    tree_bytes = 0
+    for ref in (revision, BASELINE):
+        listing = subprocess.check_output(["git", "ls-tree", "-rlz", ref], cwd=ROOT)
+        tree_bytes += sum(int(fields[3]) for item in listing.split(b"\0") if item
+                          for fields in [item.split(b"\t", 1)[0].split()] if fields[1] == b"blob")
+    unpacked = 0
+    if wheelhouse:
+        for path in wheelhouse.glob("*.whl"):
+            with ZipFile(path) as wheel:
+                unpacked += sum(member.file_size for member in wheel.infolist())
+    # Use the controller's actual installed environment as an additional floor
+    # for build tools, Python bytecode and wheel variants absent from the wheelhouse.
+    installed = sum(path.stat().st_size for path in Path(sys.prefix).rglob("*") if path.is_file())
+    destination = next(path for path in out.parents if path.is_dir())
+    temporary = Path(gettempdir())
+    output_peak = 2 * tree_bytes + max(unpacked, installed)
+    temporary_peak = max(unpacked, installed)
+    if destination.stat().st_dev == temporary.stat().st_dev:
+        output_peak += temporary_peak
+        temporary_peak = 0
+    for path, needed in ((destination, output_peak), (temporary, temporary_peak)):
+        free = disk_usage(path).free
+        check(free >= needed, f"fixture export or package staging needs {needed - free} additional free bytes")
+
+
 def verify(out, revision="HEAD", wheelhouse=None):
     out = out.resolve()
+    fixture_storage(out, revision, wheelhouse)
     out.mkdir(parents=True)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)

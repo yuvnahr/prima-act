@@ -85,16 +85,21 @@ def test_qualification_rechecks_whole_unit_after_checkpoint(tmp_path, monkeypatc
     assert len(launches) == (expected == "FIXTURE_ONLY")
     assert status == (124 if mode == "cancel" else 3)
     if expected == "OMITTED_BUDGET":
-        assert row["minimum_additional_seconds"] == 1 and "-Mode Plan" in row["followup"]["plan_command"]
+        assert row["additional_work_seconds_at_dispatch"] == 1
+        assert row["minimum_additional_seconds"] is None and "-Mode Plan" in row["followup"]["plan_command"]
     if expected == "BLOCKED":
         assert "1 additional free bytes" in row["reason"]
 
 
 def test_sparse_and_partial_timings_cannot_replace_the_safety_floor():
-    def summary(elapsed, status="complete/audited"):
-        return dict(fingerprint="same", timings=[dict(id="B00", status=status, coverage="full", elapsed_seconds=elapsed)])
+    host = dict(cpu="fixture", windows="fixture", logical_processors=1, ram_total_bytes=1, gpu=[])
+    fingerprint = dict(host=host, code="a" * 40, working_source_sha256="b" * 64)
 
-    prior = compatible_timings([summary(30), summary(40), summary(900, "partial"), summary("broken")], "same")
+    def summary(elapsed, status="complete/audited"):
+        return dict(fingerprint=fingerprint, timings=[dict(id="B00", status=status, coverage="full",
+                                                           elapsed_seconds=elapsed, planned=1)])
+
+    prior = compatible_timings([summary(30), summary(40), summary(900, "partial"), summary("broken")], fingerprint)
     assert prior == {"B00": 40}
     assert campaign.forecast(campaign.V2_STAGES[0], prior)["projected_seconds"] == 480
 

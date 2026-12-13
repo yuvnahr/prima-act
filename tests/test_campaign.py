@@ -13,7 +13,7 @@ from prima_act.benchmarks.campaign import (BEIR_SWEEP, BEIR_WIRE, BEIR_WIRE_PATH
                                             EXIT_FAILED, EXIT_INCOMPLETE, EXIT_TIMEOUT, LEDGER,
                                             PRIVATE_REPLAY, PUBLICATION, RELEASE_PIN, REVIEW, REVIEWED_FIXTURES, VERSIONQA,
                                             coverage, final_plan, merge_qualification, qualification_plan, qualify,
-                                            reproduce_build, route_receipt, verify_qualification)
+                                            reproduce_build, route_receipt, row_followup, verify_qualification)
 from prima_act.benchmarks.quick_panels import BEIR_SWEEP_OFFERS
 from prima_act.benchmarks.campaign_watchdog import qualification_history, supervise
 from prima_act.benchmarks.data import file_hash, write_json
@@ -352,7 +352,9 @@ def development_sample_fixture(tmp_path):
     for key in ("models", "library", "worker_python"):
         inputs[key].touch()
     model = dict(device="cuda", manifest_sha256=file_hash(inputs["models"]),
-                 worker_sha256=file_hash(root / "tools/model_worker.py"))
+                 worker_sha256=file_hash(root / "tools/model_worker.py"),
+                 runtime=dict(python="fixture", torch="fixture", transformers="fixture", cuda="fixture",
+                              gpu="fixture", memory_bytes=1))
     write_json(inputs["model_check"], {"status": "model_callbacks_verified", "model": model})
     return root, inputs
 
@@ -456,6 +458,23 @@ def test_beir_wire_qualification_requires_every_bound_corpus(tmp_path):
     write_json(run / "execution.json", dict(index_parity="wire-batches-top100", timing_profile="legacy-v1",
                                             prior_execution_sha256=None, stages=stages))
     assert route_receipt(tmp_path, BEIR_WIRE)["receipt"] == f"{BEIR_WIRE}/execution.json"
+    execution = run / "execution.json"
+    incomplete = dict(index_parity="wire-batches-top100", timing_profile="legacy-v1", prior_execution_sha256=None,
+                      stages={"scifact": stages["scifact"], "nfcorpus": {"exit_code": None, "remaining_job_processes": 0}},
+                      historical_worker_sha256=file_hash(inputs["historical_worker"]),
+                      model_check_sha256=file_hash(inputs["model_check"]))
+    durable_json(execution, incomplete)
+    partial = route_receipt(tmp_path, BEIR_WIRE, row["tested_variant"], partial=True)
+    assert partial["verified_units"] == ["scifact"]
+    followup = row_followup(row | partial)
+    assert followup["operator_overrides"] == {"beir_wire_corpora": ["nfcorpus", "fiqa"]}
+    target = qualification_plan(ROOT, tmp_path, {"beir_wire": inputs} | followup["operator_overrides"],
+                                followup["budget_seconds"], [BEIR_WIRE])
+    selected = next(item for item in target["rows"] if item["route"] == BEIR_WIRE)
+    assert selected["tested_variant"]["corpus"] == ["nfcorpus", "fiqa"] and selected["status"] == "NOT_RUN"
+    assert [selected["command"][index + 1] for index, arg in enumerate(selected["command"])
+            if arg == "--wire-corpus"] == ["nfcorpus", "fiqa"]
+    durable_json(execution, incomplete | {"stages": stages})
     (run / "fiqa.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="fiqa wire parity receipt changed"):
         route_receipt(tmp_path, BEIR_WIRE)
@@ -555,8 +574,9 @@ def test_stress_supervisor_keeps_completed_level_after_a_later_timeout(tmp_path,
         argv.extend(("--" + name, str(path)))
     monkeypatch.setattr(sys, "argv", argv)
 
-    def launch(command, deadline, _log, *, usage):
+    def launch(command, deadline, _log, *, usage, cancelled):
         index = int(command[command.index("--index") + 1])
+        assert not cancelled()
         assert command[3:5] == ["prima_act.benchmarks.quick_work", "certificate-dev-v1"]
         start = 0 if index == 0 else 2 * NS
         assert deadline == start + certificate_stress.levels(schedule)[index]["stage_seconds"] * NS

@@ -60,6 +60,8 @@ def prepare(args):
         private = dict(schema=1, cases={offer: dict(demand_sha256=digest(encode([group, unit["question"]])),
                                                    sources=[source_id], by_snapshot=cases)})
     profile = read(args.profile)
+    require(type(profile) is dict and type(profile.get("host")) is dict and type(profile.get("model")) is dict,
+            "malformed cold startup profile. Recapture it on the intended host.")
     elapsed = profile.get("profile_seconds")
     require(type(elapsed) in (int, float) and isfinite(elapsed) and elapsed > 0,
             "profile needs a finite positive cold startup observation. Recapture it on the intended host.")
@@ -73,14 +75,16 @@ def prepare(args):
                  deadline_ns=75_000_000_000, deadline_multiples=[1], load_multiples=[1],
                  execution=dict(wall_seconds=args.seconds, minimum_output_free_bytes=512 * 1024**2))
     public, registration, request = build(draft, public, profile, digest(encode(private)) if private else "0" * 64)
-    startup_ns = duration_ns(elapsed) * 5 // 4
+    startup_ns = (duration_ns(elapsed) * 5 + 3) // 4
     grid = paired_study.study_grid(public, registration)
-    required = paired_study.block_allowance_ns(grid) + startup_ns + 2_250_000_000
-    minimum = shortfall_seconds(required, 0)
+    admission = paired_study.paired_admission(grid, now_ns=0, authorized_stop_ns=1200 * NS, stop_ns=1200 * NS,
+                                             reserve_ns=2 * NS, startup_ns=startup_ns)
+    minimum = shortfall_seconds(admission["required_ns"], 0)
     if args.plan_only:
         print(encode(dict(status="previously exposed sample plan only", counts=request["counts"],
                           source_revision=profile["host"]["source_revision"], wall_seconds=args.seconds,
-                          minimum_wall_seconds=minimum, cold_profile_seconds=elapsed)).decode())
+                          minimum_wall_seconds=minimum, cold_profile_seconds=elapsed,
+                          minimum_output_free_bytes=registration["execution"]["minimum_output_free_bytes"])).decode())
         return None
     require(args.seconds >= minimum, f"whole rehearsal needs at least {minimum} seconds before exposure")
     native_probe(args.library, project_root())

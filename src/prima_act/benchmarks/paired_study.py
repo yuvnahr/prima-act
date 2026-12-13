@@ -17,7 +17,8 @@ from ..wire import digest, encode, read_json, require
 from .cells import materialize_cell, score_cell, seal
 from .certificate import PROFILE, configuration
 from .data import connected_groups, file_hash, normalize, validate_source
-from .local_preflight import storage_probe
+from .local_preflight import PARTITION_STORAGE, partition_storage, require_storage, storage_probe, storage_volumes
+from .resource_profile import destinations, load_profiles, observed_resources
 from .models import CALLBACK_SECONDS
 from .packing import RANKED_CONTEXT
 from .paired_analysis import reference as reference_estimates
@@ -25,7 +26,8 @@ from .paired_design import CROSSED_ARMS, INTERACTION, NINE_ARMS, POLICIES, paire
 from .paired_inventory import SESSION, ExecutionInventory, durable_json, output_inventory, path_pair
 from .paired_registration import require_pins
 from .quick_plan import V2_POLICY
-from .quick_process import NS, PARENT_STOP, monotonic_clock, owned_work_stop, parent_deadline, run_owned, shortfall_seconds
+from .quick_process import (NS, PARENT_STOP, monotonic_clock, owned_work_stop, parent_deadline, run_owned,
+                            shortfall_seconds, whole_unit_admission)
 from .scoring import strict_observation
 from .serve import ARMS, LIMITS
 from .statistics import bootstrap_cluster, fixed_mixture_bootstrap
@@ -391,6 +393,20 @@ def block_allowance_ns(specs):
     return (5 * windows + 3) // 4 + 2 * NS
 
 
+def paired_admission(specs, *, now_ns, authorized_stop_ns, stop_ns, reserve_ns, startup_ns, cold_upper_ns=0):
+    """Price a complete first pending block; callers verify checkpoints and approval separately."""
+    first = specs[0]["block"]
+    block = [spec for spec in specs if spec["block"] == first]
+    worker_stop = min(authorized_stop_ns, stop_ns) - reserve_ns
+    cleanup = worker_stop - owned_work_stop(worker_stop, now_ns)
+    return whole_unit_admission(first, now_ns=now_ns, authorized_stop_ns=authorized_stop_ns,
+                                effective_stop_ns=stop_ns, components_ns=dict(
+                                    startup=startup_ns,
+                                    capture_audit_and_block_seal=max(block_allowance_ns(block), cold_upper_ns - startup_ns),
+                                    job_cleanup=cleanup, finalization=reserve_ns)) | {
+                                        "remaining_work_ids": list(dict.fromkeys(spec["block"] for spec in specs))}
+
+
 def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
                     owned_command=None, campaign_clock=None, startup_ns=None, split=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
@@ -451,7 +467,6 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
                     "recovery changes the study execution identity")
             spent += elapsed
         require(spent + seconds * NS <= maximum * NS, "recovery would exceed the approved cumulative wall")
-        require(clock() < worker_deadline, "no paired work time remains after verifying the execution checkpoint")
         session = uuid4().hex
         stop_requested = (out / f"stop.{session}.request").is_file
         record = dict(schema=1, session=session, seconds=seconds, grid_sha256=grid_sha256, approval_sha256=approval_sha256)
@@ -462,20 +477,52 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         if inventory:
             record.update(planned_blocks=sorted({spec["block"] for spec in pending}),
                           planned_offers=sorted({offer["id"] for spec in pending for offer in spec["demands"]}))
+        resources = {}
+        cold_upper_ns = 0
+        locations = []
         if guarded_dispatch:
-            storage_probe(out, free)
-            if inventory:
-                storage_probe(anchor)
+            startup = CALLBACK_SECONDS * NS if startup_ns is None else startup_ns
+            if split is None and inventory and pending and "PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE" in os.environ:
+                binding = json.loads(os.environ["PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE"])
+                try:
+                    profiles = load_profiles(Path(binding[0]), binding[1]) if binding else {}
+                    blocks = dict.fromkeys(spec["block"] for spec in pending)
+                    for block in blocks:
+                        specs = [spec for spec in pending if spec["block"] == block]
+                        estimated = observed_resources(
+                            profiles, f"paired-study/{block}", identity=registration.get("host"),
+                            workload=specs, inputs=dict(registration_sha256=digest(encode(registration))),
+                            paths=destinations(out, (), custody=anchor), cap_ns=maximum * NS - reserve,
+                            safety_floor_ns=block_allowance_ns(specs))
+                        require(estimated["reason_code"] == "priced", estimated.get(
+                            "reason", f"{block} needs additional approved wall for the complete cold block"))
+                        require("predicted_work_after_startup_ns" in estimated,
+                                "paired resource profile must separately measure the worker startup component")
+                        resources[block] = estimated
+                    first = next(iter(resources.values()))
+                    cold_upper_ns = max(first["predicted_ns"], startup + first["predicted_work_after_startup_ns"])
+                    locations = [(role, Path(target), size) for estimate in resources.values()
+                                 for role, target, size in estimate["required_incremental_bytes"]]
+                    require_storage(storage_volumes(locations, output_floor=free, probe=True))
+                except (OSError, ValueError) as error:
+                    print(json.dumps(dict(status="whole-block-deferred", reason_code="resource_preflight",
+                                          reason=str(error), worker_dispatched=False, reservation_created=False,
+                                          head_sha256=inventory.head)), flush=True)
+                    raise SystemExit(3) from error
+            else:
+                storage_probe(out, free)
+                if inventory:
+                    storage_probe(anchor)
             if pending:
-                first = pending[0]["block"]
-                need = block_allowance_ns([spec for spec in pending if spec["block"] == first])
-                need += CALLBACK_SECONDS * NS if startup_ns is None else startup_ns
-                now = clock()
-                extra = shortfall_seconds(need, owned_work_stop(worker_deadline, now) - now)
-                if extra:
-                    print(json.dumps(dict(status="whole-block-deferred", block=first, minimum_additional_seconds=extra,
-                                          head_sha256=inventory.head if inventory else None)), flush=True)
+                admission = paired_admission(pending, now_ns=clock(), authorized_stop_ns=start + seconds * NS,
+                                             stop_ns=parent_deadline(deadline), reserve_ns=reserve, startup_ns=startup,
+                                             cold_upper_ns=cold_upper_ns)
+                if not admission["admitted"]:
+                    print(json.dumps(admission | dict(status="whole-block-deferred", block=admission["work_id"],
+                                                      worker_dispatched=False, reservation_created=False,
+                                                      head_sha256=inventory.head if inventory else None)), flush=True)
                     raise SystemExit(3)
+        require(clock() < worker_deadline, "no paired work time remains after verifying the execution checkpoint")
         started_head = inventory.append("start", receipt=record, prior_spent_ns=spent) if inventory else None
         durable_json(sessions / (session + ".json"), record)
         code = ("from prima_act.benchmarks.__main__ import main; "
@@ -486,11 +533,26 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         reason = "launch-or-verification-failed"
         try:
             env = os.environ | {"PRIMA_STAGE_RESOURCES": str(sessions / f"{session}.resources.jsonl")}
+            worker_deadline = parent_deadline(deadline) - reserve
+            if resources:
+                env[PARTITION_STORAGE] = json.dumps({block: entry["required_incremental_bytes"]
+                                                    for block, entry in resources.items()})
+                env["PRIMA_PAIRED_BLOCK_UPPER_NS"] = json.dumps({
+                    block: entry["predicted_work_after_startup_ns"] for block, entry in resources.items()})
             if guarded_dispatch:
-                env[PARENT_STOP] = str(worker_deadline - 250_000_000)
-            status = run_owned(command, worker_deadline,
-                               sessions / (session + ".log"), env=env, clock=clock, usage=usage,
-                               cancelled=lambda: anchored and stop_requested())
+                env[PARENT_STOP] = str(owned_work_stop(worker_deadline, clock()))
+            short_on_storage = any(row["additional_free_bytes"] for row in storage_volumes(locations, output_floor=free))
+            fits = not (guarded_dispatch and pending) or paired_admission(
+                pending, now_ns=clock(), authorized_stop_ns=start + seconds * NS, stop_ns=worker_deadline + reserve,
+                reserve_ns=reserve, startup_ns=startup, cold_upper_ns=cold_upper_ns
+            )["admitted"]
+            if not fits or short_on_storage:
+                status = 3
+                usage.update(remaining_job_processes=0, worker_dispatched=False)
+            else:
+                status = run_owned(command, worker_deadline,
+                                   sessions / (session + ".log"), env=env, clock=clock, usage=usage,
+                                   cancelled=lambda: anchored and stop_requested())
             if status == 0:
                 measurement = out / "measurement.json"
                 require(measurement.is_file() and read_json(measurement.read_bytes()) ==
@@ -499,7 +561,7 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
             if inventory:
                 require(usage.get("remaining_job_processes") == 0, "paired watchdog could not verify process cleanup")
             reason = "operator-stop" if anchored and stop_requested() else (
-                "deadline" if status is None else "exited")
+                "deadline" if status is None else "deferred-before-dispatch" if usage.get("worker_dispatched") is False else "exited")
         finally:
             files = output_inventory(out) if inventory else None
             if inventory and (reason == "launch-or-verification-failed" or clock() >= deadline):
@@ -594,12 +656,15 @@ def run_study(public, registration, out, serving, session, *, split=None):
             groups[spec["block"]].append(spec)
     for specs in groups.values():
         if PARENT_STOP in os.environ:
+            block_id = specs[0]["block"]
+            upper = json.loads(os.environ.get("PRIMA_PAIRED_BLOCK_UPPER_NS", "{}")).get(block_id, 0)
+            extra_bytes = partition_storage(out, block_id) if "PRIMA_PAIRED_BLOCK_UPPER_NS" in os.environ else 0
             now = perf_counter_ns()
-            required = now + block_allowance_ns(specs)
+            required = now + max(block_allowance_ns(specs), upper)
             extra = shortfall_seconds(required, parent_deadline(required))
-            if extra:
+            if extra or extra_bytes:
                 print(json.dumps(dict(status="whole-block-deferred", block=specs[0]["block"],
-                                      minimum_additional_seconds=extra)), flush=True)
+                                      minimum_additional_seconds=extra, additional_free_bytes=extra_bytes)), flush=True)
                 raise SystemExit(3)
             require(disk_usage(out).free >= registration["execution"]["minimum_output_free_bytes"],
                     "paired study output volume fell below its approved headroom before the next block")

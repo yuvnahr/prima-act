@@ -10,7 +10,7 @@ from ..wire import digest, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
 from .paired_study import study_lock
-from .quick_process import NS, PARENT_STOP, monotonic_clock, provider_deadline, run_owned
+from .quick_process import NS, PARENT_STOP, monotonic_clock, parent_deadline, provider_deadline, run_owned
 
 
 def qualification_history(directory, head):
@@ -50,7 +50,7 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
     directory.mkdir(parents=True, exist_ok=True)
     tag = uuid4().hex[:12]
     log, receipt = (directory / (tag + suffix) for suffix in (".log", ".json"))
-    deadline = entered + budget * NS
+    deadline = parent_deadline(entered + budget * NS)
     if provider_stop is not None:
         deadline = min(deadline, provider_stop)
     reserve = min(NS, budget * NS // 10)

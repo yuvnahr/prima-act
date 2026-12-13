@@ -26,20 +26,24 @@ from .certificate_panel import (GATE_AUTHORITY_MODES, GATE_BLOCKS, UNITS as CERT
 from .certificate_stress import checked_indices, levels as stress_levels, verify as verify_stress
 from .components import audit_controlled_correction
 from .data import file_hash, write_json
-from .local_preflight import OUTPUT_MINIMUM, native_probe, output_volume, storage_probe
+from .local_preflight import (OUTPUT_MINIMUM, PARTITION_STORAGE, native_probe, output_volume, require_storage,
+                              storage_probe, storage_volumes)
 from .musique import QUALIFICATION_TRAIN_PIN, qualification_replay as musique_replay
 from .paired_design import NINE_ARMS
 from .paired_inventory import durable_json
 from .paired_study import study_lock, verify_execution
 from .pilot_audit import audit_pilot
 from .protected_admission import CALIBRATION as CALIBRATION_GATE, GATES, TRANSFER as TRANSFER_GATE, verify as verify_gate
-from .quick_inputs import hardware
+from .quick_inputs import git_identity, hardware
+from .quick import prior_summaries
 from .quick_panels import BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS, historical_beir_model, sweep_corpora
-from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, forecast
-from .quick_process import (NS, PARENT_STOP, duration_ns, monotonic_clock, owned_work_stop, parent_deadline,
+from .quick_plan import V2, V2_STAGES, V2_STRESS_LEVELS, allocation, callback_runtime, compatible_timings, forecast
+from .quick_process import (NS, PARENT_STOP, QUALIFICATION_DISPATCH_NS, available_ns, duration_ns, minimum_qualification_total,
+                            monotonic_clock, owned_work_stop, parent_deadline, qualification_reserve_ns, qualification_work_ns,
                             provider_deadline, run_owned, shortfall_seconds, utc_stop_ns)
 from .secondary_replay import PINS as MATCHED_REPLAYS, STRESS, VARIANTS as MATCHED_VARIANTS, audit as matched_replay
 from .registration import calibration_report
+from .resource_profile import destinations, load_profiles, observed_resources
 
 
 QUALIFICATION = "qualification-v3"
@@ -116,7 +120,7 @@ VERSIONQA = "VersionQA mapping"
 PRIVATE_REPLAY = "Private evidence replay"
 BEIR_WIRE = "BEIR wire parity"
 BEIR_SWEEP = "BEIR timing sweep"
-PARTITION_RECEIPTS = {STRESS: "stress-execution.json", BEIR_SWEEP: "qualification-audit.json"}
+PARTITION_RECEIPTS = {STRESS: "stress-execution.json", BEIR_SWEEP: "qualification-audit.json", BEIR_WIRE: "execution.json"}
 LIVE_VERSIONRAG = "Live VersionRAG"
 RELEASE = "benchmark-readiness/20261205-final-engineering"
 RELEASE_PIN = "c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d"
@@ -200,7 +204,7 @@ def config(path):
     require(type(raw) is dict and raw.get("schema") == 1 and type(raw.get("schema")) is int
             and raw.keys() <= OPERATOR_PATHS | OPERATOR_GROUPS.keys() |
             {"schema", "paired", "minimum_output_free_bytes", "provider_stop_utc", "beir_sweep", "certificate_stress_indices", "final_operations",
-             "reviewed_samples"},
+             "reviewed_samples", "resource_profile", "timing_history", "beir_wire_corpora"},
             "invalid campaign operator config")
     paths = {}
     for key, value in raw.items():
@@ -210,6 +214,10 @@ def config(path):
             require(type(value) is dict and value.keys() <= reviewed_qualification.ROUTES.keys()
                     and all(type(item) is str and item.strip() for item in value.values()), "invalid reviewed sample manifests")
             paths[key] = {name: (path.resolve().parent / item).resolve() for name, item in value.items()}
+        elif key == "resource_profile":
+            require(type(value) is dict and value.keys() == {"path", "sha256"} and
+                    all(type(item) is str and item.strip() for item in value.values()), "invalid resource profile binding")
+            paths[key] = (path.absolute().parent / value["path"], value["sha256"])
         elif key == "beir_sweep":
             fields = BEIR_WIRE_PATHS | {"pilot"}
             require(type(value) is dict and fields <= value.keys() <= fields | {"protocol", "corpora"}
@@ -237,6 +245,8 @@ def config(path):
             paths[key] = value
         elif key == "certificate_stress_indices":
             paths[key] = checked_indices(value)
+        elif key == "beir_wire_corpora":
+            paths[key] = sweep_corpora(value)
         elif key != "schema":
             require(type(value) is str and value.strip(), f"invalid configured {key} path")
             paths[key] = (path.resolve().parent / value).resolve()
@@ -342,6 +352,8 @@ def development_sample(root, out, route, inputs, seconds, *, stress_indices=()):
         model_check = read_json(raw_check)
         require(type(model_check) is dict and type(model_check.get("model")) is dict,
                 "model callback receipt is malformed")
+        require(callback_runtime(model_check["model"].get("runtime"), "cuda"),
+                "model callback runtime is missing or malformed")
     except (OSError, ValueError) as error:
         return None, f"{error}. Capture a bounded callback receipt for the configured inputs."
     if (file_hash(required["development"]) != frozen["development_sha256"]
@@ -430,13 +442,14 @@ def select_qualification_units(row, units, costs, *, axis, flag, overhead=0):
 
 
 def retry_plan(routes, allocated_seconds, *, overrides=None):
-    charge = ceil(allocated_seconds) + 15
-    budget = charge + min(600, max(2, (charge - 1) // 9))
+    budget = minimum_qualification_total(duration_ns(allocated_seconds))
     quoted = ",".join("'" + route.replace("'", "''") + "'" for route in routes)
-    return dict(routes=routes, budget_seconds=budget, prerequisites=["fresh private run path", "same verified input bindings"]
-                + (["apply operator_overrides to a copy of the config"] if overrides else []),
-                plan_command=f".\\Run-PrimaAct.ps1 -Mode Plan -Config $operatorConfig -RunPath $nextRun "
-                             f"-Route {quoted} -BudgetSeconds {budget}")
+    config_name = "$nextOperatorConfig" if overrides else "$operatorConfig"
+    return dict(routes=routes, budget_seconds=budget, reason_code="new_session" if budget else "unplaceable",
+                prerequisites=["fresh private run path", "same verified input bindings"]
+                + (["merge operator_overrides into $nextOperatorConfig beside the original config"] if overrides else []),
+                plan_command=(f".\\Run-PrimaAct.ps1 -Mode Plan -Config {config_name} -RunPath $nextRun "
+                              f"-Route {quoted} -BudgetSeconds {budget}") if budget else None)
 
 
 def row_followup(row):
@@ -448,14 +461,70 @@ def row_followup(row):
     if not remaining:
         return None
     ids = [unit["id"] for unit in remaining]
-    overhead = 90 if route == BEIR_SWEEP else 0
+    overhead = 90 if route == BEIR_SWEEP else 30 if route == BEIR_WIRE else 0
     allowance = overhead + sum(unit["bundled_child_seconds"] + unit.get("audit_dispatch_seconds", 0)
                                for unit in remaining)
-    overrides = {"beir_sweep": {"corpora": ids}} if route == BEIR_SWEEP else {"certificate_stress_indices": ids}
+    overrides = ({"beir_sweep": {"corpora": ids}} if route == BEIR_SWEEP else
+                 {"beir_wire_corpora": ids} if route == BEIR_WIRE else {"certificate_stress_indices": ids})
     return retry_plan([route], allowance, overrides=overrides) | {"operator_overrides": overrides}
 
 
-def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=None, inspect_host=False):
+def resource_evidence(settings):
+    if binding := settings.get("resource_profile"):
+        try:
+            return load_profiles(*binding), None
+        except (OSError, ValueError) as error:
+            return {}, str(error)
+    return {}, None
+
+
+def qualification_resources(row, out, profiles, identity, hash_input):
+    command, route = row["command"], row["route"]
+    if "--worker-python" not in command and "--manifest" not in command and route != PAIRED_REHEARSAL:
+        return None
+    paths = destinations(out / route, command)
+    if route == PAIRED_REHEARSAL:
+        paths["custody"] = out / "paired-rehearsal" / "anchor"
+    inputs = {}
+    for flag in ("worker-python", "models", "library", "historical-worker", "historical-schedule",
+                 "model-check", "manifest", "profile", "execution-manifest", "development", "pilot"):
+        option = "--" + flag
+        if option in command:
+            path = Path(command[command.index(option) + 1])
+            if flag == "development":
+                path = path / "manifest.json"
+            if path.is_file():
+                inputs[flag] = hash_input(path)
+    if "--data" in command:
+        data = Path(command[command.index("--data") + 1])
+        names = row["tested_variant"].get("corpora", row["tested_variant"].get("corpus", []))
+        if route in BEIR_SPOT_ROUTES:
+            names = [BEIR_SPOT_ROUTES[route]]
+        inputs["corpus_bindings"] = {}
+        for name in names:
+            folder = data / "beir"
+            archive = folder / f"{name}.zip"
+            manifests = (folder / "index" / name / "manifests").glob("*.json")
+            inputs["corpus_bindings"][name] = dict(
+                archive=hash_input(archive) if archive.is_file() else None,
+                index_manifests={manifest.name: hash_input(manifest) for manifest in sorted(manifests)})
+    variant = row.get("tested_variant")
+    units = row["admission"]["partition_units"]
+    if not units:
+        return [observed_resources(profiles, route, identity=identity, workload=variant,
+                                   inputs=inputs, paths=paths, cap_ns=row["admission"]["required_ns"])]
+    axis = "corpora" if route == BEIR_SWEEP else "corpus" if route == BEIR_WIRE else "stress_indices"
+    return [observed_resources(profiles, f"{route}/{unit['id']}", identity=identity,
+                               workload=(variant | {axis: [unit["id"]]}) if axis != "corpora" else
+                               (variant | {"corpora": [unit["id"]], "projected": 18, "timed": 9}),
+                               inputs=(inputs | {"corpus_bindings": {unit["id"]: inputs["corpus_bindings"][unit["id"]]}}
+                                       if axis in {"corpora", "corpus"} else inputs),
+                               paths=paths, cap_ns=duration_ns(unit["bundled_child_seconds"])) | {"partition": unit["id"]}
+            for unit in units]
+
+
+def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=None, provider_stop_ns=None,
+                       inspect_host=False, clock=perf_counter_ns):
     rows, roster_hash = coverage(root)
     selected = set(routes)
     require(len(selected) == len(routes) and selected <= {row["route"] for row in rows},
@@ -463,9 +532,27 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
     require(not selected or budget <= 18000, "a targeted follow-up exceeds five hours")
     if "B01" in selected:
         selected.add("B00")
-    reserve = min(600, max(2, budget // 10))
-    dispatch_headroom = 15
+    reserve = qualification_reserve_ns(budget) // NS
+    dispatch_headroom = QUALIFICATION_DISPATCH_NS // NS
     prior = {stage.id: stage for stage in V2_STAGES}
+    historical_timings = {}
+    timing_rejections = Counter()
+
+    def ignore_timing(reason):
+        timing_rejections[reason] += 1
+
+    if history := paths.get("timing_history"):
+        try:
+            target_host = hardware()
+            target_host.pop("ram_available_bytes")
+            for gpu in target_host["gpu"]:
+                gpu.pop("free_mib")
+            revision, source_pin = git_identity(root)
+            target = dict(host=target_host, code=revision, working_source_sha256=source_pin)
+            historical_timings = compatible_timings(prior_summaries(history / "current", reject=ignore_timing),
+                                                    target, reject=ignore_timing)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            ignore_timing("target-fingerprint-unavailable")
     work = []
     expandable = {}
     for source in rows:
@@ -491,7 +578,10 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
             row.update(command=list(map(str, cmd)) if cmd else None, reason=reason, evidence_class="synthetic or shipped fixtures",
                        allocated_seconds=(90 if route in {"Guarded simulations", "B12"} else
                                           45 if route in REVIEWED_FIXTURES or route not in prior else
-                                          allocation(forecast(prior[route], {}))))
+                                          allocation(forecast(prior[route], historical_timings))))
+            if route in historical_timings:
+                row.update(timing_source="comparable complete local fixture timing plus 20% headroom",
+                           measured_seconds=historical_timings[route])
             if route == "Guarded simulations":
                 row["tested_variant"] = dict(scope="synthetic planning", shared_scenarios=6, shared_trials=3,
                                              shared_planned_blocks=12, shared_bootstrap_draws=160)
@@ -507,7 +597,7 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
             row.update(depends_on="B00", reason="independent scoring shares the B00 install and fixture receipt",
                        evidence_class="shipped fixtures", allocated_seconds=0)
         elif route in DEVELOPMENT_SAMPLES and (inputs := paths.get("development_samples")):
-            seconds = 5400 if route == "B02" else allocation(forecast(prior[route], {}))
+            seconds = 5400 if route == "B02" else allocation(forecast(prior[route], historical_timings))
             command, reason = development_sample(root, out, route, inputs, seconds)
             variants = {
                 "B02": {"policy": ["full100", "fixed32", "fixed64", "fixed68", "prefix", "probe68"],
@@ -531,8 +621,8 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                     variants.update(model_check_sha256=file_hash(inputs["model_check"]),
                                     engine_assets_sha256={name: file_hash(inputs[name]) for name in ("library", "worker_python")})
                 row["stress_level_plan"] = [level | dict(selection="requested" if level["index"] in indices else "unrequested",
-                                                         separate_budget_seconds=level["stage_seconds"] + 15
-                                                         + (level["stage_seconds"] + 14) // 9) for level in available]
+                                                         separate_budget_seconds=minimum_qualification_total(
+                                                             duration_ns(level["stage_seconds"] + 15))) for level in available]
             row.update(command=command, reason=reason, status="BLOCKED" if reason else "NOT_RUN",
                        allocated_seconds=seconds, evidence_class="previously exposed matched CUDA certificate development",
                        timing_source=("local GTX 1650 partial runs; four-cell conservative allowance, completion unmeasured"
@@ -568,7 +658,8 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                         if minimum > seconds:
                             seconds = 1200
                             command[command.index("--seconds") + 1] = str(seconds)
-                        row.update(paired_minimum_wall_seconds=minimum, cold_profile_seconds=report.get("cold_profile_seconds"))
+                        row.update(paired_minimum_wall_seconds=minimum, cold_profile_seconds=report.get("cold_profile_seconds"),
+                                   registered_output_floor_bytes=report.get("minimum_output_free_bytes"))
                 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
                     reason = str(err)
             row.update(command=None if reason else command, allocated_seconds=seconds + 15,
@@ -628,11 +719,16 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                        evidence_class="offline replay of authentic matched CUDA development controls",
                        tested_variant=MATCHED_VARIANTS[route])
         elif route == BEIR_WIRE and (inputs := paths.get("beir_wire")):
-            command, reason = beir_sample(root, out, route, inputs, QUALIFICATION_WIRE_CAPS, ["--qualification-wire"])
-            row.update(command=command, allocated_seconds=sum(QUALIFICATION_WIRE_CAPS.values()) + 30,
+            names = paths.get("beir_wire_corpora", list(QUALIFICATION_WIRE_CAPS))
+            flags = ["--qualification-wire"]
+            for name in names:
+                flags.extend(("--wire-corpus", name))
+            command, reason = beir_sample(root, out, route, inputs, names, flags)
+            row.update(command=command, allocated_seconds=sum(QUALIFICATION_WIRE_CAPS[name] for name in names) + 30,
                        status="BLOCKED" if reason else "NOT_RUN", reason=reason,
                        evidence_class="local CUDA reopen and cold comparison over BEIR train queries",
-                       tested_variant={"corpus": list(QUALIFICATION_WIRE_CAPS),
+                       tested_variant={"corpus": names, "input_sha256": {
+                           key: file_hash(value) for key, value in inputs.items() if key != "data"} if command else None,
                                        "workflow": ["warm-batches", "cold-sample", "historical-reopen"]})
         elif route == BEIR_SWEEP and (inputs := paths.get("beir_sweep")):
             protocol, names = inputs["protocol"], inputs["corpora"]
@@ -681,7 +777,7 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                              else "qualification adapter and host prerequisites remain to be verified")
             row["status"] = "OUTSIDE_APPROVED_SCOPE" if source["status"] == "OUTSIDE_APPROVED_SCOPE" else "NOT_RUN"
             if route in prior:
-                estimate = forecast(prior[route], {})
+                estimate = forecast(prior[route], historical_timings)
                 row.update(provisional_full_seconds=estimate["full_seconds"],
                            provisional_minimum_seconds=allocation(estimate), minimum_unit=estimate["unit"])
         work.append(row)
@@ -701,9 +797,13 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
     priority = {PAIRED_REHEARSAL: 0, DEVELOPMENT: 1}
     ordered = short + sorted(ordinary, key=lambda row: priority.get(row["route"], len(priority)))
     required = sum(row["allocated_seconds"] for row in eligible)
-    horizon = min(budget, provider_seconds) if provider_seconds is not None else budget
-    remaining = max(0, horizon - reserve - dispatch_headroom) * NS
-    short_conflict = sum(duration_ns(row["allocated_seconds"]) for row in short) > remaining
+    provider_ns = (max(0, provider_stop_ns - clock()) if provider_stop_ns is not None else
+                   available_ns(provider_seconds) if provider_seconds is not None else None)
+    provider_elapsed = None if provider_ns is None else provider_ns // NS
+    available = qualification_work_ns(budget, stop_ns=provider_ns)
+    remaining = available
+    short_required = sum(duration_ns(row["allocated_seconds"]) for row in short)
+    short_conflict = short_required > remaining
     overflow = []
     admitted_minimums = []
     for row in ordered:
@@ -716,7 +816,18 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
         if charge_ns > remaining or (short_conflict and row not in short):
             reason = ("whole short workloads already exceed this session's available wall" if short_conflict and row not in short
                       else "complete workload exceeds this session's available wall")
-            row.update(status="OMITTED_BUDGET", reason=reason, minimum_additional_seconds=shortfall_seconds(charge_ns, remaining))
+            prefix_ns = available - remaining
+            required_ns = max(prefix_ns, short_required if row not in short else 0) + charge_ns
+            total = minimum_qualification_total(required_ns, current=budget)
+            cutoff_shortfall = (shortfall_seconds(required_ns, qualification_work_ns(total, stop_ns=provider_ns))
+                                if total is not None and provider_ns is not None else 0)
+            row.update(status="OMITTED_BUDGET", reason=reason,
+                       reason_code=("unplaceable" if total is None and minimum_qualification_total(charge_ns) is None else
+                                    "new_session_required" if total is None else
+                                    "provider_cutoff" if cutoff_shortfall else "session_budget"),
+                       minimum_total_seconds_for_fixed_work=total,
+                       minimum_additional_seconds=None if total is None or cutoff_shortfall else total - budget,
+                       minimum_provider_extension_seconds=cutoff_shortfall)
             overflow.append(row)
         else:
             remaining -= charge_ns
@@ -748,7 +859,7 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
     unplaceable = []
     for row in overflow:
         charge = ceil(row["allocated_seconds"])
-        if charge + dispatch_headroom > 17400:
+        if minimum_qualification_total(duration_ns(charge)) is None:
             unplaceable.append(row["route"])
             continue
         usable = (810 if charge + dispatch_headroom <= 810 else 17400) - dispatch_headroom
@@ -773,6 +884,15 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                                     and CERTIFICATE_ROUTES.get(row["route"]) != "drift" for row in eligible))
         except ValueError as error:
             storage_error = str(error)
+    profiles, profile_error = resource_evidence(paths)
+    resource_identity = merge_identity(root) if profiles or inspect_host else None
+    hashed_inputs = {}
+
+    def hash_input(path):
+        if path not in hashed_inputs:
+            hashed_inputs[path] = file_hash(path)
+        return hashed_inputs[path]
+
     for row in work:
         if not row.get("command"):
             continue
@@ -784,6 +904,9 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
         elif route == BEIR_SWEEP:
             caps = BEIR_SWEEP_CAPS[row["tested_variant"]["protocol"]]
             per_unit = [dict(id=name, bundled_child_seconds=caps[name]) for name in row["tested_variant"]["corpora"]]
+        elif route == BEIR_WIRE:
+            per_unit = [dict(id=name, bundled_child_seconds=QUALIFICATION_WIRE_CAPS[name])
+                        for name in row["tested_variant"]["corpus"]]
         audit = (90 if route == BEIR_SWEEP else 30 if route == BEIR_WIRE else
                  15 if route in {PAIRED_REHEARSAL, DEVELOPMENT, PACKING} and row.get("planned_offers", row.get("planned_arms"))
                  else None)
@@ -793,8 +916,26 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                                 audit_and_dispatch_seconds=audit, cleanup_included=True,
                                 bundled_stage_seconds=row["allocated_seconds"],
                                 parent_finalization_reserve_seconds=reserve, parent_initial_dispatch_seconds=dispatch_headroom)
+        if row["status"] == "NOT_RUN":
+            row["minimum_additional_seconds"] = 0
+        elif row["status"] == "OMITTED_BUDGET":
+            row["followup"] = row_followup(row)
         if route == "B02":
             row["admission"].update(blocks=21, offers=63, prior_resume_blocks=6, prior_resume_is_cold_estimate=False)
+        try:
+            # A nominal wall plan remains available even before the target host is qualified.
+            if not profiles and not inspect_host:
+                hash_for_preview = lambda _: None
+            else:
+                hash_for_preview = hash_input
+            resources = qualification_resources(row, out, profiles, resource_identity, hash_for_preview)
+        except (OSError, ValueError) as error:
+            resources = [dict(work_id=route, reason_code="reprofile_required", reason=str(error),
+                              required_incremental_bytes=None)]
+        if resources is not None:
+            row["admission"]["resource_estimates"] = resources
+            if profile_error:
+                row["admission"]["resource_profile_error"] = profile_error
     return dict(schema=1, profile=QUALIFICATION, roster_sha256=roster_hash, budget_seconds=budget,
                 requested_followup_routes=sorted(selected),
                 finalization_reserve_seconds=reserve, dispatch_headroom_seconds=dispatch_headroom,
@@ -806,7 +947,11 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                 minimum_additional_executable_seconds=(sum(row["allocated_seconds"] for row in overflow)
                                                        + sum(group["allocated_seconds"] for group in variant_followups)),
                 minimum_output_free_bytes=disk, available_output_bytes=free, all_route_minimum_seconds=None, rows=work,
-                provider_stop_utc=paths.get("provider_stop_utc"), provider_remaining_seconds=provider_seconds,
+                provider_stop_utc=paths.get("provider_stop_utc"), provider_remaining_seconds=provider_elapsed,
+                ignored_timing_history=dict(timing_rejections),
+                launch_ready_order=[name for name in execution_order if all(
+                    entry["reason_code"] == "priced" for row in work if row["route"] == name
+                    for entry in row.get("admission", {}).get("resource_estimates", ()))],
                 storage_preflight=storage, storage_error=storage_error,
                 launch_readiness="BLOCKED" if storage_error or disk and free < disk else "PARTIAL")
 
@@ -827,9 +972,7 @@ def route_native(root, paths, row):
 
 
 def admitted_stop(entered, budget, paths, clock):
-    end = entered + budget * NS
-    if PARENT_STOP in os.environ:
-        return parent_deadline(end)
+    end = parent_deadline(entered + budget * NS)
     provider = provider_deadline(paths.get("provider_stop_utc"), clock)
     return min(end, provider) if provider is not None else end
 
@@ -976,7 +1119,17 @@ def route_receipt(out, route, variant=None, *, partial=False, independent=True):
     elif route in GATES:
         path = verify_gate(route, out / route)
     elif route == BEIR_WIRE:
-        path = verify_qualification_wire(out / route)
+        result = verify_qualification_wire(out / route, (variant or {}).get("corpus", list(QUALIFICATION_WIRE_CAPS)),
+                                           partial=partial)
+        if partial:
+            path, verified_units = result
+        else:
+            path = result
+        if variant and variant.get("input_sha256"):
+            execution = read_json(path.read_bytes())
+            require(execution["historical_worker_sha256"] == variant["input_sha256"]["historical_worker"]
+                    and execution["model_check_sha256"] == variant["input_sha256"]["model_check"],
+                    "BEIR wire runtime differs from the pinned qualification variant")
     elif route == BEIR_SWEEP:
         folder = out / route
         path = folder / "qualification-audit.json"
@@ -1243,6 +1396,7 @@ def merge_qualification(root, runs, pins):
             if partial:
                 units = row["verified_units"]
                 variant = (variant | dict(stress_indices=units) if route == STRESS
+                           else variant | dict(corpus=units) if route == BEIR_WIRE
                            else variant | dict(corpora=units, projected=18 * len(units), timed=9 * len(units)))
             elif outcome != receipt_status(route, variant):
                 continue
@@ -1261,6 +1415,9 @@ def merge_qualification(root, runs, pins):
             elif route == BEIR_SWEEP:
                 axis, universe = "corpora", list(BEIR_SWEEP_OFFERS)
                 anchors = ("input_sha256", "protocol")
+            elif route == BEIR_WIRE:
+                axis, universe = "corpus", list(QUALIFICATION_WIRE_CAPS)
+                anchors = ("input_sha256", "workflow")
             else:
                 raise ValueError(f"qualification sessions overlap on completed route: {route}")
             require(all(first.get(key) and first[key] == added.get(key) for key in anchors)
@@ -1271,7 +1428,7 @@ def merge_qualification(root, runs, pins):
             if route == BEIR_SWEEP:
                 variants.update(projected=18 * len(combined), timed=9 * len(combined))
             accepted[route] = dict(status="REAL_AUDITED_SAMPLE", cross_session_workload_complete=combined == universe,
-                                   cross_session_variant_parity=route != BEIR_SWEEP and combined == universe,
+                                   cross_session_variant_parity=route == STRESS and combined == universe,
                                    tested_variant=variants, parts=[*prior.get("parts", [prior]), evidence])
     roster, _ = coverage(root)
     return dict(schema=1, profile=QUALIFICATION, source_and_platform=identity, sessions=sessions,
@@ -1366,7 +1523,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
             durable_json(plan_path, plan)
             rows = plan["rows"]
         plan_sha256 = file_hash(plan_path)
-        stop = deadline - plan["finalization_reserve_seconds"] * NS
+        stop = deadline - qualification_reserve_ns(original)
         status = out / "status.json"
         stages = {row["route"]: row for row in rows}
         code = EXIT_FAILED if any(row["status"] == "FAILED" for row in rows) else EXIT_INCOMPLETE
@@ -1408,17 +1565,30 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 work_ns = duration_ns(row["allocated_seconds"])
                 active_stop = out / "stop.request"
                 cache = CERTIFICATE_ROUTES.get(route) != "drift" and "--embedding-cache" in command
+                resources = row["admission"].get("resource_estimates", [])
+                blockers = [entry for entry in resources if entry["reason_code"] != "priced"]
+                if blockers:
+                    row.update(status="BLOCKED", reason_code=blockers[0]["reason_code"],
+                               reason=blockers[0].get("reason", "complete upper estimate exceeds its hard cap"))
+                    continue
+                locations = [(role, Path(target), size) for entry in resources
+                             for role, target, size in entry["required_incremental_bytes"]]
+                floor = max(paths.get("minimum_output_free_bytes", 1), row.get("registered_output_floor_bytes") or 0)
 
                 def dispatch_time():
                     if active_stop.exists():
                         row.update(status="NOT_RUN", reason="operator stop before dispatch")
                         return None
                     now = clock()
-                    remaining = stop - now
+                    remaining = parent_deadline(stop + qualification_reserve_ns(original)) - qualification_reserve_ns(original) - now
                     if work_ns <= remaining:
                         return now
-                    row.update(status="OMITTED_BUDGET", reason="elapsed overhead leaves too little time for the complete unit",
-                               minimum_additional_seconds=shortfall_seconds(work_ns, remaining),
+                    tighter_stop = parent_deadline(deadline) < entered + budget * NS
+                    row.update(status="OMITTED_BUDGET",
+                               reason="the effective stop leaves too little time for the complete unit",
+                               reason_code="parent_or_provider_cutoff" if tighter_stop else "elapsed_session_wall",
+                               minimum_additional_seconds=None,
+                               additional_work_seconds_at_dispatch=shortfall_seconds(work_ns, remaining),
                                followup=row_followup(row))
                     return None
 
@@ -1430,19 +1600,22 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 try:
                     if checked := route_native(root, paths, row):
                         row["native_preflight"] = checked
-                    row["storage_preflight"] = storage_probe(out, paths.get("minimum_output_free_bytes"), cache=cache)
+                    row["storage_preflight"] = (require_storage(storage_volumes(locations, output_floor=floor, probe=True))
+                                                if locations else storage_probe(out, floor, cache=cache))
                 except (OSError, ValueError) as error:
                     row.update(status="BLOCKED", reason=str(error), followup=row_followup(row))
                     continue
                 row.update(status="RUNNING", reason=None)
                 checkpoint("running")
                 try:
-                    available = disk_usage(output_volume(out)).free
-                    minimum = paths.get("minimum_output_free_bytes", 1)
-                    require(available >= minimum, f"output volume needs {minimum - available} additional free bytes")
                     if checked := row.get("native_preflight"):
                         require(file_hash(Path(checked["path"])) == checked["sha256"],
                                 "Selected native library changed before dispatch. Rebuild or restore the pinned asset.")
+                    if locations:
+                        require_storage(storage_volumes(locations, output_floor=floor))
+                    else:
+                        available = disk_usage(output_volume(out)).free
+                        require(available >= floor, f"output volume needs {floor - available} additional free bytes")
                 except (OSError, ValueError) as error:
                     row.update(status="BLOCKED", reason=str(error), followup=row_followup(row))
                     continue
@@ -1460,7 +1633,12 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 if paths.get("native_library"):
                     env["PRIMA_NATIVE_LIBRARY"] = str(paths["native_library"])
                 env[PARENT_STOP] = str(owned_work_stop(start + work_ns, start))
-                env[OUTPUT_MINIMUM] = str(paths.get("minimum_output_free_bytes", 1))
+                env[OUTPUT_MINIMUM] = str(floor)
+                if partitions := {str(entry["partition"]): entry["required_incremental_bytes"] for entry in resources
+                                  if "partition" in entry}:
+                    env[PARTITION_STORAGE] = json.dumps(partitions)
+                else:
+                    env.pop(PARTITION_STORAGE, None)
                 try:
                     result = launch(command, start + work_ns, out / f"stage-{index:02}.log", clock=clock, cwd=checkout,
                                     env=env, usage=usage, cancelled=active_stop.exists)
@@ -1621,12 +1799,26 @@ def main(argv=None):
                         write_json(args.destination, result)
                 else:
                     result = approved_campaign.preflight(args.phase, args.operation, binding, out, identity)
+                    profiles, profile_error = resource_evidence(settings)
+                    _, work_ns = approved_campaign.named_allowance(result["wall_seconds"])
+                    resource_estimate = observed_resources(
+                        profiles, args.operation, identity=identity, workload=dict(phase=args.phase, operation=args.operation),
+                        inputs={"attestation_sha256": result["attestation_sha256"]},
+                        paths=destinations(out, result["argv"], custody=anchor), cap_ns=work_ns)
+                    if profile_error:
+                        resource_estimate["reason"] = profile_error
+                    if args.mode == "plan":
+                        result["resource_estimate"] = resource_estimate
+                        result["admission"] = approved_campaign.named_admission(
+                            args.operation, result["wall_seconds"], result["wall_seconds"], entered_ns=0, now_ns=0,
+                            stop_ns=result["wall_seconds"] * NS, before_preflight=True)
                 if args.mode == "run":
                     start = args.entered_ns if args.entered_ns is not None else entered
                     clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
                     return approved_campaign.run(start, root, out, result, args.budget_seconds, clock=clock, anchor=anchor,
                                                  deadline=admitted_stop(start, args.budget_seconds, settings, clock),
-                                                 minimum_free=settings.get("minimum_output_free_bytes"))
+                                                 minimum_free=settings.get("minimum_output_free_bytes"),
+                                                 resource_estimate=resource_estimate)
         elif args.profile == FINAL and args.mode not in {"inventory", "plan", "stop"}:
             require(args.phase == "D", "this campaign entry point integrates execution for phase D")
             if args.mode in {"run", "resume"}:
@@ -1638,6 +1830,9 @@ def main(argv=None):
                 start = args.entered_ns if args.entered_ns is not None else entered
                 clock = monotonic_clock(start, args.boot_tick) if args.boot_tick is not None else perf_counter_ns
                 env[PARENT_STOP] = str(admitted_stop(start, args.budget_seconds, settings, clock))
+                binding = settings.get("resource_profile")
+                env["PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE"] = json.dumps(
+                    [str(binding[0]), binding[1]] if binding else None)
             return subprocess.run(paired_command(settings, args), cwd=project_root(), env=env).returncode
         elif args.profile == FINAL and args.mode == "stop":
             from .paired_study import request_study_stop
@@ -1663,10 +1858,11 @@ def main(argv=None):
                                                                            for key, path in paths.items()})
             elif args.mode == "plan":
                 stop = provider_deadline(paths.get("provider_stop_utc"), perf_counter_ns)
-                provider_seconds = max(0, (stop - perf_counter_ns()) // NS) if stop is not None else None
+                if stop is not None or PARENT_STOP in os.environ:
+                    stop = parent_deadline(stop if stop is not None else perf_counter_ns() + args.budget_seconds * NS)
                 result = (final_plan(root, paths) if args.profile == FINAL
                           else qualification_plan(root, out, paths, args.budget_seconds, args.route,
-                                                  inspect_host=True, provider_seconds=provider_seconds))
+                                                  inspect_host=True, provider_stop_ns=stop))
             else:
                 require(args.mode in {"run", "resume"}, "this operation requires a final paired campaign or qualification run")
                 require(os.name == "nt" and args.run_path, "qualification execution needs Windows and an explicit run directory")

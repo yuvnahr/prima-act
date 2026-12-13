@@ -29,6 +29,9 @@ def complete_profile(profiles, work_id, subject):
             and row["imported_units"] == 0
             and type(row.get("duration_ns")) is int and 0 < row["duration_ns"] <= 18_000_000_000_000
             and digest_string(row.get("evidence_sha256")), "malformed, partial, resumed or warm resource profile. Reprofile")
+    if "startup_ns" in row:
+        require(type(row["startup_ns"]) is int and 0 <= row["startup_ns"] < row["duration_ns"],
+                "invalid startup component in resource profile. Reprofile")
     return row
 
 
@@ -76,6 +79,8 @@ def observed_resources(profiles, work_id, *, identity, workload, inputs, paths, 
         return result | dict(reason_code="reprofile_required", reason=str(error), required_incremental_bytes=None)
     predicted = (row["duration_ns"] * 6 + 4) // 5
     need = max(predicted, cap_ns if safety_floor_ns is None else safety_floor_ns)
+    if "startup_ns" in row:
+        result["predicted_work_after_startup_ns"] = ((row["duration_ns"] - row["startup_ns"]) * 6 + 4) // 5
     return result | dict(predicted_ns=predicted, required_ns=need, start_basis=row["start_basis"],
                          reason_code="approval_required" if need > cap_ns else "priced",
                          required_additional_approved_seconds=shortfall_seconds(need, cap_ns),

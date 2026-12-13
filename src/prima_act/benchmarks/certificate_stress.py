@@ -3,7 +3,6 @@ import argparse
 from math import ceil
 import os
 from pathlib import Path
-from shutil import disk_usage
 import sys
 from time import perf_counter_ns
 
@@ -11,7 +10,7 @@ from ..wire import digest, encode, read_json, require
 from .certificate import PANEL
 from .certificate_panel import qualification_audit
 from .data import file_hash
-from .local_preflight import OUTPUT_MINIMUM
+from .local_preflight import partition_storage
 from .paired_inventory import durable_json
 from .quick_plan import V2, V2_STRESS_ARMS, V2_STRESS_LEVELS, V2_STRESS_OFFERS
 from .quick_process import NS, parent_deadline, run_owned, shortfall_seconds
@@ -114,7 +113,10 @@ def main():
                   submitted=roster, completed=results)
     durable_json(receipt, record)
     final = 0
+    cancelled = (args.out / "stop.request").is_file
     for layout in roster:
+        if cancelled():
+            return 124
         index = layout["index"]
         raw = args.out / f"level-{index:02d}"
         command = [sys.executable, "-B", "-m", "prima_act.benchmarks.quick_work", PANEL, "--out", str(raw),
@@ -122,16 +124,16 @@ def main():
                    "--stage-seconds", str(layout["stage_seconds"])]
         for name in (*inputs, "development-sha256", "model-check-sha256"):
             command.extend(("--" + name, str(getattr(args, name.replace("-", "_")))))
+        free = partition_storage(args.out, index)
         usage, start = {}, perf_counter_ns()
         deadline = start + layout["stage_seconds"] * NS
         required = deadline + 2 * NS
         extra = shortfall_seconds(required, parent_deadline(required))
-        free = max(0, int(os.environ.get(OUTPUT_MINIMUM, "1")) - disk_usage(args.out).free)
         if extra or free:
             durable_json(receipt, record | {"deferred": dict(levels=[item["index"] for item in roster[len(results):]],
                                                            minimum_additional_seconds=extra, additional_free_bytes=free)})
             return final or 3
-        exit_code = run_owned(command, deadline, args.out / f"level-{index:02d}.log", usage=usage)
+        exit_code = run_owned(command, deadline, args.out / f"level-{index:02d}.log", usage=usage, cancelled=cancelled)
         result = dict(level=index, exit_code=exit_code, elapsed_ns=perf_counter_ns() - start, **usage)
         if exit_code == 0:
             result["quick_receipt_sha256"] = file_hash(raw / "quick-receipt.json")
@@ -139,6 +141,8 @@ def main():
         durable_json(receipt, record)
         if usage.get("remaining_job_processes") != 0:
             return 1
+        if cancelled():
+            return 124
         if exit_code != 0:
             final = 124 if exit_code in (None, 124) else final or 1
     return final

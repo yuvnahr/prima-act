@@ -2,7 +2,6 @@
 import argparse
 import os
 from pathlib import Path
-from shutil import disk_usage
 import subprocess
 import sys
 from time import perf_counter_ns
@@ -11,7 +10,7 @@ from prima_act.benchmarks.beir_index import QUALIFICATION_WIRE_CAPS, verify_qual
 from prima_act.benchmarks.beir_audit import qualification_spot, qualification_sweep
 from prima_act.benchmarks.components import BEIR_PROFILES
 from prima_act.benchmarks.data import file_hash
-from prima_act.benchmarks.local_preflight import OUTPUT_MINIMUM
+from prima_act.benchmarks.local_preflight import partition_storage
 from prima_act.benchmarks.quick_panels import (BEIR_SPOT, BEIR_SPOTS, BEIR_SWEEP_CAPS, BEIR_SWEEP_OFFERS,
                                              beir_development, historical_beir_model, sweep_corpora)
 from prima_act.benchmarks.quick_process import NS, atomic_json, parent_deadline, run_owned, shortfall_seconds
@@ -58,6 +57,7 @@ def main():
     parser.add_argument("--qualification-spot", action="store_true", help="retain the independently scored spot-check audit")
     parser.add_argument("--qualification-sweep", choices=BEIR_SWEEP_CAPS)
     parser.add_argument("--sweep-corpus", action="append", choices=BEIR_SWEEP_OFFERS)
+    parser.add_argument("--wire-corpus", action="append", choices=QUALIFICATION_WIRE_CAPS)
     parser.add_argument("--plan-only", action="store_true", help="verify the public offer roster without opening a worker")
     args = parser.parse_args()
     counterbalanced = args.timing_profile == "counterbalanced-v2"
@@ -71,6 +71,8 @@ def main():
         parser.error("spot qualification requires a prespecified --spot-check")
     if args.sweep_corpus and not args.qualification_sweep:
         parser.error("corpus partitions require a named sweep qualification plan")
+    if args.wire_corpus and not args.qualification_wire:
+        parser.error("wire corpus partitions require a wire qualification plan")
     if args.qualification_sweep:
         require(counterbalanced and not (args.index_parity or args.spot_check or args.retry_expired) and args.historical_worker
                 and file_hash(args.model_check) == BEIR_SPOT["model_check_sha256"]
@@ -97,6 +99,8 @@ def main():
     selected = list(plan)
     if args.sweep_corpus:
         selected = sweep_corpora(args.sweep_corpus)
+    if args.wire_corpus:
+        selected = sweep_corpora(args.wire_corpus)
     if args.recover_parity_expired:
         prior = read_json(args.recover_parity_expired.read_bytes())
         selected = parity_recovery(prior, file_hash(args.model_check), check["model"]["worker_sha256"])
@@ -130,6 +134,8 @@ def main():
                      prior_execution_sha256=file_hash(earlier) if earlier else None)
     if args.index_parity:
         execution["index_parity"] = "wire-batches-top100" if args.bounded_parity else "diverse-top100"
+    if args.qualification_wire:
+        execution["wire_corpora"] = selected
     if args.historical_worker:
         execution["historical_worker_sha256"] = check["model"]["worker_sha256"]
         execution["model_check_sha256"] = file_hash(args.model_check)
@@ -151,7 +157,6 @@ def main():
             atomic_json(args.out / "execution.json", execution)
             break
         print(f"Starting {name}", flush=True)
-        started = perf_counter_ns()
         usage = {}
         seconds = (360 if args.recover_parity_expired else 200 if args.bounded_parity else 300) if args.index_parity else (
                   spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
@@ -180,19 +185,17 @@ def main():
                 stage.extend(["--beir-worker-script", args.historical_worker])
             if spot:
                 stage.append("--beir-spot-check")
-        entered = perf_counter_ns()
-        deadline = entered + seconds * NS
+        free = partition_storage(args.out, name)
+        started = perf_counter_ns()
+        deadline = started + seconds * NS
         required = deadline + 2 * NS
         extra = shortfall_seconds(required, parent_deadline(required))
-        free = max(0, int(os.environ.get(OUTPUT_MINIMUM, "1")) - disk_usage(args.out).free)
         if extra or free:
             results.pop(name, None)
             execution["deferred"] = dict(corpora=selected[selected.index(name):],
                                          minimum_additional_seconds=extra, additional_free_bytes=free)
             atomic_json(args.out / "execution.json", execution)
             break
-        # Keep the existing cap and its receipt origin for the historical protocols.
-        deadline = min(deadline, started + seconds * NS)
         code = run_owned([sys.executable, "-B", "-m", *stage, "--models", args.models,
                           "--worker-python", args.worker_python, "--device", "cuda"], deadline,
                          args.out / f"{name}.log", usage=usage, cancelled=stop_requested)
@@ -203,21 +206,26 @@ def main():
             results[name]["status"] = "operator_stop"
         atomic_json(args.out / "execution.json", execution)
         if usage.get("remaining_job_processes") != 0:
-            return 2
+            return 1 if args.qualification_sweep or args.qualification_wire or args.qualification_spot else 2
+    if stop_requested():
+        return 124
     if args.qualification_sweep:
         audit = qualification_sweep(args.out, args.qualification_sweep, selected)
         atomic_json(args.out / "qualification-audit.json", audit)
-        return 0 if audit["complete"] else 3 if "deferred" in execution and all(
-            row["exit_code"] == 0 for row in results.values()) else 124
+        if audit["complete"]:
+            return 0
+        if any(row["exit_code"] in (None, 124) for row in results.values()):
+            return 124
+        return 3 if "deferred" in execution and all(row["exit_code"] == 0 for row in results.values()) else 1
     if "deferred" in execution and all(row["exit_code"] == 0 for row in results.values()):
         return 3
     if (args.qualification_spot or args.qualification_wire) and any(
             row["exit_code"] in (None, 124) for row in results.values()):
         return 124
     if len(results) != len(selected) or not all(row["exit_code"] == 0 for row in results.values()):
-        return 2
+        return 1 if args.qualification_wire or args.qualification_spot else 2
     if args.qualification_wire:
-        verify_qualification_wire(args.out)
+        verify_qualification_wire(args.out, selected)
     if args.qualification_spot:
         atomic_json(args.out / "qualification-audit.json", qualification_spot(args.out))
     return 0

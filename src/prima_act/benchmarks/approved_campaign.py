@@ -1,6 +1,7 @@
 """Dispatch explicitly selected campaign operations through the protected CLI."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,9 +12,9 @@ from .__main__ import (authorize_protected, freeze_registered_inputs, inference_
                        protected_transfer, transfer_exposure_receipt)
 from . import named_custody
 from .data import file_hash, write_json
-from .local_preflight import native_probe, storage_probe
+from .local_preflight import native_probe, require_storage, storage_probe, storage_volumes
 from .paired_inventory import durable_json
-from .quick_process import NS, PARENT_STOP, owned_work_stop, parent_deadline, run_owned, shortfall_seconds
+from .quick_process import NS, PARENT_STOP, owned_work_stop, parent_deadline, run_owned, whole_unit_admission
 from .research_assurance import PIN
 
 
@@ -171,26 +172,57 @@ def named_allowance(seconds):
     return reserve, cap - reserve - dispatch
 
 
-def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None, deadline=None, minimum_free=None):
+def named_admission(operation, approved_seconds, requested_seconds, *, entered_ns, now_ns, stop_ns,
+                    before_preflight=False):
+    require(type(approved_seconds) is int and type(requested_seconds) is int and
+            1 < requested_seconds <= approved_seconds, "requested time exceeds the independently approved wall cap")
+    reserve, _ = named_allowance(requested_seconds)
+    approved_reserve, work = named_allowance(approved_seconds)
+    preflight = approved_seconds * NS - approved_reserve - work if before_preflight else 0
+    return whole_unit_admission(operation, now_ns=now_ns, authorized_stop_ns=entered_ns + requested_seconds * NS,
+                                effective_stop_ns=stop_ns, components_ns=dict(
+                                    remaining_preflight=preflight, bundled_startup_capture_cleanup=work,
+                                    audit_and_seal=reserve))
+
+
+def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None, deadline=None, minimum_free=None,
+        resource_estimate=None):
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
     end = parent_deadline(entered + seconds * NS)
     deadline = min(end, deadline) if deadline is not None else end
     reserve, _ = named_allowance(seconds)
-    _, work = named_allowance(plan["wall_seconds"])
-    stop = deadline - reserve
-    require(clock() < stop, "no time remains after protected preflight")
     require(not out.exists(), "named operation requires a new run directory")
     require((anchor is not None) == ("custody_path_sha256" in plan), "named execution custody differs from the approved plan")
+    locations = []
+    if resource_estimate is not None:
+        if resource_estimate["reason_code"] != "priced":
+            print(json.dumps(resource_estimate | dict(state="deferred-before-reservation", worker_dispatched=False,
+                                                       reservation_created=False)), file=sys.stderr)
+            return 3
+        locations = [(role, Path(target), size) for role, target, size in resource_estimate["required_incremental_bytes"]]
     library = next((str(item).partition("=")[2] for item in plan["argv"] if str(item).startswith("--library=")), None)
     if library is not None:
         native_probe(library, root)
-    storage_probe(out, minimum_free)
-    if anchor is not None:
-        storage_probe(anchor)
-    extra = shortfall_seconds(work, stop - clock())
-    if extra:
-        print(f"{plan['operation']} needs at least {extra} additional seconds before launch. "
-              "Review the plan under the remaining approved wall and parent stop.", file=sys.stderr)
+    def check_storage(probe=False):
+        if locations:
+            require_storage(storage_volumes(locations, output_floor=minimum_free or 0, probe=probe))
+        elif probe:
+            storage_probe(out, minimum_free)
+            if anchor is not None:
+                storage_probe(anchor)
+
+    try:
+        check_storage(probe=True)
+    except (OSError, ValueError) as failure:
+        print(json.dumps(dict(work_id=plan["operation"], reason_code="storage_unavailable", reason=str(failure),
+                              state="deferred-before-reservation", worker_dispatched=False, reservation_created=False)),
+              file=sys.stderr)
+        return 3
+    admission = named_admission(plan["operation"], plan["wall_seconds"], seconds, entered_ns=entered,
+                                now_ns=clock(), stop_ns=parent_deadline(deadline))
+    if not admission["admitted"]:
+        print(json.dumps(admission | dict(state="deferred-before-reservation", worker_dispatched=False,
+                                          reservation_created=False)), file=sys.stderr)
         return 3
     start, terminal, reserved = named_custody.reserve(out, plan, seconds, anchor) if anchor is not None else (None, None, None)
     out.mkdir(parents=True)
@@ -204,27 +236,39 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
         durable_json(out / named_custody.START, reserved)
         record["custody_start_sha256"] = file_hash(out / named_custody.START)
     durable_json(status, dict(record, state="running"))
+    stop = parent_deadline(deadline) - reserve
     usage = {}
     error = None
     env = os.environ | {"PRIMA_STAGE_RESOURCES": str(out / "stage-resources.jsonl"),
                         PARENT_STOP: str(owned_work_stop(stop, clock()))}
     if start is not None:
         env["PRIMA_OPERATION_RESERVATION"] = str(start)
+    dispatched = False
     try:
-        code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage, env=env,
-                      cancelled=(out / "stop.request").is_file)
-    except OSError as failure:
+        check_storage()
+        admission = named_admission(plan["operation"], plan["wall_seconds"], seconds, entered_ns=entered,
+                                    now_ns=clock(), stop_ns=stop + reserve)
+        if (out / "stop.request").is_file():
+            code = 124
+        elif not admission["admitted"]:
+            code = 3
+        else:
+            dispatched = True
+            code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage, env=env,
+                          cancelled=(out / "stop.request").is_file)
+    except (OSError, ValueError) as failure:
         code, error = None, str(failure)
-    cleaned = usage.get("remaining_job_processes") == 0
+    cleaned = not dispatched or usage.get("remaining_job_processes") == 0
     result = (1 if error is not None or not cleaned else
-              124 if code in (None, 124) or clock() >= deadline else 1 if code != 0 else 0)
-    state = {0: "measured-awaiting-independent-audit", 1: "failed", 124: "interrupted"}[result]
+              124 if code in (None, 124) or clock() >= deadline else 3 if code == 3 and not dispatched
+              else 1 if code != 0 else 0)
+    state = {0: "measured-awaiting-independent-audit", 1: "failed", 3: "deferred-before-dispatch", 124: "interrupted"}[result]
     if result == 0 and plan["operation"] == "historical-freeze":
         state = "frozen-awaiting-independent-audit"
     files = diagnostics = None
     if cleaned:
         try:
-            files = inventory(out / "evidence")
+            files = inventory(out / "evidence") if dispatched else {}
             diagnostics = diagnostic_inventory(out)
             if result == 0 and not files:
                 state, result = "failed", 1
@@ -233,6 +277,8 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
     if result == 0 and clock() >= deadline:
         state, result, error = "interrupted", 124, "evidence inventory reached the effective wall deadline"
     diagnostic = {"error": error} if error is not None else {}
+    if not dispatched:
+        diagnostic.update(admission=admission, worker_dispatched=False, reservation_created=reserved is not None)
     durable_json(status, dict(record, state=state, elapsed_ns=clock() - entered, resources=usage,
                              process_exit=code, exit_code=result, evidence=files,
                              diagnostics=diagnostics, **diagnostic))
