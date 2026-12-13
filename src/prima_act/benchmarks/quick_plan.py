@@ -1,8 +1,10 @@
 """Outcome-blind admission and comparable elapsed-time forecasts."""
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
+import re
 
 from .certificate import PANEL
+from .quick_process import NS, QUALIFICATION_MAX_SECONDS, duration_ns, available_ns
 
 
 SEED = 17
@@ -78,13 +80,82 @@ V2_STAGES = tuple(
 ) + (Stage(f"{PANEL}-policies", WIKI, 1, 1, 4, 75, 1250, "eager, one-only, lazy and targeted readers"),
      Stage(f"{PANEL}-corpus", WIKI, 2, 2, 4, 75, 1250, "genuine distractor corpus-size sensitivity"))
 
+FIXTURE_IDS = ("B00", "B01", "B03")
+TIMED_STAGES = {stage.id: stage for stage in STAGES}
+
+
+def digest_string(value, size=64):
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{" + str(size) + r"}", value) is not None
+
+
+def positive_duration(value):
+    return type(value) in (int, float) and 0 < value and (type(value) is int or isfinite(value))
+
+
+def callback_runtime(value, device):
+    if (type(value) is not dict or value.keys() != {"python", "torch", "transformers", "cuda", "gpu", "memory_bytes"}
+            or any(type(value[key]) is not str or not value[key].strip() for key in ("python", "torch", "transformers"))):
+        return False
+    cuda = value["cuda"]
+    if cuda is not None and (type(cuda) is not str or not cuda.strip()):
+        return False
+    if device == "cuda":
+        return (cuda is not None and type(value["gpu"]) is str and bool(value["gpu"].strip())
+                and type(value["memory_bytes"]) is int and value["memory_bytes"] > 0)
+    return device == "cpu" and value["gpu"] is None and value["memory_bytes"] is None
+
+
+def fixture_fingerprint(value):
+    if type(value) is not dict or not digest_string(value.get("code"), 40) or not digest_string(value.get("working_source_sha256")):
+        return False
+    if "schema" in value and (type(value["schema"]) is not int or value["schema"] != 1):
+        return False
+    host = value.get("host")
+    return (type(host) is dict and all(type(host.get(key)) is str and host[key].strip() for key in ("cpu", "windows"))
+            and all(type(host.get(key)) is int and host[key] > 0 for key in ("logical_processors", "ram_total_bytes"))
+            and type(host.get("gpu")) is list
+            and all(type(gpu) is dict and type(gpu.get("total_mib")) is int and gpu["total_mib"] > 0
+                    and all(type(gpu.get(key)) is str and gpu[key] for key in ("name", "capability", "driver"))
+                    for gpu in host["gpu"]))
+
+
+def measured_fingerprint(value):
+    if not fixture_fingerprint(value) or type(value.get("schema")) is not int or value["schema"] != 1:
+        return False
+    pins = ("controller", "worker_python", "worker_script", "source_tree", "installation")
+    caches, runtime = value.get("caches"), value.get("runtime")
+    return (all(digest_string(value.get(key), 40 if key == "source_tree" else 64) for key in pins)
+            and value.get("protocol") in ("legacy-v1", V2) and value.get("device") in ("cpu", "cuda")
+            and type(caches) is dict and all(digest_string(caches.get(key)) for key in ("census", "model", "library"))
+            and all(pin is None or digest_string(pin) for pin in caches.values())
+            and type(value.get("available")) is dict and callback_runtime(runtime, value["device"]))
+
+
+def timing_rejection(row):
+    if type(row) is not dict or type(row.get("id")) is not str or row["id"] not in TIMED_STAGES:
+        return "unknown-or-missing-stage"
+    if (row.get("status") != "complete/audited" or row.get("coverage") != "full"
+            or any(type(row.get(key, 0)) is not int or row.get(key, 0) != 0
+                   for key in ("exit_code", "remaining_job_processes"))
+            or row.get("resumed") or row.get("imported_blocks")):
+        return "not-complete-uninterrupted-work"
+    if type(row.get("planned")) is not int or row["planned"] != TIMED_STAGES[row["id"]].full_size:
+        return "workload-size-unknown-or-different"
+    if row["id"] == "B01":
+        return None if type(row.get("elapsed_seconds")) in (int, float) and row["elapsed_seconds"] == 0 else "invalid-alias"
+    if not positive_duration(row.get("elapsed_seconds")) or row["elapsed_seconds"] > QUALIFICATION_MAX_SECONDS:
+        return "invalid-duration"
+    if row["id"] not in FIXTURE_IDS and row.get("start_basis") != "cold":
+        return "unknown-or-warm-start"
+    return None
+
 
 def forecast(stage, prior, seconds_per_offer=None, retrieval_seconds=None, verification_seconds=None):
     measured = prior.get(stage.id)
-    known = type(measured) in (int, float) and isfinite(measured) and measured >= 0
+    known = stage.id != "B01" and positive_duration(measured)
     full = max(stage.full_seconds, measured) if known else stage.full_seconds
     short = full < SHORT_LIMIT
-    full_coverage = short or stage.full_size == stage.unit_size
+    full_coverage = short or stage.full_size == stage.unit_size or stage.id == "B03"
     if full_coverage:
         selected, estimate = stage.full_size, full
     else:
@@ -137,31 +208,39 @@ def choose(rows, seconds, *, blocked=()):
     eligible = [row for row in rows if row["id"] not in blocked]
     short = [row for row in eligible if row["short"]]
     long = [row for row in eligible if not row["short"]]
-    conflict = sum(allocation(row) for row in short) > seconds
+    remaining_ns = available_ns(seconds)
+    conflict = sum(duration_ns(allocation(row)) for row in short) > remaining_ns
     admitted, omitted = [], []
     for row in short + long:
-        charge = allocation(row)
-        if charge <= seconds and not (conflict and not row["short"]):
+        charge = duration_ns(allocation(row))
+        if charge <= remaining_ns and not (conflict and not row["short"]):
             admitted.append(row["id"])
-            seconds -= charge
+            remaining_ns -= charge
         else:
             omitted.append(row["id"])
-    return dict(admitted=admitted, omitted=omitted, short_conflict=conflict, seconds_remaining=seconds)
+    return dict(admitted=admitted, omitted=omitted, short_conflict=conflict, seconds_remaining=remaining_ns / NS)
 
 
-def compatible_timings(summaries, fingerprint):
+def compatible_timings(summaries, fingerprint, *, reject=lambda reason: None):
     estimates = {}
     for summary in summaries:
+        if type(summary) is not dict or type(summary.get("timings")) is not list:
+            reject("invalid-summary-container")
+            continue
         prior = summary.get("fingerprint")
-        for row in summary.get("timings", ()):
-            comparable = prior == fingerprint
-            if not comparable and row["id"] in {"B00", "B01", "B03"} and isinstance(prior, dict) and isinstance(fingerprint, dict):
-                comparable = all(prior.get(key) == fingerprint.get(key) for key in ("host", "code", "working_source_sha256"))
-            if not comparable:
+        for row in summary["timings"]:
+            if reason := timing_rejection(row):
+                reject(reason)
                 continue
-            elapsed = row.get("elapsed_seconds")
-            if (row.get("status") == "complete/audited" and row.get("coverage") == "full"
-                    and not row["id"].startswith(PANEL) and type(elapsed) in (int, float)
-                    and isfinite(elapsed) and elapsed > 0):
-                estimates[row["id"]] = max(estimates.get(row["id"], 0), elapsed)
+            id = row["id"]
+            if id in FIXTURE_IDS:
+                comparable = (fixture_fingerprint(prior) and fixture_fingerprint(fingerprint)
+                              and all(prior[key] == fingerprint[key] for key in ("host", "code", "working_source_sha256")))
+            else:
+                comparable = measured_fingerprint(prior) and measured_fingerprint(fingerprint) and prior == fingerprint
+            if not comparable:
+                reject("incompatible-fingerprint")
+                continue
+            if id != "B01":
+                estimates[id] = max(estimates.get(id, 0), row["elapsed_seconds"])
     return estimates

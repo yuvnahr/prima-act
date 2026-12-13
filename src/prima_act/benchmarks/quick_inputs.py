@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 
 from .quick_process import atomic_json
 from .quick_plan import SEED
@@ -75,6 +76,8 @@ def git_identity(root):
 
 
 def inventory(args):
+    from .paired_registration import installation_sha256
+
     host = hardware()
     device = args.device
     if device == "auto":
@@ -173,8 +176,12 @@ def inventory(args):
     host_identity = dict(host)
     del host_identity["ram_available_bytes"]
     host_identity["gpu"] = [{key: val for key, val in gpu.items() if key != "free_mib"} for gpu in host["gpu"]]
-    fingerprint = dict(host=host_identity, code=revision, working_source_sha256=source_fingerprint,
-                       caches=cache_pins, device=device, available=available)
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=args.root, text=True).strip() if revision else None
+    fingerprint = dict(schema=1, host=host_identity, code=revision, working_source_sha256=source_fingerprint,
+                       source_tree=tree, installation=installation_sha256(), controller=sha(Path(sys.executable)),
+                       worker_python=sha(worker_python) if worker_python.is_file() else None,
+                       worker_script=sha(args.root / "tools/model_worker.py"),
+                       protocol=getattr(args, "profile", "legacy-v1"), caches=cache_pins, device=device, available=available)
     result = dict(hardware=host, fingerprint=fingerprint, device=device, model=str(model), library=str(library),
                 worker_python=str(worker_python), prepared=str(prepared), available=available,
                 alternate=str(alternate) if alternate.is_file() else None, locked_public_campaign=locked,
@@ -190,7 +197,7 @@ def inventory(args):
                 and (device == "cpu" or host["gpu"] and host["gpu"][0]["free_mib"] >= 3072),
                 compiler=bool(shutil.which("g++")), git=revision is not None)
     if getattr(args, "include_certificates", False) and revision:
-        result["source_tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=args.root, text=True).strip()
+        result["source_tree"] = tree
         result["source_dirty"] = bool(subprocess.check_output(
             ["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=args.root))
     if getattr(args, "profile", None) == "development-v2":

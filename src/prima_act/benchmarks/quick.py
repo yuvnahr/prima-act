@@ -1,4 +1,5 @@
 """Schedule a deadline-bounded Windows development run and retain its decisions."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -6,46 +7,96 @@ import shutil
 import sys
 from time import perf_counter_ns
 
+from ..wire import digest
 from .certificate import PANEL, PROFILE
-from .local_preflight import native_probe, storage_probe
-from .quick_plan import (CERT_STAGES, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATORY, V2_POLICY, V2_STAGES,
-                         V2_STRESS_LEVELS, allocation, choose, compatible_timings, forecast, trace_window_seconds)
+from .local_preflight import native_probe, require_storage, storage_probe, storage_volumes
+from .quick_plan import (CERT_STAGES, FIXTURE_IDS, SEED, STAGES, SHORT_LIMIT, V2, V2_MANDATORY, V2_POLICY, V2_STAGES,
+                         V2_STRESS_LEVELS, allocation, choose, compatible_timings, digest_string, fixture_fingerprint,
+                         forecast, measured_fingerprint, timing_rejection, trace_window_seconds)
 from .quick_process import NS, arguments, atomic_json, duration_ns, monotonic_clock, parent_deadline, run_owned, shortfall_seconds
 from .quick_inputs import sha
-
-FIXTURE_IDS = ("B00", "B01", "B03")
-
+from .resource_profile import destinations, load_profiles, observed_resources
 
 def read(path):
     return json.loads(path.read_bytes())
 
 
-def prior_summaries(run):
-    for folder in sorted(run.parent.iterdir(), reverse=True)[:32]:
-        if folder != run:
-            try:
-                summary = read(folder / "summary.json")
-                if not isinstance(summary, dict) or not isinstance(summary.get("timings"), list):
-                    continue
-                verified = []
-                for row in summary.get("timings", []):
-                    if not isinstance(row, dict) or row.get("status") != "complete/audited" or row.get("coverage") != "full":
-                        continue
-                    name = row.get("artifact")
-                    if not isinstance(name, str) or not name:
-                        continue
-                    receipt = (folder / name).resolve()
-                    if receipt.is_relative_to(folder.resolve()) and receipt.is_file() and sha(receipt) == row.get("sha256"):
-                        verified.append(row)
-                yield dict(summary, timings=verified)
-            except (OSError, ValueError):
+def timing_artifact(folder, row, fingerprint):
+    stage = row["id"]
+    expected = ("B00/receipt.json" if stage == "B01" else
+                f"{stage}/receipt.json" if stage in FIXTURE_IDS else f"{stage}/quick-receipt.json")
+    if row.get("artifact") != expected or not digest_string(row.get("sha256")):
+        return False
+    receipt = folder / expected
+    if any(path.is_symlink() or path.is_junction() for path in (receipt.parent, receipt)):
+        return False
+    raw = receipt.read_bytes()
+    if digest(raw) != row["sha256"]:
+        return False
+    data = json.loads(raw)
+    if stage in ("B00", "B01"):
+        return [(data["fixtures"][key]["numerator"], data["fixtures"][key]["denominator"])
+                for key in ("smoke", "probe68")] == [(3, 8), (1, 5)]
+    if stage == "B03":
+        return data["matrix_conditions"] == 270 and data["controls"] == 9 and data["stress"]["offered"] == row["planned"]
+    return (data.get("purpose") == "development_only" and data.get("complete_observation") ==
+            dict(stage=stage, workload_size=row["planned"], protocol=fingerprint["protocol"], start_basis="cold")
+            and data.get("model") == dict(manifest_sha256=fingerprint["caches"]["model"],
+                                          worker_sha256=fingerprint["worker_script"], device=fingerprint["device"],
+                                          runtime=fingerprint["runtime"]))
+
+
+def prior_summaries(run, *, reject=lambda reason: None):
+    try:
+        folders = sorted(run.parent.iterdir(), reverse=True)
+    except OSError:
+        reject("history-directory-unavailable")
+        return
+    candidates = (folder for folder in folders if folder != run and folder.is_dir())
+    for _, folder in zip(range(32), candidates):
+        path = folder / "summary.json"
+        try:
+            if not path.is_file():
                 continue
+            if any(item.is_symlink() or item.is_junction() for item in (folder, path)):
+                reject("linked-summary")
+                continue
+            summary = read(path)
+            if (type(summary) is not dict or type(summary.get("timings")) is not list
+                    or summary.get("purpose") not in ("development_only", "fixture_gate")
+                    or summary.get("run_id") != folder.name):
+                reject("invalid-summary-container")
+                continue
+        except (OSError, ValueError):
+            reject("unreadable-summary")
+            continue
+        fingerprint = summary.get("fingerprint")
+        verified = []
+        for row in summary["timings"]:
+            if reason := timing_rejection(row):
+                reject(reason)
+                continue
+            valid = fixture_fingerprint if row["id"] in FIXTURE_IDS else measured_fingerprint
+            if not valid(fingerprint):
+                reject("invalid-fingerprint")
+                continue
+            try:
+                if timing_artifact(folder, row, fingerprint):
+                    verified.append(row)
+                else:
+                    reject("artifact-identity-mismatch")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                reject("unreadable-artifact")
+        if verified:
+            yield dict(summary, timings=verified)
 
 
 class Scheduler:
     def __init__(self, args, argv, *, clock=perf_counter_ns, invoke=run_owned):
         self.args, self.argv, self.clock, self.invoke = args, argv, clock, invoke
         self.run = args.run
+        self.resource_profile = (os.environ.get("PRIMA_BENCHMARK_RESOURCE_PROFILE"),
+                                 os.environ.get("PRIMA_BENCHMARK_RESOURCE_PROFILE_SHA256"))
         self.entered = args.entered * NS // args.frequency
         self.deadline = parent_deadline(self.entered + args.budget * NS)
         self.reserve = min(600, args.budget / 5) * NS
@@ -105,7 +156,7 @@ class Scheduler:
 
     def run_stage(self, id, command, seconds, *, card=None, coverage="setup", artifact=None, planned=None, end=None, whole=False):
         start = self.clock()
-        limit = end if end is not None else self.work_end
+        limit = parent_deadline(min(end, self.work_end) if end is not None else self.work_end)
         required = duration_ns(seconds)
         stop = min(limit, start + required)
         if start >= stop:
@@ -122,11 +173,28 @@ class Scheduler:
         self.checkpoint()
         if whole:
             try:
-                storage_probe(self.run, 1)
-            except ValueError as error:
+                if "prima_act.benchmarks.quick_work" in command:
+                    profile, pin = self.resource_profile
+                    profiles = load_profiles(Path(profile), pin) if profile else {}
+                    estimate = observed_resources(
+                        profiles, id, identity=self.plan.get("fingerprint"),
+                        workload=dict(stage=card or id, size=planned, coverage=coverage),
+                        inputs={"arguments": [str(arg) for arg in command if not str(arg).startswith(str(self.run))]},
+                        paths=destinations(self.run, command), cap_ns=required)
+                    row["resource_estimate"] = estimate
+                    if estimate["reason_code"] != "priced":
+                        row.update(status="blocked", reason=estimate.get("reason", "complete upper estimate exceeds the hard cap"))
+                        self.checkpoint()
+                        return False
+                    locations = [(role, Path(path), size) for role, path, size in estimate["required_incremental_bytes"]]
+                    row["storage_preflight"] = require_storage(storage_volumes(locations, probe=True))
+                else:
+                    storage_probe(self.run, 1)
+            except (OSError, ValueError) as error:
                 self.skip(id, str(error), status="blocked", card=card, forecast_seconds=seconds, planned=planned)
                 return False
             start = self.clock()
+            limit = parent_deadline(limit)
             extra = shortfall_seconds(required, limit - start)
             if extra:
                 self.skip(id, f"whole stage needs {extra} additional seconds at dispatch", card=card,
@@ -262,11 +330,23 @@ class Scheduler:
         if not self.run_stage("Model", command, 360, artifact=probe / "receipt.json", planned=1, whole=True):
             self.plan["device_note"] = "effective callback profile unavailable; independent CPU work remains usable"
             return None
-        result = read(probe / "receipt.json")
-        self.plan["model"] = result["model"]
-        self.plan["fingerprint"]["runtime"] = result["model"]["runtime"]
-        self.plan["effective_device"] = result["model"]["device"]
-        stages = result["attempts"][0]["stages_ns"]
+        try:
+            result = read(probe / "receipt.json")
+            fingerprint = self.plan["fingerprint"]
+            model = result["model"]
+            stages = result["attempts"][0]["stages_ns"]
+            if (result["status"] != "model_callbacks_verified" or type(stages) is not dict or not stages
+                    or any(type(value) is not int or value < 0 for value in stages.values()) or not sum(stages.values())
+                    or model != dict(manifest_sha256=fingerprint["caches"]["model"], worker_sha256=fingerprint["worker_script"],
+                                     device=state["device"], runtime=model["runtime"])
+                    or not measured_fingerprint(fingerprint | {"runtime": model["runtime"]})):
+                raise ValueError("callback receipt differs from the requested host and workload")
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            self.skip("Model", "Malformed or mismatched callback receipt. Reprofile on the intended host.", status="blocked")
+            return None
+        self.plan["model"] = model
+        fingerprint["runtime"] = model["runtime"]
+        self.plan["effective_device"] = model["device"]
         return (sum(stages.values()) / NS, (stages.get("dense", 0) + stages.get("rerank", 0) * 4) / NS,
                 stages.get("verification", 0) / NS)
 
@@ -310,9 +390,13 @@ class Scheduler:
             command.extend(("--certificate-unit", row["certificate_unit"]))
         if row["coverage"] == "full":
             command.append("--full")
-        return self.run_stage(id, command, seconds, card=card,
-                              coverage=row["coverage"], artifact=folder / "quick-receipt.json",
-                              planned=row["selected_size"], whole=True)
+        ready = self.run_stage(id, command, seconds, card=card,
+                               coverage=row["coverage"], artifact=folder / "quick-receipt.json",
+                               planned=row["selected_size"], whole=True)
+        if ready:
+            self.rows[id]["start_basis"] = ("cold" if not self.v2 or card.startswith("B04-") or card == "Calibration"
+                                           else "cache-state-unverified")
+        return ready
 
     def price_trace(self, row, measured, *, stress_index=0):
         pilot_path = self.run / "B02/pilot.json"
@@ -435,8 +519,13 @@ class Scheduler:
                 self.plan["source_tree"] = state.get("source_tree")
             if self.v2:
                 self.plan.update(source_revision=state["fingerprint"]["code"], source_dirty=state.get("source_dirty"))
-        history = list(prior_summaries(self.run))
-        prior = compatible_timings(history, state["fingerprint"]) if state else {}
+        rejected = Counter()
+        def reject(reason):
+            rejected[reason] += 1
+
+        history = list(prior_summaries(self.run, reject=reject))
+        prior = compatible_timings(history, state["fingerprint"], reject=reject) if state else {}
+        self.plan["ignored_timing_history"] = rejected
         rows = self.forecast(prior)
         cpu = state or {"git": bool(shutil.which("git")), "compiler": bool(shutil.which("g++"))}
         unavailable = {} if cpu["git"] and cpu["compiler"] else {"B00": "needs Git and C++", "B01": "needs B00"}
@@ -456,7 +545,7 @@ class Scheduler:
         self.short_cpu(rows, cpu, controller)
         durations = self.model(state) if controller and not self.plan["short_conflict"] else None
         if durations is not None:
-            prior |= compatible_timings(history, self.plan["fingerprint"])
+            prior |= compatible_timings(history, self.plan["fingerprint"], reject=reject)
             rows = self.forecast(prior, *durations)
             (self.plan["callback_seconds"], self.plan["retrieval_callback_seconds"],
              self.plan["verification_callback_seconds"]) = durations

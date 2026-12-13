@@ -404,6 +404,10 @@ def main():
                 else:
                     result = run_panel(args, worker, serving, design)
     args.out.mkdir(exist_ok=True)
+    if args.full and not args.cpu_readiness and (not args.embedding_cache or args.card.startswith("B04-")
+                                                 or args.card == "Calibration"):
+        result["complete_observation"] = dict(stage=args.card, workload_size=args.count,
+                                              protocol=args.profile, start_basis="cold")
     write_json(args.out / "quick-receipt.json", dict(result, purpose=PURPOSE, model=worker.provenance,
                                                     elapsed_seconds=perf_counter() - started))
 

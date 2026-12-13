@@ -27,7 +27,7 @@ def test_short_boundary_and_timing_reuse_still_reruns_short_work():
     previous = {"B00": 899, "B03": 900}
     rows = [forecast(stage, previous) for stage in (first, race)]
     assert rows[0]["coverage"] == "full"
-    assert rows[1]["coverage"] == "sampled"
+    assert rows[1]["coverage"] == "full" and rows[1]["selected_size"] == 2048
     assert forecast(race, {"B03": None})["timing_source"].startswith("provisional")
     assert forecast(race, {})["timing_source"].startswith("provisional")
     for _ in range(2):
@@ -35,13 +35,15 @@ def test_short_boundary_and_timing_reuse_still_reruns_short_work():
     assert choose(rows, 1000)["short_conflict"]
     assert choose(rows, 1100, blocked=["B00"])["admitted"] == ["B03"]
 
-    evidence = [dict(fingerprint="match", timings=[
-        dict(id="B00", status="complete/audited", coverage="full", elapsed_seconds=899),
+    host = dict(cpu="fixture", windows="fixture", logical_processors=1, ram_total_bytes=1, gpu=[])
+    fingerprint = dict(host=host, code="a" * 40, working_source_sha256="b" * 64)
+    evidence = [dict(fingerprint=fingerprint, timings=[
+        dict(id="B00", status="complete/audited", coverage="full", elapsed_seconds=899, planned=1),
         dict(id="B03", status="partial", coverage="full", elapsed_seconds=1),
         dict(id="B07", status="complete/audited", coverage="sampled", elapsed_seconds=1),
     ])]
     assert compatible_timings(evidence, "different") == {}
-    assert compatible_timings(evidence, "match") == {"B00": 899}
+    assert compatible_timings(evidence, fingerprint) == {"B00": 899}
 
 
 def test_fixture_only_report_verifies_receipts(tmp_path):

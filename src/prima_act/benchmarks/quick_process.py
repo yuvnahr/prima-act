@@ -17,14 +17,56 @@ EXTENDED_LIMITS = 9
 KILL_ON_CLOSE = 0x2000
 CREATE_SUSPENDED = 0x4
 PARENT_STOP = "PRIMA_CAMPAIGN_PARENT_STOP_NS"
+QUALIFICATION_MAX_SECONDS = 18_000
+QUALIFICATION_DISPATCH_NS = 15 * NS
 
 
 def duration_ns(seconds):
     return int((Decimal(str(seconds)) * NS).to_integral_value(rounding="ROUND_CEILING"))
 
 
+def available_ns(seconds):
+    return int((Decimal(str(seconds)) * NS).to_integral_value(rounding="ROUND_FLOOR"))
+
+
 def shortfall_seconds(required_ns, available_ns):
     return (max(0, required_ns - available_ns) + NS - 1) // NS
+
+
+def qualification_reserve_ns(total_seconds):
+    return min(600, max(2, total_seconds // 10)) * NS
+
+
+def qualification_work_ns(total_seconds, *, stop_ns=None, spent_ns=0, dispatch_ns=QUALIFICATION_DISPATCH_NS):
+    horizon = total_seconds * NS
+    if stop_ns is not None:
+        horizon = min(horizon, stop_ns)
+    return horizon - qualification_reserve_ns(total_seconds) - spent_ns - dispatch_ns
+
+
+def minimum_qualification_total(required_ns, *, current=1, spent_ns=0, dispatch_ns=QUALIFICATION_DISPATCH_NS):
+    """Invert the wall equation for fixed work. Scheduler selections are outside this calculation."""
+    lower, upper = max(1, current), QUALIFICATION_MAX_SECONDS
+    if lower > upper or required_ns > qualification_work_ns(upper, spent_ns=spent_ns, dispatch_ns=dispatch_ns):
+        return None
+    while lower < upper:
+        candidate = (lower + upper) // 2
+        if required_ns <= qualification_work_ns(candidate, spent_ns=spent_ns, dispatch_ns=dispatch_ns):
+            upper = candidate
+        else:
+            lower = candidate + 1
+    return lower
+
+
+def whole_unit_admission(work_id, *, now_ns, authorized_stop_ns, effective_stop_ns, components_ns):
+    """Price one fixed unit, including every component charged to its effective stop."""
+    required = sum(components_ns.values())
+    stop = min(authorized_stop_ns, effective_stop_ns)
+    extra = shortfall_seconds(required, stop - now_ns)
+    return dict(work_id=work_id, admitted=extra == 0, components_ns=components_ns, required_ns=required,
+                remaining_ns=max(0, stop - now_ns), additional_work_seconds=extra,
+                reason_code=("admitted" if not extra else "parent_or_provider_cutoff"
+                             if stop < authorized_stop_ns else "insufficient_authorized_wall"))
 
 
 def utc_stop_ns(value):
@@ -203,7 +245,7 @@ def supervise(argv):
         parser.error("fixtures-only cannot be combined with a development profile or certificate work")
     entered = args.entered * NS // args.frequency
     clock = monotonic_clock(entered, args.boot_tick)
-    deadline = entered + args.budget * NS
+    deadline = parent_deadline(entered + args.budget * NS)
     margin = min(NS, args.budget * NS // 10)
     args.run.mkdir(parents=True, exist_ok=False)
     summary_path = args.run / "summary.json"
