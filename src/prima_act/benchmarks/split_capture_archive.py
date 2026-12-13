@@ -20,7 +20,7 @@ from .split_paired import child_views
 from .split_receipts import binding, side_receipt
 
 
-def export_capture(args, public, registration, split):
+def export_capture(args, public, registration, split, *, whole=False):
     out, anchor = path_pair(args.out, args.execution_anchor)
     destination = args.export_archive.resolve()
     require(not any(destination.is_relative_to(folder) for folder in (out, anchor)),
@@ -29,7 +29,7 @@ def export_capture(args, public, registration, split):
     approval, head = args.study_attestation_sha256, args.execution_anchor_sha256
     attested, directory = open_attestation(args.study_attestation, approval, registration["host"]["source_revision"])
     with study_lock(out), study_lock(anchor), TemporaryDirectory(prefix="prima-side-capture-") as scratch:
-        verified = verify_execution(public, registration, out, approval, anchor, head, split=split)
+        verified = verify_execution(public, registration, out, approval, anchor, head, split=None if whole else split)
         paths = {f"run/{name}": out / name for name in output_inventory(out)}
         paths.update({f"anchor/{path.name}": path for path in sorted(anchor.glob("*.json"))})
         paths.update({f"approval/{name}": path for name, path in linked_files(directory, attested["receipts"].values()).items()})
@@ -65,7 +65,9 @@ def verify_capture(plan, side, package, pins, grid, view, public, registration):
     attested_stage(attested, directory, "independent semantic reviews", portable_sha256=None)
     frame = attested_stage(attested, directory, "protected replay and exclusions", portable_sha256=None)
     action = attested["plan"]["operations"]["paired-study"]
-    require(attested["mode"] == "estimation" and "B07" in attested["scope"] and action["two_host"] == terms,
+    whole = plan["paired_mode"] == "whole"
+    require(attested["mode"] == "estimation" and "B07" in attested["scope"]
+            and action["whole_split" if whole else "two_host"] == terms,
             "archived approval is not for this exact split capture")
     inputs = action["inputs"]
     require(all(inputs[key] == file_hash(package / filename) for key, filename in (
@@ -79,7 +81,7 @@ def verify_capture(plan, side, package, pins, grid, view, public, registration):
                            grid, attested["plan"]["id"])
     run, anchor = package / "run", package / "anchor"
     actual = verify_execution(public, registration, run, pins["approval_sha256"], anchor, pins["head_sha256"],
-                              split=(view, terms))
+                              split=None if whole else (view, terms))
     require(actual == metadata["execution"], "capture archives do not reproduce their terminal verification")
     return list(completed_cells(run, view))
 
@@ -94,7 +96,7 @@ def close_and_score(plan, archives, closure, index, manifests, *, truth, destina
     captured = {}
     with TemporaryDirectory(prefix="prima-two-host-audit-", dir=destination.parent) as temporary:
         folder = Path(temporary)
-        for side in SIDES:
+        for side in (name for name in SIDES if views[name]):
             pins = closure["captures"][side]
             payload, _ = import_archive(archives[side], pins["archive_sha256"], folder / side, storage_bytes)
             complete = verify_capture(plan, side, payload, pins, grid, [spec for _, spec in views[side]], public, registration)

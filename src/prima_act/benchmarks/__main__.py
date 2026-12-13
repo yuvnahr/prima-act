@@ -85,9 +85,13 @@ def authorize_protected(args):
                                    public, grid, approved["plan"]["id"])
         from .split_paired import CONTEXT, authorize_capture
         action = approved["plan"]["operations"][name]
-        if "two_host" in action or CONTEXT in os.environ:
-            args.split_execution = authorize_capture(args, action, public, registration)
-        elif args.wall_seconds is not None:
+        if "two_host" in action or "whole_split" in action or CONTEXT in os.environ:
+            projection = authorize_capture(args, action, public, registration)
+            if "whole_split" in action:
+                args.whole_split = projection
+            else:
+                args.split_execution = projection
+        if args.wall_seconds is not None and getattr(args, "split_execution", None) is None:
             require(registration.get("design_schema") == 1 and registration.get("host") and args.library,
                     "measured paired estimation requires a crossed registration built for the exact host")
             host = registration["host"]
@@ -130,7 +134,9 @@ def authorize_protected(args):
             require(registration["primary"].get("decision_support") == design_support,
                     "primary registration differs from the independently attested power design")
     action = approved["plan"]["operations"][name]
-    binding = protected_operation_binding(args, project, split=getattr(args, "split_execution", None) is not None)
+    use_registered_truth_pin = (getattr(args, "split_execution", None) is not None or
+                                getattr(args, "whole_split", None) is not None and not args.audit_only)
+    binding = protected_operation_binding(args, project, split=use_registered_truth_pin)
     require(all(action[key] == value for key, value in binding.items()),
             "protected input bytes or operation parameters differ from the authorized plan")
     return approved, identity["identity_frame_sha256"]
@@ -564,12 +570,13 @@ def main(*, paired_session=None, paired_anchor_head=None):
                 with study_lock(args.out), study_lock(anchor):
                     result = verify_execution(public, registration, args.out, approval, anchor, head, split=split)
             elif args.export_archive:
-                if split is None:
+                whole_split = getattr(args, "whole_split", None)
+                if split is None and whole_split is None:
                     result = export_study(args)
                 else:
                     from .split_capture_archive import export_capture
 
-                    result = export_capture(args, public, registration, split)
+                    result = export_capture(args, public, registration, split or whole_split, whole=whole_split is not None)
             else:
                 from .local_preflight import native_probe
 

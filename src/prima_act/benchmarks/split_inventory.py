@@ -182,7 +182,7 @@ def asset_closure(assets):
     return closed
 
 
-def build(root, inputs, *, public=None, registration=None, configured=None):
+def build(root, inputs, *, public=None, registration=None, configured=None, trusted_inputs=None):
     require(inputs.keys() <= {"schema", "study", "profiles", "assets", "work", "node_limit", "tolerance_ppm",
                               "stratum_limits", "paired_mode", "same_owner", "approval_references", "synthetic"}
             and type(inputs.get("schema")) is int and inputs["schema"] == SCHEMA
@@ -347,6 +347,8 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
             if not profile.get(key):
                 gates.append(f"profiles.{side}.{key}")
     if not synthetic:
+        if trusted_inputs != hash_json(inputs):
+            gates.append("independently retained canonical workload and cost input digest")
         for row in units.values():
             label = row["label"]
             if row["excluded"] or row["state"] == "pending-approval":
@@ -365,6 +367,12 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
             if row["route"] == "B02" and (row["cell_count"] != 21
                     or any(len(cell["offers"]) != 3 for cell in row["cells"] or ())):
                 gates.append(f"{label}: full 21-block, 63-offer pilot")
+            if row["route"] in {campaign.STRESS, campaign.PAIRED_REHEARSAL}:
+                arms = row["variants"]["arm"]
+                each = 3 if row["route"] == campaign.STRESS else 1
+                cells_by_arm = Counter(cell.get("arm") for cell in row["cells"] or ())
+                if cells_by_arm != dict.fromkeys(arms, 1) or any(len(cell["offers"]) != each for cell in row["cells"] or ()):
+                    gates.append(f"{label}: complete intact registered arm group")
             if (row["route"] or row["operation"] or "component" in row["coordinates"]) and not row["alias"] and any(
                     row["costs"].get(side, {}).get("reservation_ms") == 0 for side in row["eligible"]):
                 gates.append(f"{label}: positive measured reservation required")
@@ -375,7 +383,8 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
                 study=inputs["study"], synthetic=synthetic, source=source,
                 inventory=roster, units=units, ownership_links=link_ids, assets=assets, profiles=normalized_profiles,
                 profile_fingerprints={side: hash_json(profile) for side, profile in profiles.items()},
-                input_sha256=hash_json(inputs), assets_sha256=hash_json(assets), cost_sha256=hash_json(work),
+                input_sha256=hash_json(inputs), input_pin_verified=trusted_inputs == hash_json(inputs),
+                assets_sha256=hash_json(assets), cost_sha256=hash_json(work),
                 paired=paired, paired_mode=paired_mode, approval_references=approvals,
                 optimizer=dict(version=2, node_limit=node_limit, tolerance_ppm=tolerance, stratum_limits=strata),
                 gates=sorted(gates), feasibility=result)

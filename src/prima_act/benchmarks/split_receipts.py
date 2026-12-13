@@ -120,6 +120,7 @@ class Reservations:
                 prior = self.latest.get(key)
                 require(attempt not in self.attempts and not any(row["kind"] == "start" for row in self.latest.values())
                         and uint(event["budget_ms"]) and event["budget_ms"] > 0
+                        and all(pin(dep) and pin(proof) for dep, proof in event.get("prerequisites", {}).items())
                         and (prior is None and event["resume_from"] is None or prior is not None
                              and prior["state"] == "interrupted" and event["resume_from"] == prior["attempt"]),
                         "duplicate reservation, overlapping work, or unauthorized restart")
@@ -163,12 +164,13 @@ class Reservations:
             raise
         return event
 
-    def start(self, key, seconds, resume):
+    def start(self, key, seconds, resume, *, prerequisites=None):
         prior = self.latest.get(key)
         require(not resume or prior and prior["kind"] == "terminal" and prior["state"] == "interrupted",
                 "resume needs a verified interrupted reservation")
         return self.append("start", work=key, attempt=uuid4().hex, budget_ms=1000 * seconds,
-                           resume_from=prior["attempt"] if resume else None, started_ms=time_ns() // 1_000_000)
+                           resume_from=prior["attempt"] if resume else None, started_ms=time_ns() // 1_000_000,
+                           prerequisites=prerequisites or {})
 
 
 def initialize_reservations(folder, out, identity, trusted_genesis):
@@ -200,8 +202,10 @@ def side_receipt(plan, side, path, trusted):
     canonical = canonical_work(plan)
     for key, row in manifest["evidence"].items():
         unit = plan["units"][key]
-        require(row.keys() == {"state", "attempt", "terminal_sha256", "verification_sha256", "cells",
-                               "started_ms", "ended_ms", "active_ms", "bytes"}
+        fields = {"state", "attempt", "terminal_sha256", "verification_sha256", "cells", "started_ms", "ended_ms", "active_ms", "bytes"}
+        if modern:
+            fields.add("prerequisites")
+        require(row.keys() == fields
                 and row["state"] in TERMINAL
                 and (pin(row["terminal_sha256"]) or modern and row["state"] != "complete" and row["terminal_sha256"] is None)
                 and (pin(row["verification_sha256"]) or modern and row["state"] != "complete" and row["verification_sha256"] is None)
@@ -294,7 +298,10 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
                     name for name in SIDES if dep in sides[name]["evidence"])
                 prior = sides[owner]["evidence"][dep]
                 if row["attempt"] and row["state"] not in {"omitted", "unresolved"}:
-                    require(prior["state"] == "complete" and prior["ended_ms"] <= row["started_ms"],
+                    chronological = prior["ended_ms"] <= row["started_ms"]
+                    proven_order = chronological if manifest["schema"] == SCHEMA else (
+                        row["prerequisites"].get(dep) == prior["verification_sha256"] and (owner != side or chronological))
+                    require(prior["state"] == "complete" and proven_order,
                             "terminal work was sealed before an authorized dependency")
     if closed is not None:
         require(closed.keys() - {"captures"} == {"schema", "kind", "plan", "side_receipts", "grid_sha256", "approver", "state"}
@@ -305,7 +312,9 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
                 and closed["state"] in {"complete", "authorized-terminal-partial"},
                 "invalid independent global capture closure")
         if "captures" in closed:
-            require(closed["captures"].keys() == set(SIDES) and all(
+            participants = {side for side in SIDES if any(
+                "component" in plan["units"][key]["coordinates"] for key in assigned(plan, side))}
+            require(closed["captures"].keys() == participants and all(
                 values.keys() == {"archive_sha256", "approval_sha256", "head_sha256"} and all(map(pin, values.values()))
                 for values in closed["captures"].values()), "capture closure omits an independently pinned archive or anchor")
         require(plan["paired"] and len(paired_states) == plan["paired"]["offers"]

@@ -107,7 +107,8 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
             cell_states[cell["id"]] = {offer["id"]: cell_state for offer in cell["offers"]}
         evidence[key] = dict(state=state, attempt=attempt, terminal_sha256=hash_json(terminal) if terminal else receipt,
                              verification_sha256=receipt, cells=cell_states, started_ms=started, ended_ms=ended,
-                             active_ms=elapsed, bytes=byte_counts.get(work, 0))
+                             active_ms=elapsed, bytes=byte_counts.get(work, 0),
+                             prerequisites=starts[attempt].get("prerequisites", {}) if attempt else {})
     return dict(schema=SCHEMA, kind="prima-act-side-verification", binding=binding(plan, side),
                 evidence=evidence, head_sha256=ledger.head, allocation_sha256=ledger.identity["allocation_sha256"],
                 attempts=list(starts), history_sha256=hash_json(ledger.history))

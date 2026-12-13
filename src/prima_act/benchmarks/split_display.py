@@ -64,6 +64,8 @@ def timetable(plan, side, latest=None, active=None, *, now=None):
     units = plan["units"]
     owners = plan["feasibility"]["assignments"]
     forecast = plan["feasibility"].get("forecast", {}).get("hosts", {}).get(side, {})
+    if plan["gates"] and not plan["synthetic"]:
+        forecast = {}
     queue = {entry["id"]: entry for entry in forecast.get("queue", ())}
     components = sorted(key for key in assigned(plan, side) if "component" in units[key]["coordinates"])
     capture = components[0] if components else None
@@ -323,6 +325,8 @@ class AttemptDisplay:
         eta = ("pending" if remaining is None else "overdue" if remaining < 0 else f"~{duration(remaining)} ({basis})")
         if eta_state == "stale":
             eta += ", no recent stage update"
+        elif row["completed"] == 0:
+            eta += ", waiting for first unit"
         remaining = remaining if eta_state == "profile" else None
         wall = datetime.now().astimezone()
         terminal = state != "running"

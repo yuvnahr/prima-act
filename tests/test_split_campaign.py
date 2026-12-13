@@ -10,13 +10,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from prima_act.benchmarks import campaign, paired_study, split_receipts
+from prima_act.benchmarks import campaign, local_preflight, paired_study, split_receipts
 from prima_act.benchmarks.data import file_hash, source, write_json
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
 from prima_act.benchmarks.paired_study import paired_estimates, depth_by_reuse, study_grid
 from prima_act.benchmarks.serve import LIMITS
 from prima_act.benchmarks.split_balance import COST_FIELDS, HOST_FIELDS, METRICS, SIDES, solve, topological
-from prima_act.benchmarks.split_campaign import dispatch, original, phase_evidence, prepare
+from prima_act.benchmarks.split_campaign import dispatch, merge_beir, original, phase_evidence, prepare
 from prima_act.benchmarks.split_inventory import build, hash_json, inventory, paired_contract
 from prima_act.benchmarks.split_paired import capture_terms, child_views, paired_estimation
 from prima_act.benchmarks.split_receipts import Reservations, assigned, binding, initialize_reservations, reconcile
@@ -246,6 +246,18 @@ def test_split_paired_view_requires_both_sides():
         child_views(plan, public, registration)
 
 
+def test_whole_study_keeps_all_components_on_its_pinned_installation(tmp_path):
+    public, registration, inputs = full_inputs()
+    inputs["paired_mode"] = "whole"
+    registration["host"] = {"installation_sha256": inputs["profiles"]["B"]["identity_sha256"]}
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    grid, views = child_views(plan, public, registration)
+    assert len(views["B"]) == len(grid) == 36 and not views["A"]
+    queue_b = plan["feasibility"]["forecast"]["hosts"]["B"]["queue"]
+    assert sum("component" in plan["units"][row["id"]]["coordinates"] for row in queue_b) == 1
+    assert len(capture_terms(plan, "B", public, registration, tmp_path / "out", tmp_path / "custody", wall_seconds=180)[0]) == 36
+
+
 @pytest.mark.parametrize("omit_pilot", [False, True])
 def test_plausible_manifests_cannot_replace_scientific_work(omit_pilot):
     public, registration, inputs = full_inputs()
@@ -437,6 +449,44 @@ def test_prepare_validates_only_owned_content_without_downloading(tmp_path, monk
     assert report["assets"] == {key: "verified"} and report["ready"]
     real.write_bytes(b"changed")
     assert not prepare(plan, "A", local, download=False, seconds=10)["ready"]
+
+
+def test_incremental_volume_admission_credits_already_staged_bytes(tmp_path, monkeypatch):
+    gib = 1024**3
+    monkeypatch.setattr(local_preflight, "disk_usage", lambda _: SimpleNamespace(total=100*gib, used=60*gib, free=40*gib))
+    volumes = local_preflight.storage_volumes([("output", tmp_path, 20*gib)], output_floor=1)
+    assert local_preflight.require_storage(volumes)[0]["required_incremental_bytes"] == 20*gib
+
+
+def test_beir_coverage_keeps_verified_singleton_protocols_separate(tmp_path, monkeypatch):
+    names = ("original-wall-v2", "longer-wall-v3")
+    work = {hash_json(name): dict(route=campaign.BEIR_SWEEP, coordinates=dict(timing_protocol=name, corpus="fiqa")) for name in names}
+    source = {"revision": "a", "tree": "b"}
+    profile_pin = hash_json("synthetic host")
+    plan = dict(digest=hash_json("plan"), units=work, source=source,
+                profiles={"A": dict(identity_sha256=hash_json("installation"), campaign_host_sha256=profile_pin)},
+                feasibility=dict(assignments={key: ["A"] for key in work}))
+    paths, pins = [], []
+    for name in names:
+        folder = tmp_path / name
+        folder.mkdir()
+        status = dict(rows=[dict(route=campaign.BEIR_SWEEP, status="REAL_AUDITED_SAMPLE",
+                                 tested_variant=dict(protocol=name, corpora=["fiqa"]))])
+        write_json(folder / "status.json", status)
+        paths.append(str(folder))
+        pins.append(hash_json(status))
+    calls = []
+
+    def merge(root, runs, digests, *, allow_single):
+        assert allow_single and len(runs) == len(digests) == 1
+        variant = read_json((runs[0] / "status.json").read_bytes())["rows"][0]["tested_variant"]
+        calls.append(variant["protocol"])
+        return dict(source_and_platform=source | dict(host_sha256=profile_pin),
+                    merged_evidence={campaign.BEIR_SWEEP: dict(tested_variant=variant)})
+
+    monkeypatch.setattr(campaign, "merge_qualification", merge)
+    result = merge_beir(project_root(), plan, "A", paths, pins)
+    assert set(calls) == set(result["protocols"]) == set(names)
 
 
 def test_dispatch_denies_unowned_and_unsupported_modes_before_original(tmp_path, monkeypatch):

@@ -36,8 +36,11 @@ def child_views(plan, public, registration):
 
 
 def capture_terms(plan, side, public, registration, out, anchor, *, wall_seconds):
-    _, views = child_views(plan, public, registration)
+    parent, views = child_views(plan, public, registration)
     grid = [cell for _, cell in views[side]]
+    require(plan["paired_mode"] != "whole" or (len(grid) == len(parent)
+            and wall_seconds == registration["execution"]["wall_seconds"]),
+            "whole-study capture must own the complete grid and bind the registered cumulative wall")
     require(grid and uint(wall_seconds) and 0 < wall_seconds <= registration["execution"]["wall_seconds"],
             "side needs assigned cells and an independently authorized cumulative window")
     terms = binding(plan, side) | dict(schema=1, parent_grid_sha256=plan["paired"]["grid_sha256"],
@@ -53,25 +56,25 @@ def capture_key(plan, side):
 
 def authorize_capture(args, action, public, registration):
     context = os.environ.get(CONTEXT)
-    approval = action.get("two_host")
-    require(context and approval, "paired split capture needs both a pinned plan and explicit two-host authorization")
+    require(context, "paired split capture needs a pinned plan and explicit execution authorization")
     context = read_json(context)
     plan, side = load_plan(context["path"], context["digest"]), context["side"]
-    require(side in SIDES and os.name == "nt" and not plan["synthetic"]
-            and plan["paired_mode"] == "two-host-candidate" and not plan["gates"],
-            "two-host paired capture plan is ineligible")
-    require(not args.audit_only, "side capture cannot join truth")
+    whole = plan["paired_mode"] == "whole"
+    approval = action.get("whole_split" if whole else "two_host")
+    require(side in SIDES and os.name == "nt" and not plan["synthetic"] and not plan["gates"] and approval,
+            "paired capture plan or independent approval is ineligible")
+    require(not args.audit_only, "split capture requires independently verified reconciliation before the truth join")
     require(args.out and args.execution_anchor and args.library and registration.get("design_schema") == 1,
-            "two-host capture needs the crossed registration, explicit native library, run and independent anchor")
+            "capture needs the crossed registration, explicit native library, run and independent anchor")
     grid, terms = capture_terms(plan, side, public, registration, args.out, args.execution_anchor,
                                 wall_seconds=approval["wall_seconds"])
     require(terms == approval and (args.wall_seconds is None or args.wall_seconds <= terms["wall_seconds"]),
-            "two-host capture approval differs from the exact operation, anchor or grid")
+            "capture approval differs from the exact operation, anchor or grid")
     actual = host_identity(args)
     runtime = {key: actual[key] for key in ("assets", "controller", "worker", "device", "runtime_environment", "tokenizer_sha256")}
     require(actual["installation_sha256"] == terms["host"] and hash_json(runtime) == plan["profiles"][side]["runtime_sha256"]
             and actual["source_revision"] == plan["source"]["revision"] and actual["source_tree"] == plan["source"]["tree"],
-            "two-host runtime, native library, installation or source differs")
+            "capture runtime, native library, installation or source differs")
     if args.wall_seconds is not None:
         from .split_campaign import approval_path, local_config
         from .split_receipts import Reservations

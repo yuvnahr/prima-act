@@ -347,11 +347,17 @@ def phase_evidence(local, plan, side, phase, *, references=None):
         valid = campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}
         required = [plan["units"][key] for key in assigned(plan, side)
                     if plan["units"][key]["route"] and plan["units"][key]["phase"] == "B"]
-        require(accepted and all(accepted.get(row["route"], {}).get("status") in valid for row in required),
+        protocols = qualification.get("beir_protocols", {})
+        require(accepted and all(accepted.get(row["route"], {}).get("status") in valid
+                or row["route"] == campaign.BEIR_SWEEP and protocols for row in required),
                 "Phase B lacks audited receipts for the assigned development work")
         for row in required:
             coords = row["coordinates"]
             if not coords:
+                continue
+            if "timing_protocol" in coords and protocols:
+                require(coords["corpus"] in protocols.get(coords["timing_protocol"], {}).get("coverage", ()),
+                        "Phase B is missing an assigned BEIR corpus and protocol")
                 continue
             evidence = accepted[row["route"]]
             variants = [part["tested_variant"] for part in evidence.get("parts", [evidence])]
@@ -369,6 +375,7 @@ def require_dependencies(plan, local, side, unit, ledger, peer_path):
     peer = "B" if side == "A" else "A"
     canonical = canonical_work(plan)
     peer_receipt = None
+    verified = {}
     for dep in unit["depends"]:
         info = plan["units"][dep]
         if info["label"] in {"verify:A", "verify:B", "eligibility:C"}:
@@ -396,10 +403,12 @@ def require_dependencies(plan, local, side, unit, ledger, peer_path):
                 schema=1, kind="protected-calibration-accepted", plan=plan["digest"],
                 calibration_sha256=verified_pin, registration_sha256=plan["paired"]["registration_sha256"]),
                 "calibration decision differs from the verified result or frozen registration")
+        verified[key] = verified_pin
+    return verified
 
 
-def paired_evidence(root, plan, side, settings, out, *, before=False):
-    from .paired_study import study_grid, verify_execution
+def paired_evidence(plan, side, settings, out, *, before=False):
+    from .paired_study import verify_execution
     from .research_assurance import open_attestation
 
     paired = settings["paired"]
@@ -410,12 +419,12 @@ def paired_evidence(root, plan, side, settings, out, *, before=False):
     approval = paired["study_attestation_sha256"]
     attested, _ = open_attestation(paired["study_attestation"], approval, plan["source"]["revision"])
     action = attested["plan"]["operations"]["paired-study"]
-    split = None
-    if plan["paired_mode"] == "two-host-candidate":
-        split = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
-                              wall_seconds=action["two_host"]["wall_seconds"])
-        require(split[1] == action["two_host"], "paired operation approval differs from the child grid and bindings")
-    grid = split[0] if split else study_grid(public, registration)
+    whole = plan["paired_mode"] == "whole"
+    approved_terms = action["whole_split" if whole else "two_host"]
+    split = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
+                          wall_seconds=approved_terms["wall_seconds"])
+    require(split[1] == approved_terms, "paired operation approval differs from the child grid and bindings")
+    grid = split[0]
     head = paired["execution_anchor_sha256"]
     anchor = paired["execution_anchor"]
     if not before:
@@ -423,7 +432,7 @@ def paired_evidence(root, plan, side, settings, out, *, before=False):
         require(history and any(file_hash(path) == head for path in history),
                 "terminal capture does not extend the independently pinned paired checkpoint")
         head = file_hash(history[-1])
-    report = verify_execution(public, registration, out, approval, anchor, head, split=split)
+    report = verify_execution(public, registration, out, approval, anchor, head, split=None if whole else split)
     if before:
         require(not report["scoring_closed"] and report["status"] != "complete", "paired work is complete or closed")
     return grid, report
@@ -450,8 +459,9 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     floor = settings.get("minimum_output_free_bytes", 1)
     resources = ()
     required_ns = 0
+    phase_pin = None
     if unit["phase"] != "A":
-        phase_evidence(local, plan, side, "A")
+        phase_pin = phase_evidence(local, plan, side, "A")
     if child["Profile"] == campaign.FINAL:
         require(child.get("EnableFinalMeasurement"), "provide explicit -EnableFinalMeasurement after independent approval")
         local_b = phase_evidence(local, plan, side, "B")
@@ -493,13 +503,13 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                                                                    preview_child, dispatch=True)
     else:
         require(unit["phase"] == "D", "no approved capture adapter")
-        context = paired_context(plan, side, args)
+        context = paired_context(side, args)
         argv = campaign.paired_command(settings, args_namespace(child))
         from .__main__ import parse_operation, protected_operation_binding
 
         _, parsed = parse_operation(argv[3:])
         operation_sha = hash_json(protected_operation_binding(parsed, root, split=context is not None))
-        grid, _ = paired_evidence(root, plan, side, settings, plan_out, before=True)
+        grid, _ = paired_evidence(plan, side, settings, plan_out, before=True)
         from .paired_study import block_allowance_ns, paired_admission
         from .models import CALLBACK_SECONDS
 
@@ -540,7 +550,13 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     plan_out.parent.mkdir(parents=True, exist_ok=True)
     with gpu_lock(plan["profiles"][side]["identity_sha256"]), study_lock(custody):
         ledger = Reservations(custody, identity, local["head_sha256"])
-        require_dependencies(plan, local, side, unit, ledger, args.get("PeerReceipt"))
+        prerequisites = require_dependencies(plan, local, side, unit, ledger, args.get("PeerReceipt"))
+        for dep in unit["depends"]:
+            label = plan["units"][dep]["label"]
+            if label == "verify:A" and phase_pin:
+                prerequisites[dep] = phase_pin
+            elif label == "eligibility:C" and child["Profile"] == campaign.FINAL:
+                prerequisites[dep] = eligibility_pin
         spent = sum(record.get("charged_ms", record["budget_ms"]) for record in ledger.attempts.values())
         profile = plan["profiles"][side]
         require(spent + 1000 * seconds <= profile["reservation_ms"], "external cumulative reservation is exhausted")
@@ -554,7 +570,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                 "resume requires the independently retained prior watchdog or execution checkpoint")
         require_storage(storage_volumes(locations, output_floor=floor))
         require(monotonic_ns() + required_ns <= deadline, "admission expired before the outer reservation")
-        start = ledger.start(key, seconds, resume)
+        start = ledger.start(key, seconds, resume, prerequisites=prerequisites)
         observer = None
         result = "unresolved"
         try:
@@ -572,7 +588,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                             measured=True, progress=observer.path if observer else None, deadline=deadline)
             result, evidence, elapsed_ms = terminal_result(root, plan_out, unit, code, child)
             if unit["phase"] == "D" and code == 0 and evidence:
-                _, report = paired_evidence(root, plan, side, settings, plan_out)
+                _, report = paired_evidence(plan, side, settings, plan_out)
                 if report["status"] == "complete":
                     evidence = file_hash(plan_out / "measurement.json")
                     result = "complete"
@@ -669,14 +685,39 @@ def args_namespace(child):
                      entered_ns=None, boot_tick=None)
 
 
-def paired_context(plan, side, args):
-    if plan["paired_mode"] == "two-host-candidate":
-        return dict(path=args["SplitPlan"], digest=plan["digest"], side=side, side_config=args["SideConfig"])
-    return None
+def paired_context(side, args):
+    return dict(path=args["SplitPlan"], digest=plan["digest"], side=side, side_config=args["SideConfig"])
 
 
-def show_table(plan, side, args, latest=None):
-    view = timetable(plan, side, latest)
+def visible_checks(plan, side, local):
+    checked = {}
+    for phase in ("A", "B"):
+        try:
+            phase_evidence(local, plan, side, phase)
+        except (OSError, ValueError, KeyError):
+            continue
+        for key in assigned(plan, side):
+            if plan["units"][key]["label"] == f"verify:{phase}":
+                checked[key] = dict(kind="terminal", state="complete")
+    return checked
+
+
+def observe_history(plan, side, local):
+    try:
+        out, custody, _, _ = approval_path(local, plan, side)
+        identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+        ledger = Reservations(custody, identity, local["head_sha256"], observe=True)
+        return ledger, display_folder(out, custody, side)
+    except (OSError, ValueError, KeyError):
+        return None, None
+
+
+def show_table(plan, side, args, local=None):
+    ledger, folder = observe_history(plan, side, local) if local else (None, None)
+    latest = visible_checks(plan, side, local) if local else {}
+    if ledger:
+        latest.update(ledger.latest)
+    view = timetable(plan, side, latest, active_snapshot(folder, plan, side, ledger.latest) if folder else None)
     display = Display(args.get("ProgressMode", "Auto"))
     try:
         display.write(table_lines(view, compact=not args.get("FullTimetable")))
@@ -687,19 +728,13 @@ def show_table(plan, side, args, latest=None):
 
 def inspect_queue(plan, side, args, local):
     display = Display(args.get("ProgressMode", "Auto"))
-    ledger, folder = None, None
+    ledger, folder = observe_history(plan, side, local)
+    checked = visible_checks(plan, side, local)
     view, active = timetable(plan, side), None
     try:
-        try:
-            out, custody, _, _ = approval_path(local, plan, side)
-            identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
-            ledger = Reservations(custody, identity, local["head_sha256"], observe=True)
-            folder = display_folder(out, custody, side)
-        except (OSError, ValueError, KeyError):
-            pass
         while True:
             active = active_snapshot(folder, plan, side, ledger.latest) if folder else None
-            view = timetable(plan, side, ledger.latest if ledger else None, active)
+            view = timetable(plan, side, checked | (ledger.latest if ledger else {}), active)
             if not args.get("Watch"):
                 display.write(table_lines(view, compact=not args.get("FullTimetable")))
                 break
@@ -734,7 +769,7 @@ def inspect_queue(plan, side, args, local):
 
 
 def run_queue(root, powershell, side, args, plan, local, started):
-    view = show_table(plan, side, args)
+    view = show_table(plan, side, args, local)
     units = plan["units"]
     queue = [row["work"] for row in sorted((row for row in view["rows"] if row["timed"]), key=lambda row: row["number"])]
     requested = set(args.get("Route", ()))
@@ -859,6 +894,51 @@ def merge_beir(root, plan, side, paths, pins):
     return dict(schema=1, kind="prima-act-beir-coverage", binding=binding(plan, side), protocols=result)
 
 
+def verify_phase_b(root, plan, side, child, destination):
+    paths, pins = child.get("SessionPath", []), child.get("SessionDigest", [])
+    require(child.get("Bundle") and child.get("TrustedDigest") and paths and len(paths) == len(pins),
+            "Phase B needs the pinned local Phase A and qualification sessions")
+    settings = campaign.config(Path(child["Config"]))
+    timing, other = [], []
+    for path, trusted in zip(paths, pins, strict=True):
+        status = pinned(Path(path) / "status.json", trusted)
+        timed = any(row["route"] == campaign.BEIR_SWEEP and row["status"] in campaign.REAL_QUALIFICATION
+                    for row in status["rows"])
+        (timing if timed else other).append((Path(path), trusted))
+    require(other, "Phase B needs assigned development evidence beyond the BEIR timing sweep")
+    runs, digests = zip(*other, strict=True)
+    report = campaign.verify_feasibility(root, Path(child["Bundle"]), child["TrustedDigest"],
+                                         runs, digests, settings.get("native_library"))
+    if timing:
+        require(all(read_json((out / "plan.json").read_bytes()).get("native_library_sha256")
+                    == file_hash(settings["native_library"]) for out, _ in timing),
+                "BEIR timing session differs from the verified target native asset")
+        evidence = merge_beir(root, plan, side, *zip(*timing, strict=True))
+        report["qualification"]["beir_protocols"] = evidence["protocols"]
+    return emit(report, destination)
+
+
+def verify_side_archives(root, plan, paths, pins, args, scratch_parent):
+    if plan["synthetic"]:
+        return None
+    from .split_side_evidence import reconstruct
+
+    retained = args.get("VerificationArchive", [])
+    heads = args.get("SideHeadDigest", [])
+    require(len(retained) == len(heads) == 2 and plan["source"] == source_state(root),
+            "reconciliation requires both independently retained side archives and heads, and the frozen source")
+    verified = {}
+    with TemporaryDirectory(prefix="prima-split-verify-", dir=scratch_parent) as temporary:
+        for side, archive, head in zip(SIDES, retained, heads, strict=True):
+            manifest = side_receipt(plan, side, paths[side], pins[side])
+            require(manifest["schema"] == 2 and manifest["head_sha256"] == head,
+                    "side archive differs from the independently retained head or schema")
+            verified[side] = reconstruct(root, plan, side, Path(archive), manifest["archive_sha256"], head,
+                                         manifest["allocation_sha256"], args.get("StorageBytes", 2 * 1024**3),
+                                         Path(temporary) / side)
+    return verified
+
+
 def dispatch(root, powershell, side, args):
     invocation_started = monotonic_ns()
     require(side in SIDES and args.keys() <= ORIGINAL | PATHS | SWITCHES | {
@@ -883,46 +963,37 @@ def dispatch(root, powershell, side, args):
         public, registration = (read_json(Path(args[key]).read_bytes()) if args.get(key) else None
                                 for key in ("PublicSchedule", "Registration"))
         require(not args.get("Config"), "BuildSplit uses frozen redacted manifests, without a local operator config")
-        result = build(root, read_json(path.read_bytes()), public=public, registration=registration)
+        inputs = read_json(path.read_bytes())
+        trusted_inputs = args.get("TrustedDigest")
+        require(trusted_inputs is None or trusted_inputs == hash_json(inputs),
+                "workload input bytes differ from the independently retained canonical digest")
+        result = build(root, inputs, public=public, registration=registration, trusted_inputs=trusted_inputs)
         return emit(result, destination)
     require(args.get("SplitPlan") and args.get("SplitDigest"), "provide the frozen -SplitPlan and independently retained -SplitDigest")
     plan = load_plan(args["SplitPlan"], args["SplitDigest"])
     if mode == "Reconcile":
         paths, pins = args.get("SessionPath", []), args.get("SessionDigest", [])
         require(len(paths) == len(pins) == 2 and destination, "Reconcile requires both side manifests and digests in A,B order")
-        verified = None
-        if not plan["synthetic"]:
-            from .split_side_evidence import reconstruct
-
-            retained = args.get("VerificationArchive", [])
-            heads = args.get("SideHeadDigest", [])
-            require(len(retained) == len(heads) == 2 and plan["source"] == source_state(root),
-                    "reconciliation requires both independently retained side archives and heads, and the frozen source")
-            verified = {}
-            with TemporaryDirectory(prefix="prima-split-verify-", dir=Path(destination).parent) as temporary:
-                for name, path, trusted, archive, head in zip(SIDES, paths, pins, retained, heads, strict=True):
-                    manifest = side_receipt(plan, name, path, trusted)
-                    require(manifest["schema"] == 2 and manifest["head_sha256"] == head,
-                            "side archive differs from the independently retained head or schema")
-                    verified[name] = reconstruct(root, plan, name, Path(archive), manifest["archive_sha256"], head,
-                                                 manifest["allocation_sha256"], args.get("StorageBytes", 2 * 1024**3),
-                                                 Path(temporary) / name)
-        report = reconcile(plan, dict(zip(SIDES, paths)), dict(zip(SIDES, pins)), closure=args.get("CaptureClosure"),
+        paths, pins = dict(zip(SIDES, paths)), dict(zip(SIDES, pins))
+        verified = verify_side_archives(root, plan, paths, pins, args, Path(destination).parent)
+        report = reconcile(plan, paths, pins, closure=args.get("CaptureClosure"),
                            closure_sha256=args.get("CaptureClosureDigest"), verified=verified)
         archives = args.get("CaptureArchive", [])
         if archives:
             from .split_capture_archive import close_and_score
 
-            require(len(archives) == 2 and all(args.get(key) for key in
+            participants = [name for name in SIDES if any("component" in plan["units"][key]["coordinates"]
+                                                          for key in assigned(plan, name))]
+            require(len(archives) == len(participants) and all(args.get(key) for key in
                     ("Truth", "RestrictedDestination", "CaptureClosure", "PublicSchedule", "Registration")),
-                    "protected scoring needs both capture archives, the global closure, full frozen inputs and a private destination")
+                    "protected scoring needs each participating capture archive, closure, frozen inputs and a private destination")
             require(plan["source"] == source_state(root), "independent reproduction requires the exact authorized source")
             require(not subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=root, timeout=10),
                     "independent reproduction requires the clean authorized source")
             public, registration = (read_json(Path(args[key]).read_bytes()) for key in ("PublicSchedule", "Registration"))
             closure = pinned(args["CaptureClosure"], args.get("CaptureClosureDigest"))
             report["paired_reproduction"] = close_and_score(
-                plan, dict(zip(SIDES, map(Path, archives))), closure, report, dict(zip(SIDES, paths)),
+                plan, dict(zip(participants, map(Path, archives))), closure, report, paths,
                 truth=Path(args["Truth"]), destination=Path(args["RestrictedDestination"]),
                 storage_bytes=args.get("StorageBytes", 2 * 1024**3), public=public, registration=registration)
         observations, observed_pins = args.get("ObservationPath", []), args.get("ObservationDigest", [])
@@ -1000,9 +1071,12 @@ def dispatch(root, powershell, side, args):
     child = legacy_arguments(plan, unit, args)
     if "RunPath" in child:
         require(Path(child["RunPath"]).resolve() == local_path(local, "run_root") / key, "run path must be the selected side's work directory")
+    if mode == "Verify" and unit["label"] == "verify:B":
+        require(child.get("Config"), "Phase B needs the local operator config")
+        return verify_phase_b(root, plan, side, child, destination)
     if mode in {"Run", "Resume"}:
         require(child.get("RunPath"), "execution requires the exact side work directory")
-        show_table(plan, side, args)
+        show_table(plan, side, args, local)
         try:
             return execute(root, powershell, plan, side, key, unit, args, child, local)
         except (OSError, ValueError, KeyError, TypeError):
@@ -1013,11 +1087,14 @@ def dispatch(root, powershell, side, args):
         require(plan["profiles"][side]["identity_sha256"] == installation_sha256(),
                 "stop applies only to the VM bound to this side")
     if mode == "CloseAndScore":
+        require(plan["paired_mode"] == "whole", "two-host capture needs independent global verification and reconciliation")
         require(args.get("CaptureClosure") and args.get("PeerReceipt"), "waiting for trusted global capture closure and peer verification")
         peer = "B" if side == "A" else "A"
         manifests = {side: local_path(local, "local_receipt"), peer: args["PeerReceipt"]}
         pins = {side: local["local_receipt_sha256"], peer: local["peer_sha256"]}
-        reconcile(plan, manifests, pins, closure=args["CaptureClosure"], closure_sha256=args.get("CaptureClosureDigest"))
+        require(args.get("CaptureArchive"), "the whole-study truth join needs its independently retained capture archive")
+        return dispatch(root, powershell, side, args | {"Mode": "Reconcile", "SessionPath": [manifests[name] for name in SIDES],
+                                                        "SessionDigest": [pins[name] for name in SIDES]})
     if mode in {"InitializeAnchor", "CloseAndScore", "Export", "Reproduce"}:
         require(not plan["synthetic"] and plan["source"] == source_state(root),
                 "custody and release require the exact live source")
@@ -1029,7 +1106,7 @@ def dispatch(root, powershell, side, args):
         settings = campaign.config(Path(child["Config"]))
         fingerprint = scoped_qualification(root, unit, settings, Path(child["RunPath"]),
                                            child.get("BudgetSeconds", 18000), child)
-        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=show_table(plan, side, args),
+        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=show_table(plan, side, args, local),
                          config_sha256=config_digest(child["Config"])), destination)
     if mode == "Plan" and unit["operation"]:
         settings = campaign.config(Path(child["Config"]))
@@ -1037,11 +1114,9 @@ def dispatch(root, powershell, side, args):
                                                settings["final_operations"][unit["operation"]],
                                                Path(child["RunPath"]), campaign.merge_identity(root))
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=hash_json(approved),
-                         timetable=show_table(plan, side, args),
+                         timetable=show_table(plan, side, args, local),
                          config_sha256=config_digest(child["Config"]), wall_seconds=approved["wall_seconds"]), destination)
-    context = paired_context(plan, side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
-    if context and mode == "CloseAndScore":
-        raise ValueError("two-host capture needs independent global verification and a two-host archive")
+    context = paired_context(side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
     if unit["phase"] == "D" and "component" in unit["coordinates"] and mode in {"Request", "Plan"}:
         settings = campaign.config(Path(child["Config"]))
         out = Path(child["RunPath"])
@@ -1049,10 +1124,9 @@ def dispatch(root, powershell, side, args):
         public, registration = (read_json(paired[name].read_bytes()) for name in ("public", "registration"))
         require(hash_json(registration) == plan["paired"]["registration_sha256"]
                 and hash_json(public) == plan["paired"]["public_sha256"], "paired request differs from the frozen inputs")
-        terms = None
-        if context:
-            _, terms = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
-                                     wall_seconds=child.get("BudgetSeconds", campaign.FIVE_HOURS))
+        wall = (registration["execution"]["wall_seconds"] if plan["paired_mode"] == "whole"
+                else child.get("BudgetSeconds", campaign.FIVE_HOURS))
+        _, terms = capture_terms(plan, side, public, registration, out, paired["execution_anchor"], wall_seconds=wall)
         from .__main__ import parse_operation, protected_operation_binding
 
         fields = {"execution_anchor_sha256", "study_attestation_sha256"} - paired.keys()
@@ -1062,8 +1136,9 @@ def dispatch(root, powershell, side, args):
         operation = protected_operation_binding(parsed, root, split=True)
         return emit(dict(state="pending independent approval", work=key, operation_sha256=hash_json(operation),
                          config_sha256=config_digest(child["Config"]),
-                         timetable=show_table(plan, side, args),
-                         operations={"paired-study": operation | ({"two_host": terms} if terms else {})}), destination)
+                         timetable=show_table(plan, side, args, local),
+                         operations={"paired-study": operation | {
+                             "whole_split" if plan["paired_mode"] == "whole" else "two_host": terms}}), destination)
     return original(root, powershell, child, context)
 
 
