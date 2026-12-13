@@ -840,8 +840,9 @@ def run_queue(root, powershell, side, args, plan, local, started):
                 if candidate not in operations or operations[candidate]["config_sha256"] != config_sha:
                     waiting.append(f"{unit['label']}: exact config and independent operation allocation")
                     continue
+                seconds = min(remaining, operations[candidate]["max_seconds"])
                 if (not unit["route"] and not args.get("EnableFinalMeasurement") or unit["route"]
-                        and operations[candidate]["max_seconds"] > 900 and not args.get("EnableFiveHour")):
+                        and seconds > 900 and not args.get("EnableFiveHour")):
                     waiting.append(f"{unit['label']}: explicit owner enablement missing")
                     continue
                 try:
@@ -857,10 +858,11 @@ def run_queue(root, powershell, side, args, plan, local, started):
             if not key:
                 break
             unit = units[key]
-            seconds = min(remaining, operations[key]["max_seconds"])
             selected = {name: value for name, value in args.items() if name not in {
                 "Route", "Destination", "EnableFinalMeasurement" if unit["route"] else "EnableFiveHour"
             }}
+            if unit["route"]:
+                selected.pop("Phase", None)
             selected.update(WorkId=key, RunPath=str(out / key), BudgetSeconds=seconds)
             last_code = dispatch(root, powershell, side, selected)
             if resume or last_code not in {0, 3}:

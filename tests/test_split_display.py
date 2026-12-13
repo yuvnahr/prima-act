@@ -188,7 +188,8 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         write_json(config, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat()))
         write_json(plan_path, plan)
         terms = dict(output_path_sha256=path_pin(run_root), custody_path_sha256=path_pin(custody), operations={
-            WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND), max_seconds=30)})
+            WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND),
+                       max_seconds=1200 if side == "A" else 30)})
         other = "A" if side == "B" else "B"
         allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"],
                           owners={WORK: ["A", "B"]}, hosts={name: row["identity_sha256"] for name, row in plan["profiles"].items()},
@@ -208,8 +209,9 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         env = os.environ.copy()
         env.pop("PRIMA_PROJECT_ROOT", None)
         started = monotonic()
-        with subprocess.Popen([*wrapper, "-Mode", "Run", "-WorkId", WORK, "-Config", str(config),
-                               "-RunPath", str(run_root / WORK), "-BudgetSeconds", "20"],
+        selection = (["-Phase", "A", "-Route", "B02"] if side == "A"
+                     else ["-WorkId", WORK, "-RunPath", str(run_root / WORK)])
+        with subprocess.Popen([*wrapper, "-Mode", "Run", *selection, "-Config", str(config), "-BudgetSeconds", "20"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=install, env=env) as running:
             snapshot = install / f"{run_root.name}.display-{side}/status.json"
             display_ready = False
@@ -233,7 +235,8 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
             stdout, stderr = running.communicate(timeout=22)
         assert running.returncode == 3, (stdout, stderr)
         result = [json.loads(line) for line in stdout.splitlines()]
-        assert [line["state"] for line in result] == ["reserved", "complete"]
+        expected = ["reserved", "complete", "finished"] if side == "A" else ["reserved", "complete"]
+        assert [line["state"] for line in result] == expected
         assert b"\x1b" not in stderr
         if mode == "Plain":
             assert f"VM {side} 001/001".encode() in stderr and b"8/21 blocks sealed" in stderr and b"complete" in stderr
@@ -242,7 +245,8 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         outcomes.append((run_root / WORK / "result.json").read_bytes())
         if mode == "Off":
             continue
-        replace(side_config, local | dict(head_sha256=result[-1]["head_sha256"]))
+        terminal = result[1]
+        replace(side_config, local | dict(head_sha256=terminal["head_sha256"]))
         manifest, archive = install / "side manifest.json", install / "side verification.zip"
         seal = subprocess.run([*wrapper, "-Mode", "SealSide", "-Destination", str(manifest), "-Bundle", str(archive)],
                               cwd=install, env=env, capture_output=True, timeout=15)
@@ -250,7 +254,7 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         paths.append(manifest)
         pins.append(file_hash(manifest))
         archives.append(archive)
-        heads.append(result[-1]["head_sha256"])
+        heads.append(terminal["head_sha256"])
     assert outcomes[0] == outcomes[1] == outcomes[2]
     report = tmp_path / "combined.json"
     # Call the shared adapter directly so array arguments take the same representation as the PS splat.
