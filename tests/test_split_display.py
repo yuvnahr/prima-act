@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from time import monotonic, sleep
+from uuid import uuid4
 
 import pytest
 
@@ -25,8 +26,8 @@ COMMAND = ["synthetic-pilot"]
 SOURCE = {"revision": "0" * 40, "tree": "1" * 40}
 
 
-def small_plan(now):
-    profiles = {side: dict(identity_sha256=hash_json(side), cache=[], common_assets=[],
+def small_plan(now, installation_group=None):
+    profiles = {side: dict(identity_sha256=hash_json([installation_group, side]), cache=[], common_assets=[],
                            start_utc=(now - timedelta(seconds=2)).isoformat(),
                            stop_utc=(now + timedelta(minutes=5)).isoformat(),
                            reservation_ms=300_000, wall_ms=300_000, shutdown_ms=1000,
@@ -109,15 +110,22 @@ def test_weighted_eta_uses_only_new_work_and_failed_renderer_is_optional(tmp_pat
 OFFLINE_CHILD = '''
 import sys
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from prima_act.benchmarks.data import write_json, file_hash
 from prima_act.benchmarks.split_progress import publish
 out = Path(sys.argv[sys.argv.index("--run-path") + 1])
 out.mkdir()
 publish("capturing", completed=0, total=21, unit="blocks")
-for block in (6, 8, 21):
-    sleep(1.15)
+for block in (6, 8):
+    sleep(0.2)
     publish("capturing", completed=block, total=21, unit="blocks", offers=3 * block)
+release = out.parent / "fixture continue"
+stop = monotonic() + 12
+while not release.is_file():
+    if monotonic() >= stop:
+        raise SystemExit(1)
+    sleep(0.05)
+publish("sealing", completed=21, total=21, unit="blocks", offers=63)
 write_json(out / "plan.json", {"rows":[{"route":"B02","command":["synthetic-pilot"]}]})
 write_json(out / "result.json", {"offers":63,"arms":["one","two","three"],"denominator":21,"kind":"synthetic"})
 write_json(out / "status.json", {"rows":[{"route":"B02","status":"REAL_AUDITED_FULL"}],
@@ -159,7 +167,7 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
     root = project_root()
     powershell = shutil.which("powershell")
     now = datetime.now(timezone.utc)
-    plan = small_plan(now)
+    plan = small_plan(now, uuid4().hex)
     paths, pins, archives, heads, outcomes = [], [], [], [], []
     for side, mode, suffix in (("A", "Plain", "é"), ("B", "Plain", "東京"), ("B", "Off", "Δ")):
         install = tmp_path / f"Isolated host {side} {suffix}"
@@ -204,15 +212,24 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
                                "-RunPath", str(run_root / WORK), "-BudgetSeconds", "20"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=install, env=env) as running:
             snapshot = install / f"{run_root.name}.display-{side}/status.json"
-            while not snapshot.exists() and running.poll() is None and monotonic() - started < 12:
+            display_ready = False
+            while running.poll() is None and monotonic() - started < 12:
+                try:
+                    if read_json(snapshot.read_bytes())["active"]["completed"] == 8:
+                        display_ready = True
+                        break
+                except OSError:
+                    pass
                 sleep(0.05)
-            assert snapshot.is_file(), running.communicate(timeout=22)
+            assert display_ready, running.communicate(timeout=22)
             if mode == "Plain":
                 status = subprocess.run([*wrapper, "-Mode", "Status", "-Watch"], cwd=install, capture_output=True, timeout=12,
                                         env=env | {"PRIMA_SYNTHETIC_WATCH_TICKS": "1"})
                 assert status.returncode == 0, status.stderr
                 assert json.loads(status.stdout)["timetable"]["total"] == 1
                 assert b"queue 0/1" in status.stderr
+                assert b"8/21 blocks sealed" in status.stderr
+            (run_root / "fixture continue").touch()
             stdout, stderr = running.communicate(timeout=22)
         assert running.returncode == 3, (stdout, stderr)
         result = [json.loads(line) for line in stdout.splitlines()]
