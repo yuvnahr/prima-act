@@ -14,6 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
+EXECUTION_CONTRACT = 2
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -23,6 +24,8 @@ TRANSFER = ("B04-scifact", "B04-nfcorpus", "B04-fiqa", "B05", "B05-MuSiQue", "B0
 NAMED = {"protected-calibration", "B09", "B10", "B11", *TRANSFER, "historical-freeze", "historical-primary"}
 SOURCE_FILES = (
     "Run-PrimaAct.ps1", "Run-Benchmarks.ps1", "Run-QuickBenchmarks.ps1", "tools/configure_campaign.py",
+    "Run-PrimaAct-A.ps1", "Run-PrimaAct-B.ps1", "src/prima_act/benchmarks/split_display.py",
+    "src/prima_act/benchmarks/split_progress.py", "src/prima_act/benchmarks/split_side_evidence.py",
     "src/prima_act/benchmarks/campaign.py", "src/prima_act/benchmarks/campaign_watchdog.py",
     "src/prima_act/benchmarks/approved_campaign.py", "src/prima_act/benchmarks/paired_study.py",
     "src/prima_act/benchmarks/paired_registration.py", "src/prima_act/benchmarks/split_inventory.py",
@@ -85,7 +88,6 @@ def inventory(root, study, paired=None, *, split_paired=False, configured=None):
         units[label] = unit
         return label
 
-    beir_qual = []
     for source in coverage:
         route = source["route"]
         dimensions = source["variant_dimensions"]
@@ -106,18 +108,14 @@ def inventory(root, study, paired=None, *, split_paired=False, configured=None):
         elif route == campaign.BEIR_SWEEP:
             for corpus in dimensions["corpus"]:
                 for protocol in dimensions["timing"]:
-                    beir_qual.append(add(f"{label}:{corpus}:{protocol}", "B", scope, **(common | {
+                    add(f"{label}:{corpus}:{protocol}", "B", scope, **(common | {
                         "coordinates": {"corpus": corpus, "timing_protocol": protocol},
                         "variants": {"corpus": [corpus], "timing": [protocol]},
-                    })))
+                    }))
         elif route == "B01":
             add(label, "A", scope, **(common | {"parents": ("qualification:B00",), "alias": "qualification:B00"}))
         else:
             add(label, "A" if route in LOCAL else "B", scope, **common, excluded=route == campaign.LIVE_VERSIONRAG)
-            if route in campaign.BEIR_SPOT_ROUTES:
-                beir_qual.append(label)
-    wire = f"qualification:{campaign.BEIR_WIRE}"
-    links.extend((wire, row) for row in beir_qual)
     add("verify:A", "A", "offline-verification", parents=tuple(f"qualification:{route}" for route in sorted(LOCAL)),
         replicate=True, reason="each target verifies its own build and prerequisite evidence")
     add("verify:B", "B", "offline-verification", parents=("verify:A",), replicate=True,
@@ -126,6 +124,8 @@ def inventory(root, study, paired=None, *, split_paired=False, configured=None):
         reason="independent eligibility and design checkpoint coordinated by A")
     for name, spec in approved_campaign.OPERATIONS.items():
         parents = ["eligibility:C"]
+        if name != "protected-calibration":
+            parents.append("operation:protected-calibration")
         if name == "historical-primary":
             parents.append("operation:historical-freeze")
         add(f"operation:{name}", spec.phase, "protected-capture" if name != "historical-freeze" else "custody",
@@ -241,7 +241,15 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
                            for side, row in profiles.items()}
     raw_units, links, roster = inventory(root, inputs["study"], paired, split_paired=paired_mode != "whole",
                                         configured=configured)
+    host_pin = (registration or {}).get("host", {}).get("installation_sha256") if paired_mode == "whole" else None
+    pinned_sides = [side for side in SIDES if host_pin and profiles[side].get("identity_sha256") == host_pin]
+    if pinned_sides:
+        for unit in raw_units.values():
+            if "component" in unit["coordinates"]:
+                unit["eligible"] = pinned_sides
     work = inputs["work"]
+    approvals = inputs.get("approval_references", {})
+    require(all(pin(value) for value in approvals.values()), "approval references must be digests")
     require(work.keys() <= raw_units.keys(), "cost inventory contains unknown work; check the frozen roster")
     ids = {}
     parents = {}
@@ -288,8 +296,14 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
         strata_counts = Counter(offer["stratum"] for cell in cells or () for offer in cell["offers"])
         strata_counts.update(f"order:{cell['arm']}:{cell['order']}" for cell in cells or ()
                              if "arm" in cell and "order" in cell)
+        parents_for_unit = unit["parents"]
+        if label == "release:inventory" and (synthetic or "confirmation" in approvals):
+            parents_for_unit = [*parents_for_unit, "operation:historical-primary"]
+        state = "excluded" if unit["excluded"] else disposition
+        if unit["phase"] == "G" and not synthetic and "confirmation" not in approvals:
+            state = "pending-approval"
         units[ids[label]] = unit | dict(
-            parent_id=parents[label], depends=[ids[parent] for parent in unit["parents"]],
+            parent_id=parents[label], depends=[ids[parent] for parent in parents_for_unit],
             eligible=sorted(eligible), assets=[] if alias else expand(detail["assets"]) if "assets" in detail else None,
             cell_count=0 if alias else len(cells) if cells is not None else None, cells=[] if alias else cells,
             earliest_ms=detail.get("earliest_ms", 0), costs={side: dict.fromkeys(COST_FIELDS, 0) for side in SIDES}
@@ -298,7 +312,7 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
                        for axis, values in unit["variants"].items() if covers.get(axis) != values},
             strata=dict(strata_counts),
             manifest={key: value for key, value in detail.items() if key.endswith("_sha256")},
-            state="excluded" if unit["excluded"] else disposition,
+            state=state,
             expected_receipts=["original-scope-verification", "terminal-custody"] if unit["scope"] == "protected-capture"
             else ["verified-campaign-evidence"],
         )
@@ -313,34 +327,57 @@ def build(root, inputs, *, public=None, registration=None, configured=None):
     for owner_key, keys in components(active, link_ids).items():
         for key in keys:
             active[key]["ownership_id"] = owner_key
-    result = solve(active, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance, stratum_limits=strata)
-    approvals = inputs.get("approval_references", {})
-    require(all(pin(value) for value in approvals.values()), "approval references must be digests")
+    paired_keys = [key for key, row in active.items() if "component" in row["coordinates"]]
+    result = solve(active, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
+                   stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else ())
     gates = []
     if synthetic:
         gates.append("synthetic evidence")
     if paired is None:
         gates.append("frozen paired public schedule and registration")
+    if host_pin and not pinned_sides:
+        gates.append("whole-study registration requires its eligible pinned installation")
     if paired_mode == "two-host-candidate" and synthetic:
         gates.append("independent two-host execution authorization and verified side capture")
+    if paired_mode == "two-host-candidate" and (len(paired_keys) < 2 or result["status"] == "NO_CAPACITY"):
+        gates.append("two nonempty legal capture views required; consider the eligible whole-study route")
     for side, profile in profiles.items():
         for key in ("profile_sha256", "campaign_host_sha256", "authorization_sha256", "identity_sha256",
                     "runtime_sha256", "start_utc", "stop_utc"):
             if not profile.get(key):
                 gates.append(f"profiles.{side}.{key}")
     if not synthetic:
-        for row in active.values():
+        for row in units.values():
+            label = row["label"]
+            if row["excluded"] or row["state"] == "pending-approval":
+                continue
+            if row["state"] != "scheduled":
+                gates.append(f"{label}: required work cannot be omitted")
             if not row["alias"] and ("measurement_sha256" not in row["manifest"] or row["uncovered"]):
                 gates.append(f"{row['label']}: comparable measurements and complete variants")
+            measured = row["scope"] in {"fresh-development", "protected-capture"}
+            if measured and (not row["cells"] or any(not cell["offers"] for cell in row["cells"])):
+                gates.append(f"{label}: complete scheduled cells and offer occurrences")
+            if measured and "component" not in row["coordinates"] and not {
+                    "dataset_sha256", "protocol_sha256", "schedule_sha256", "operation_sha256"
+                    } <= row["manifest"].keys():
+                gates.append(f"{label}: frozen dataset, protocol, schedule and operation bindings")
+            if row["route"] == "B02" and (row["cell_count"] != 21
+                    or any(len(cell["offers"]) != 3 for cell in row["cells"] or ())):
+                gates.append(f"{label}: full 21-block, 63-offer pilot")
+            if (row["route"] or row["operation"] or "component" in row["coordinates"]) and not row["alias"] and any(
+                    row["costs"].get(side, {}).get("reservation_ms") == 0 for side in row["eligible"]):
+                gates.append(f"{label}: positive measured reservation required")
     if result["status"] != "EXACT_ESTIMATE" and not result.get("within_tolerance"):
         gates.append("exact feasibility or approved explicit tolerance")
     source = source_state(root)
-    plan = dict(schema=SCHEMA, kind="prima-act-two-vm-plan", study=inputs["study"], synthetic=synthetic, source=source,
+    plan = dict(schema=SCHEMA, execution_contract=EXECUTION_CONTRACT, kind="prima-act-two-vm-plan",
+                study=inputs["study"], synthetic=synthetic, source=source,
                 inventory=roster, units=units, ownership_links=link_ids, assets=assets, profiles=normalized_profiles,
                 profile_fingerprints={side: hash_json(profile) for side, profile in profiles.items()},
                 input_sha256=hash_json(inputs), assets_sha256=hash_json(assets), cost_sha256=hash_json(work),
                 paired=paired, paired_mode=paired_mode, approval_references=approvals,
-                optimizer=dict(version=1, node_limit=node_limit, tolerance_ppm=tolerance, stratum_limits=strata),
+                optimizer=dict(version=2, node_limit=node_limit, tolerance_ppm=tolerance, stratum_limits=strata),
                 gates=sorted(gates), feasibility=result)
     if paired and paired_mode == "two-host-candidate":
         plan["paired_approval_request"] = dict(status="pending independent approval", **{

@@ -1,6 +1,6 @@
 """Deterministic whole-unit placement and two-host resource accounting."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from fractions import Fraction
 from itertools import chain, combinations
 
@@ -88,20 +88,30 @@ def accounting(units, assets, profiles, assignment, schedule):
         )
 
     # Dependencies use the local copy of a replicated prerequisite.
-    graph = {}
+    captures = defaultdict(list)
+    for side, key in sorted(schedule):
+        if "component" in units[key].get("coordinates", {}):
+            captures[side].append(key)
+    capture_of = {(side, key): (side, keys[0]) for side, keys in captures.items() for key in keys}
+    graph = defaultdict(set)
     for side, key in schedule:
-        graph[side, key] = {
-            (side if (side, dep) in schedule else assignment[dep], dep) for dep in units[key]["depends"]
-        }
+        node = capture_of.get((side, key), (side, key))
+        dependencies = graph[node]
+        for dep in units[key]["depends"]:
+            target = (side if (side, dep) in schedule else assignment[dep], dep)
+            target = capture_of.get(target, target)
+            if target != node:
+                dependencies.add(target)
     order = topological(graph)
     successors = defaultdict(list)
     for node, deps in graph.items():
         for dep in deps:
             successors[dep].append(node)
     critical = {}
-    durations = {}
-    for node in reversed(order):
-        side, key = node
+    durations = defaultdict(int)
+    shared_stages = ("startup_ms", "audit_ms", "cleanup_ms", "export_ms")
+    for side, key in sorted(schedule):
+        node = capture_of.get((side, key), (side, key))
         host = profiles[side]
         cost = units[key]["costs"][side]
         useful = units[key]["cell_count"] * cost["output_per_cell"]
@@ -112,8 +122,13 @@ def accounting(units, assets, profiles, assignment, schedule):
         for field in ("archive_bytes", "backup_bytes", "transfer_bytes", "inference_ms", "reservation_ms"):
             row[field] += cost[field]
         row["temporary_bytes"] = max(row["temporary_bytes"], cost["scratch_bytes"])
-        durations[node] = sum(cost[field] for field in ("startup_ms", "work_ms", "audit_ms", "cleanup_ms", "export_ms"))
+        durations[node] += cost["work_ms"]
+        if (side, key) not in capture_of:
+            durations[node] += sum(cost[field] for field in shared_stages)
         durations[node] += ceil_div(1000 * cost["transfer_bytes"], host["transfer_bytes_per_second"])
+    for side, keys in captures.items():
+        durations[side, keys[0]] += sum(max(units[key]["costs"][side][field] for key in keys) for field in shared_stages)
+    for node in reversed(order):
         critical[node] = durations[node] + max((critical[child] for child in successors[node]), default=0)
 
     clock = {}
@@ -134,8 +149,10 @@ def accounting(units, assets, profiles, assignment, schedule):
 
         def priority(node):
             side, key = node
-            start = max(clock[side], max((ends[dep] for dep in graph[node]), default=0), units[key]["earliest_ms"])
-            locality = len(set(units[key]["assets"]) & ready_assets[side])
+            keys = captures[side] if node in capture_of else (key,)
+            start = max(clock[side], max((ends[dep] for dep in graph[node]), default=0),
+                        max(units[member]["earliest_ms"] for member in keys))
+            locality = len(set().union(*(units[member]["assets"] for member in keys)) & ready_assets[side])
             return start, -critical[node], -locality, node
 
         node = min(ready, key=priority)
@@ -144,7 +161,8 @@ def accounting(units, assets, profiles, assignment, schedule):
         ends[node] = clock[side] = start + durations[node]
         totals[side]["queue"].append(dict(id=key, start_ms=start, end_ms=ends[node]))
         totals[side]["active_ms"] += durations[node]
-        ready_assets[side].update(units[key]["assets"])
+        keys = captures[side] if node in capture_of else (key,)
+        ready_assets[side].update(*(units[member]["assets"] for member in keys))
         pending.remove(node)
 
     limits = []
@@ -183,7 +201,7 @@ def ratios(account):
     return tuple(Fraction(abs(left[key] - right[key]), left[key] + right[key] or 1) for key in METRICS)
 
 
-def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limits):
+def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limits, both_sides=()):
     topological({key: row["depends"] for key, row in units.items()})
     groups = components(units, links)
     replicated = {key for key, row in units.items() if row["eligible"] == list(SIDES) and row["replicated"]}
@@ -237,29 +255,37 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
 
     fixed = {group: hosts[0] for group, hosts in allowed.items() if len(hosts) == 1}
     movable = sorted(set(allowed) - fixed.keys())
-    best = best_key = rejected = None
+    best = best_exact = best_tolerated = rejected = None
     nodes = 0
     truncated = False
 
     def inspect(choice):
-        nonlocal best, best_key, rejected
+        nonlocal best, best_exact, best_tolerated, rejected
+        assigned = placements(choice)
+        if both_sides and {assigned[key] for key in both_sides} != set(SIDES):
+            return
         result = measure(choice)
         imbalance = ratios(result)
         order = (max(imbalance), sum(imbalance), result["makespan_ms"], result["redundant_download_bytes"],
-                 tuple(sorted(key for key, side in placements(choice).items() if side == "A")))
+                 tuple(sorted(key for key, side in assigned.items() if side == "A")))
         if result["limits"] or not strata_ok(choice):
             if rejected is None or (len(result["limits"]), order) < rejected[0]:
                 rejected = ((len(result["limits"]), order), result["limits"] or [{"measure": "stratum limits"}])
             return None
-        if best_key is None or order < best_key:
-            best, best_key = (choice.copy(), result), order
-        return order
+        candidate = (order, choice.copy(), result)
+        if best is None or order < best[0]:
+            best = candidate
+        if order[0] == 0 and (best_exact is None or order < best_exact[0]):
+            best_exact = candidate
+        if (tolerance is not None and all(ratio * 1_000_000 <= tolerance[key]
+                for key, ratio in zip(METRICS, imbalance)) and (best_tolerated is None or order < best_tolerated[0])):
+            best_tolerated = candidate
 
+    group_assets = {group: set().union(*(set(units[key]["assets"]) for key in groups[group])) for group in allowed}
     if len(movable) > EXACT_LIMIT:
         # The seed uses non-additive acquisition and both hosts' measured workloads.
         used = {side: set(profiles[side]["common_assets"]) for side in SIDES}
         totals = {side: [0] * 5 for side in SIDES}
-        group_assets = {group: set().union(*(set(units[key]["assets"]) for key in groups[group])) for group in allowed}
 
         def weight(group, side):
             keys = groups[group]
@@ -306,47 +332,65 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
             nodes += 1
             inspect(candidate)
             if best:
-                choice = best[0].copy()
+                choice = (best_exact or best_tolerated or best)[1].copy()
 
-    def fits_prefix(choice):
-        # Assigned disk inputs and reservations cannot shrink when other groups are assigned.
-        for side, host in profiles.items():
-            keys = replicated | {key for group, owner in choice.items() if owner == side for key in groups[group]}
-            hashes = set(host["common_assets"]).union(*(units[key]["assets"] for key in keys))
-            remaining = sum(assets[key]["download_bytes"] for key in hashes - set(host["cache"]))
-            footprint = sum(assets[key][field] for key in hashes for field in ("expanded_bytes", "index_bytes", "runtime_bytes"))
-            reservation = sum(units[key]["costs"][side]["reservation_ms"] for key in keys)
-            if (remaining > host["download_quota_bytes"] or footprint + host["reserve_bytes"] > host["storage_bytes"]
-                    or reservation + host["setup_ms"] + host["shutdown_ms"] > host["reservation_ms"]):
-                return False
-        return True
+    # Prefix capacities are monotonic as ownership groups are added.
+    refs = {side: Counter() for side in SIDES}
+    footprint = {key: sum(asset[field] for field in ("expanded_bytes", "index_bytes", "runtime_bytes"))
+                 for key, asset in assets.items()}
+    caches = {side: set(host["cache"]) for side, host in profiles.items()}
+    used = {side: [0, host["reserve_bytes"], host["setup_ms"] + host["shutdown_ms"]]
+            for side, host in profiles.items()}
+    reservations = {(group, side): sum(units[key]["costs"][side]["reservation_ms"] for key in groups[group])
+                    for group, sides in allowed.items() for side in sides}
+    caps = {side: [host[field] for field in ("download_quota_bytes", "storage_bytes", "reservation_ms")]
+            for side, host in profiles.items()}
 
-    def search(index, choice):
-        nonlocal nodes, truncated
+    def adjust(side, hashes, reserved, change):
+        counts, usage = refs[side], used[side]
+        usage[2] += change * reserved
+        for key in hashes:
+            before = counts[key]
+            counts[key] += change
+            if not before or not counts[key]:
+                usage[0] += change * (0 if key in caches[side] else assets[key]["download_bytes"])
+                usage[1] += change * footprint[key]
+
+    common = set().union(*(units[key]["assets"] for key in replicated))
+    for side, host in profiles.items():
+        adjust(side, common | set(host["common_assets"]),
+               sum(units[key]["costs"][side]["reservation_ms"] for key in replicated), 1)
+    for group, side in fixed.items():
+        adjust(side, group_assets[group], reservations[group, side], 1)
+
+    choice = fixed.copy()
+    # Each frame installs one ownership decision and later rolls it back.
+    pending = [(0, None, 1)]
+    while pending:
+        index, side, change = pending.pop()
+        if side is not None:
+            group = movable[index - 1]
+            adjust(side, group_assets[group], reservations[group, side], change)
+            if change < 0:
+                del choice[group]
+                continue
+            choice[group] = side
+            pending.append((index, side, -1))
         if nodes >= node_limit:
             truncated = True
-            return
+            break
         nodes += 1
         if index == len(movable):
             inspect(choice)
-            return
-        if best is not None and not fits_prefix(choice):
-            return
-        group = movable[index]
-        preferred = best[0][group] if best else "A"
-        for side in (preferred, "B" if preferred == "A" else "A"):
-            choice[group] = side
-            search(index + 1, choice)
-            if truncated:
-                break
-        choice.pop(group)
-
-    search(0, fixed.copy())
+        elif all(all(value <= cap for value, cap in zip(used[name], caps[name])) for name in SIDES):
+            leader = best_exact or best_tolerated or best
+            preferred = leader[1][movable[index]] if leader else "A"
+            pending.extend(((index + 1, "B" if preferred == "A" else "A", 1), (index + 1, preferred, 1)))
     if not best:
         return dict(status="SEARCH_LIMIT" if truncated else "NO_CAPACITY", nodes=nodes,
                     search_complete=not truncated, limiting_constraints=rejected[1] if rejected else [],
                     assignments={}, recommendation="review authorized capacity or continue the deterministic search")
-    choice, result = best
+    best_key, choice, result = best_exact or best_tolerated or best
     deltas = {}
     for metric, ratio in zip(METRICS, ratios(result)):
         left, right = (result["hosts"][side][metric] for side in SIDES)
@@ -355,20 +399,21 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
                                       for side, value in zip(SIDES, (left, right))},
                               deviation_percentage_points=str(50 * ratio))
     exact = best_key[0] == 0
-    relaxed = tolerance is not None and all(
-        ratio * 1_000_000 <= tolerance[key] for key, ratio in zip(METRICS, ratios(result)))
-    # A baseline uses each unit once and the reference host's comparable profile.
-    baseline_units = {key: row | {"costs": {"A": row["costs"].get("A") or row["costs"]["B"]}}
-                      for key, row in units.items()}
-    baseline = accounting(baseline_units, assets, {"A": profiles["A"]}, dict.fromkeys(units, "A"),
-                          {("A", key) for key in units})
+    relaxed = best_tolerated is not None
+    baseline = None
+    if all(integer_fields(row["costs"].get("A", {}), COST_FIELDS) for row in units.values()):
+        reference = accounting(units, assets, {"A": profiles["A"]}, dict.fromkeys(units, "A"),
+                               {("A", key) for key in units})
+        if not reference["limits"]:
+            baseline = reference
     assigned = {key: [side] for key, side in placements(choice).items()}
     assigned.update({key: list(SIDES) for key in replicated})
     return dict(status="EXACT_ESTIMATE" if exact else "SEARCH_LIMIT" if truncated else "PROVEN_INFEASIBLE",
                 assignments=assigned, forecast=result, single_host_baseline=baseline,
-                estimated_speedup=str(Fraction(baseline["makespan_ms"], result["makespan_ms"] or 1)),
+                estimated_speedup=str(Fraction(baseline["makespan_ms"], result["makespan_ms"]))
+                if baseline and result["makespan_ms"] else None,
                 objective=dict(max_imbalance=str(best_key[0]), total_imbalance=str(best_key[1]),
-                               certified_max_lower_bound=str(best_key[0] if not truncated else Fraction(0))),
+                               certified_max_lower_bound=str(best[0][0] if not truncated else Fraction(0))),
                 deltas=deltas, nodes=nodes, search_complete=not truncated, within_tolerance=relaxed,
                 limiting_groups=sorted(choice, key=lambda group: (-sum(
                     units[key]["costs"][choice[group]]["work_ms"] for key in groups[group]), group))[:5],

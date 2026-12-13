@@ -30,6 +30,8 @@ def child_views(plan, public, registration):
         views[side] = [(index, grid[index]) for index in positions]
     require(sorted(index for view in views.values() for index, _ in view) == list(range(len(grid))),
             "side views overlap or omit original grid positions")
+    require(plan["paired_mode"] != "two-host-candidate" or all(views.values()),
+            "split capture needs two nonempty side views; request whole-study capture on an eligible installation")
     return grid, views
 
 

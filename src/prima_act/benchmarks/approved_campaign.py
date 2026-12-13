@@ -187,6 +187,8 @@ def named_admission(operation, approved_seconds, requested_seconds, *, entered_n
 
 def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=None, deadline=None, minimum_free=None,
         resource_estimate=None):
+    from .split_progress import publish
+
     require(1 < seconds <= plan["wall_seconds"], "requested time exceeds the independently approved wall cap")
     end = parent_deadline(entered + seconds * NS)
     deadline = min(end, deadline) if deadline is not None else end
@@ -254,6 +256,7 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
             code = 3
         else:
             dispatched = True
+            publish("capturing")
             code = launch(plan["argv"], stop, out / "operation.log", clock=clock, cwd=root, usage=usage, env=env,
                           cancelled=(out / "stop.request").is_file)
     except (OSError, ValueError) as failure:
@@ -268,6 +271,7 @@ def run(entered, root, out, plan, seconds, *, clock, launch=run_owned, anchor=No
     files = diagnostics = None
     if cleaned:
         try:
+            publish("audit")
             files = inventory(out / "evidence") if dispatched else {}
             diagnostics = diagnostic_inventory(out)
             if result == 0 and not files:

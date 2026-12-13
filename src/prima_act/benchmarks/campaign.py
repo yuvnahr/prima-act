@@ -1349,8 +1349,8 @@ def merge_identity(root):
         return None
 
 
-def merge_qualification(root, runs, pins):
-    require(len(runs) == len(pins) >= 2 and len(set(pins)) == len(pins),
+def merge_qualification(root, runs, pins, *, allow_single=False):
+    require(len(runs) == len(pins) >= (1 if allow_single else 2) and len(set(pins)) == len(pins),
             "qualification merge requires distinct sessions and their independently retained status digests")
     identity = None
     sessions, accepted = [], {}
@@ -1487,6 +1487,8 @@ def verify_feasibility(root, build_path, trusted_build, runs, pins, native):
 
 
 def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_ns, launch=run_owned, watchdog=None):
+    from .split_progress import publish
+
     attempt = watchdog["qualification"] if watchdog else {}
     spent = attempt.get("prior_elapsed_ns", 0)
     original = attempt.get("original_budget_seconds", budget)
@@ -1640,6 +1642,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
                 else:
                     env.pop(PARTITION_STORAGE, None)
                 try:
+                    publish("capturing")
                     result = launch(command, start + work_ns, out / f"stage-{index:02}.log", clock=clock, cwd=checkout,
                                     env=env, usage=usage, cancelled=active_stop.exists)
                     row.update(exit_code=result, resources=usage)

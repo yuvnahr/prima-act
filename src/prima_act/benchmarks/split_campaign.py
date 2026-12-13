@@ -7,30 +7,36 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from time import monotonic
+from tempfile import TemporaryDirectory
+from time import monotonic, monotonic_ns, sleep
 
 from ..project import project_root
 from ..wire import encode, read_json, require
 from . import approved_campaign, campaign, datasets
 from .data import file_hash, write_json
-from .local_preflight import storage_probe
+from .local_preflight import require_storage, storage_probe, storage_volumes
 from .named_custody import path_pin
 from .paired_inventory import path_pair
 from .paired_registration import host_identity, installation_sha256
 from .paired_study import study_lock
+from .quick_process import NS, PARENT_STOP, parent_deadline, provider_deadline
+from .resource_profile import destinations, observed_resources
 from .split_balance import SIDES
-from .split_inventory import build, hash_json, load_plan, pin, source_state
+from .split_display import AttemptDisplay, Display, active_snapshot, display_folder, table_lines, timetable
+from .split_inventory import EXECUTION_CONTRACT, build, hash_json, load_plan, pin, source_state
 from .split_paired import CONTEXT, capture_key, capture_terms
-from .split_receipts import Reservations, allocation, assigned, binding, initialize_reservations, pinned, reconcile
+from .split_progress import CHANNEL, replace
+from .split_receipts import (Reservations, allocation, assigned, binding, canonical_work, initialize_reservations, pinned,
+                             reconcile, side_receipt)
 
 
 LEGACY = {"Inventory", "Plan", "Request", "InitializeAnchor", "Run", "Status", "Stop", "Verify", "Resume",
           "CloseAndScore", "Export", "Reproduce", "Merge"}
-EXTRA = {"BuildSplit", "Prepare", "Reconcile"}
+EXTRA = {"BuildSplit", "Prepare", "ResolveOrphan", "SealSide", "Reconcile"}
 PATHS = {"Config", "RunPath", "Destination", "Bundle", "ControllerPython", "SplitPlan", "SideConfig",
          "PeerReceipt", "SplitInputs", "PublicSchedule", "Registration", "CaptureClosure", "SessionPath", "ObservationPath",
-         "CaptureArchive", "Truth", "RestrictedDestination"}
-SWITCHES = {"EnableFiveHour", "EnableFinalMeasurement", "DownloadAssets"}
+         "CaptureArchive", "VerificationArchive", "Truth", "RestrictedDestination"}
+SWITCHES = {"EnableFiveHour", "EnableFinalMeasurement", "DownloadAssets", "Watch", "FullTimetable"}
 ORIGINAL = {"Mode", "Profile", "Config", "RunPath", "Phase", "Destination", "Bundle", "TrustedDigest",
             "StorageBytes", "ControllerPython", "Route", "SessionPath", "SessionDigest", "Operation",
             "BudgetSeconds", "EnableFiveHour", "EnableFinalMeasurement"}
@@ -59,16 +65,48 @@ def emit(result, destination=None):
     return 0
 
 
-def original(root, powershell, kwargs, context=None):
+def original(root, powershell, kwargs, context=None, *, measured=False, progress=None, deadline=None):
     command = b64encode(CHILD.encode("utf-16le")).decode("ascii")
     arguments = kwargs | {"ControllerPython": sys.executable}
     payload = b64encode(encode(dict(launcher=str(root / "Run-PrimaAct.ps1"), bound=arguments))).decode("ascii")
     env = os.environ | {"PRIMA_SPLIT_CHILD": payload}
     env.pop(CONTEXT, None)
+    env.pop(CHANNEL, None)
     if context:
         env[CONTEXT] = encode(context).decode("utf-8")
-    return subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
-                          env=env, check=False).returncode
+    argv = [powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", command]
+    if not measured:
+        return subprocess.run(argv, env=env, check=False).returncode
+    env["PYTHONIOENCODING"] = "utf-8"
+    if progress is not None:
+        env[CHANNEL] = str(progress)
+    if deadline is not None:
+        env[PARENT_STOP] = str(deadline)
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    with subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags) as child:
+        cancelled = False
+        while True:
+            try:
+                if cancelled:
+                    request_stop(kwargs)
+                return child.wait(timeout=1 if cancelled else None)
+            except KeyboardInterrupt:
+                cancelled = True
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def request_stop(child):
+    out = Path(child["RunPath"])
+    try:
+        if child.get("Phase") == "D" and not child.get("Operation"):
+            from .paired_study import request_study_stop
+
+            request_study_stop(out)
+        elif (out / "status.json").is_file():
+            (out / "stop.request").touch(exist_ok=True)
+    except (OSError, ValueError):
+        pass
 
 
 def owned(plan, side, key):
@@ -76,7 +114,7 @@ def owned(plan, side, key):
     unit = plan["units"][key]
     require(not unit["alias"], f"{unit['label']} shares the execution receipt for {unit['alias']}")
     if not unit["route"] and unit["phase"] == "D" and "component" in unit["coordinates"]:
-        owner = unit["ownership_id"] if plan["paired_mode"] == "whole" else capture_key(plan, side)
+        owner = capture_key(plan, side)
         require(key == owner, f"use the single Phase D capture selection {owner}")
     return unit
 
@@ -161,9 +199,14 @@ def verify_host(root, plan, side, local, config):
     require(hash_json(runtime) == profile["runtime_sha256"], "runtime differs from the shared equivalent profile")
 
 
-def prepare(plan, side, local, *, download, seconds):
+def prepare(plan, side, local, *, download, seconds, work=None):
     keys = plan["feasibility"].get("forecast", {}).get("hosts", {}).get(side, {}).get("assets")
     require(keys is not None, "assigned asset list needs a feasible cost and ownership plan")
+    if work is not None:
+        selected = [work]
+        if "component" in plan["units"][work]["coordinates"]:
+            selected = [key for key in assigned(plan, side) if "component" in plan["units"][key]["coordinates"]]
+        keys = sorted(set(plan["profiles"][side]["common_assets"]).union(*(plan["units"][key]["assets"] for key in selected)))
     material = local.get("assets", {})
     sources = local.get("sources", {})
     catalog = datasets.sources()
@@ -178,6 +221,9 @@ def prepare(plan, side, local, *, download, seconds):
         require(not declared.is_symlink() and not declared.is_junction(), "asset mapping cannot point to a symbolic link")
         target = declared.resolve()
         if not target.exists() and download:
+            if key in plan["profiles"][side]["cache"]:
+                results[key] = "verified cache assumption failed; re-admit acquisition first"
+                continue
             source = sources.get(key)
             require(asset["kind"] == "public-data" and source in catalog
                     and (source.endswith("/chunks.parquet") or source.endswith("/README.md")),
@@ -189,6 +235,7 @@ def prepare(plan, side, local, *, download, seconds):
             storage_probe(target.parent, asset["download_bytes"])
             # Check SHA-256 before using the final assigned location, even for upstream Git blob pins.
             staging = target.with_name(target.name + "." + key + ".staging")
+            require(not staging.exists(), "previous staging attempt requires custody and network accounting review")
             datasets.fetch(staging, url, method, upstream, max_bytes=asset["download_bytes"], deadline=start + seconds)
             require(file_hash(staging) == key, "download SHA-256 differs from the assigned asset")
             try:
@@ -253,7 +300,7 @@ def gpu_lock(host):
         kernel.CloseHandle(handle)
 
 
-def scoped_qualification(root, unit, settings, out, seconds, child):
+def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=False):
     coords = unit["coordinates"]
     if "stress_level" in coords:
         require(settings.get("certificate_stress_indices") == [coords["stress_level"]],
@@ -262,14 +309,24 @@ def scoped_qualification(root, unit, settings, out, seconds, child):
         sweep = settings.get("beir_sweep", {})
         require(sweep.get("protocol") == coords["timing_protocol"] and sweep.get("corpora") == [coords["corpus"]],
                 "configure the exact owned BEIR corpus and timing protocol")
-    preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"])
+    if unit["route"] == campaign.BEIR_WIRE:
+        require(settings.get("beir_wire_corpora", unit["variants"]["corpus"]) == unit["variants"]["corpus"],
+                "wire parity must retain the registered all-corpus workload")
+    preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"], inspect_host=dispatch)
     row = next(item for item in preview["rows"] if item["route"] == unit["route"])
     require(unit["route"] in preview["execution_order"] and row.get("command"), "owned route is deferred or lacks valid local inputs")
-    return hash_json(row["command"])
+    if not dispatch:
+        return hash_json(row["command"])
+    require(unit["route"] in preview["launch_ready_order"] and preview["launch_readiness"] != "BLOCKED",
+            "owned qualification needs its exact current resource profile")
+    return hash_json(row["command"]), row["admission"].get("resource_estimates", ()), (
+        preview["presently_executable_seconds"] + preview["dispatch_headroom_seconds"]
+        + preview["finalization_reserve_seconds"]) * NS
 
 
-def phase_evidence(local, plan, side, phase):
-    receipt = local.get("phase_receipts", {}).get(phase)
+def phase_evidence(local, plan, side, phase, *, references=None):
+    references = local.get("phase_receipts", {}) if references is None else references
+    receipt = references.get(phase)
     require(receipt and receipt.keys() == {"path", "sha256"}, f"waiting for independently pinned local Phase {phase} verification")
     report = pinned(local["_base"] / receipt["path"], receipt["sha256"])
     identity = (report["source_and_platform"] if phase == "A" else report["qualification"]["source_and_platform"])
@@ -277,30 +334,104 @@ def phase_evidence(local, plan, side, phase):
             and identity["host_sha256"] == plan["profiles"][side]["campaign_host_sha256"]
             and identity["revision"] == plan["source"]["revision"] and identity["tree"] == plan["source"]["tree"],
             "local phase receipt has a substituted host, source or verdict")
+    if phase == "A":
+        require(report.get("compact_release_sha256") == campaign.RELEASE_PIN
+                and all(pin(report.get(field)) for field in ("native_library_sha256", "requirements_dev_sha256")),
+                "Phase A lacks the verified build and release assets")
+    else:
+        prior = phase_evidence(local, plan, side, "A", references=references)
+        qualification = report["qualification"]
+        accepted = qualification["merged_evidence"]
+        require(report.get("phase_a_sha256") == prior and identity.get("roster_sha256") == plan["inventory"]["roster_sha256"],
+                "Phase B does not bind this host's verified Phase A and frozen roster")
+        valid = campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}
+        required = [plan["units"][key] for key in assigned(plan, side)
+                    if plan["units"][key]["route"] and plan["units"][key]["phase"] == "B"]
+        require(accepted and all(accepted.get(row["route"], {}).get("status") in valid for row in required),
+                "Phase B lacks audited receipts for the assigned development work")
+        for row in required:
+            coords = row["coordinates"]
+            if not coords:
+                continue
+            evidence = accepted[row["route"]]
+            variants = [part["tested_variant"] for part in evidence.get("parts", [evidence])]
+            if "stress_level" in coords:
+                require(any(coords["stress_level"] in variant.get("stress_indices", ()) for variant in variants),
+                        "Phase B is missing an assigned stress level")
+            if "timing_protocol" in coords:
+                require(any(coords["corpus"] in variant.get("corpora", ()) and
+                            coords["timing_protocol"] == variant.get("protocol") for variant in variants),
+                        "Phase B is missing an assigned BEIR corpus and protocol")
+    return receipt["sha256"]
 
 
 def require_dependencies(plan, local, side, unit, ledger, peer_path):
     peer = "B" if side == "A" else "A"
-    labels = {row["label"]: key for key, row in plan["units"].items()}
+    canonical = canonical_work(plan)
+    peer_receipt = None
     for dep in unit["depends"]:
         info = plan["units"][dep]
         if info["label"] in {"verify:A", "verify:B", "eligibility:C"}:
             continue  # Verified by the original phase and design checks before reservation.
-        key = labels[info["alias"]] if info["alias"] else dep
+        key = canonical[dep]
         if key in assigned(plan, side):
             row = ledger.latest.get(key, {})
             require(row.get("kind") == "terminal" and row["state"] == "complete",
                     f"waiting for the original verified local receipt for {info['label']}")
+            verified_pin = row["evidence_sha256"]
         else:
             require(peer_path and local.get("peer_sha256"), f"waiting for the independently pinned peer receipt for {info['label']}")
-            peer_receipt = pinned(peer_path, local["peer_sha256"])
+            if peer_receipt is None:
+                peer_receipt = side_receipt(plan, peer, peer_path, local["peer_sha256"])
+                require(peer_receipt["schema"] == 2 or plan["synthetic"], "peer prerequisite needs a verified side archive")
             record = peer_receipt["evidence"].get(key, {})
             require(peer_receipt["binding"] == binding(plan, peer) and key in assigned(plan, peer)
                     and record.get("state") == "complete" and pin(record.get("verification_sha256")),
                     f"peer receipt does not verify the allocated prerequisite {info['label']}")
+            verified_pin = record["verification_sha256"]
+        if info["operation"] == "protected-calibration":
+            ref = local.get("availability", {}).get("calibration_decision")
+            require(ref and ref.keys() == {"path", "sha256"}, "waiting for an independently pinned calibration decision")
+            require(pinned(local["_base"] / ref["path"], ref["sha256"]) == dict(
+                schema=1, kind="protected-calibration-accepted", plan=plan["digest"],
+                calibration_sha256=verified_pin, registration_sha256=plan["paired"]["registration_sha256"]),
+                "calibration decision differs from the verified result or frozen registration")
+
+
+def paired_evidence(root, plan, side, settings, out, *, before=False):
+    from .paired_study import study_grid, verify_execution
+    from .research_assurance import open_attestation
+
+    paired = settings["paired"]
+    public, registration = (read_json(paired[name].read_bytes()) for name in ("public", "registration"))
+    require(hash_json(public) == plan["paired"]["public_sha256"]
+            and hash_json(registration) == plan["paired"]["registration_sha256"],
+            "paired execution differs from the frozen registration or schedule")
+    approval = paired["study_attestation_sha256"]
+    attested, _ = open_attestation(paired["study_attestation"], approval, plan["source"]["revision"])
+    action = attested["plan"]["operations"]["paired-study"]
+    split = None
+    if plan["paired_mode"] == "two-host-candidate":
+        split = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
+                              wall_seconds=action["two_host"]["wall_seconds"])
+        require(split[1] == action["two_host"], "paired operation approval differs from the child grid and bindings")
+    grid = split[0] if split else study_grid(public, registration)
+    head = paired["execution_anchor_sha256"]
+    anchor = paired["execution_anchor"]
+    if not before:
+        history = sorted(anchor.glob("*.json"))
+        require(history and any(file_hash(path) == head for path in history),
+                "terminal capture does not extend the independently pinned paired checkpoint")
+        head = file_hash(history[-1])
+    report = verify_execution(public, registration, out, approval, anchor, head, split=split)
+    if before:
+        require(not report["scoring_closed"] and report["status"] != "complete", "paired work is complete or closed")
+    return grid, report
 
 
 def execute(root, powershell, plan, side, key, unit, args, child, local):
+    entered = monotonic_ns()
+    require(plan.get("execution_contract") == EXECUTION_CONTRACT, "rebuild and reapprove the split for the current execution contract")
     require(not plan["gates"], "launch pending: " + ", ".join(plan["gates"]))
     out, custody, operations, eligibility_pin = approval_path(local, plan, side)
     require(key in operations, "waiting for an independently approved exact operation allocation")
@@ -313,18 +444,26 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     verify_host(root, plan, side, local, child["Config"])
     settings = campaign.config(Path(child["Config"]))
     check_time(plan["profiles"][side], settings, seconds)
-    storage_probe(plan_out, max(settings.get("minimum_output_free_bytes", 1),
-                               plan["feasibility"]["forecast"]["hosts"][side]["peak_bytes"]))
-    require(prepare(plan, side, local, download=False, seconds=seconds)["ready"], "assigned assets are missing or differ")
+    require(prepare(plan, side, local, download=False, seconds=seconds, work=key)["ready"], "assigned assets are missing or differ")
+    stop = provider_deadline(settings["provider_stop_utc"], monotonic_ns)
+    deadline = parent_deadline(min(entered + seconds * NS, stop))
+    floor = settings.get("minimum_output_free_bytes", 1)
+    resources = ()
+    required_ns = 0
     if unit["phase"] != "A":
         phase_evidence(local, plan, side, "A")
     if child["Profile"] == campaign.FINAL:
         require(child.get("EnableFinalMeasurement"), "provide explicit -EnableFinalMeasurement after independent approval")
-        phase_evidence(local, plan, side, "B")
-        receipt = local.get("availability", {}).get("eligibility")
+        local_b = phase_evidence(local, plan, side, "B")
+        peer = "B" if side == "A" else "A"
+        availability = local.get("availability", {})
+        require(availability.get("peer_phases"), "waiting for the peer's independently retained Phase A and B reports")
+        peer_b = phase_evidence(local, plan, peer, "B", references=availability["peer_phases"])
+        receipt = availability.get("eligibility")
         require(receipt, "waiting for the independently issued eligibility decision")
         decision = pinned(local["_base"] / receipt, eligibility_pin)
-        require(decision == dict(schema=1, kind="eligibility-accepted", plan=plan["digest"],
+        require(decision == dict(schema=2, kind="eligibility-accepted", plan=plan["digest"],
+                                 phase_b_sha256={side: local_b, peer: peer_b},
                                  registration_sha256=plan["paired"]["registration_sha256"]),
                 "independent eligibility decision differs from the split design")
     elif seconds > 900:
@@ -337,9 +476,21 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                                                 plan_out, campaign.merge_identity(root))
         operation_sha = hash_json(admission)
         require(seconds <= admission["wall_seconds"], "named operation exceeds approved wall reservation")
+        profiles, _ = campaign.resource_evidence(settings)
+        anchor = approved_campaign.operation_anchor(configured[unit["operation"]], plan_out)
+        _, cap = approved_campaign.named_allowance(admission["wall_seconds"])
+        resources = [observed_resources(profiles, unit["operation"], identity=campaign.merge_identity(root),
+                     workload=dict(phase=unit["phase"], operation=unit["operation"]),
+                     inputs={"attestation_sha256": admission["attestation_sha256"]},
+                     paths=destinations(plan_out, admission["argv"], custody=anchor), cap_ns=cap)]
+        wall = approved_campaign.named_admission(unit["operation"], admission["wall_seconds"], seconds,
+                                                 entered_ns=entered, now_ns=monotonic_ns(), stop_ns=deadline)
+        require(wall["admitted"], "named operation cannot fit before the effective stop")
+        required_ns = wall["required_ns"]
     elif unit["route"]:
         preview_child = child | {"Route": ["B01" if unit["route"] == "B00" else unit["route"]]}
-        operation_sha = scoped_qualification(root, unit, settings, plan_out, seconds, preview_child)
+        operation_sha, resources, required_ns = scoped_qualification(root, unit, settings, plan_out, seconds,
+                                                                   preview_child, dispatch=True)
     else:
         require(unit["phase"] == "D", "no approved capture adapter")
         context = paired_context(plan, side, args)
@@ -348,52 +499,167 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
 
         _, parsed = parse_operation(argv[3:])
         operation_sha = hash_json(protected_operation_binding(parsed, root, split=context is not None))
+        grid, _ = paired_evidence(root, plan, side, settings, plan_out, before=True)
+        from .paired_study import block_allowance_ns, paired_admission
+        from .models import CALLBACK_SECONDS
+
+        profiles, _ = campaign.resource_evidence(settings)
+        registration = read_json(settings["paired"]["registration"].read_bytes())
+        reserve = min(600 * NS, max(2 * NS, seconds * NS // 10))
+        pending = grid
+        if args["Mode"] == "Resume":
+            from .paired_study import completed_cells
+
+            captured = {spec["key"] for spec, _ in completed_cells(plan_out, grid)}
+            pending = [spec for spec in grid if spec["key"] not in captured]
+        require(pending, "no pending registered paired work")
+        floor = max(floor, registration["execution"]["minimum_output_free_bytes"])
+        for block in dict.fromkeys(spec["block"] for spec in pending):
+            specs = [spec for spec in pending if spec["block"] == block]
+            resources = (*resources, observed_resources(
+                profiles, f"paired-study/{block}", identity=registration["host"], workload=specs,
+                inputs=dict(registration_sha256=hash_json(registration)),
+                paths=destinations(plan_out, (), custody=settings["paired"]["execution_anchor"]),
+                cap_ns=seconds * NS - reserve, safety_floor_ns=block_allowance_ns(specs)))
+        startup = CALLBACK_SECONDS * NS
+        first = resources[0]
+        require(first.get("predicted_work_after_startup_ns") is not None,
+                "paired resource profile needs a separate cold startup measurement")
+        wall = paired_admission(pending, now_ns=monotonic_ns(), authorized_stop_ns=entered + seconds * NS,
+                                stop_ns=deadline, reserve_ns=reserve, startup_ns=startup,
+                                cold_upper_ns=max(first["predicted_ns"], startup + first["predicted_work_after_startup_ns"]))
+        require(wall["admitted"], "the next entire paired block cannot fit before the effective stop")
+        required_ns = wall["required_ns"]
     require(terms["operation_sha256"] == operation_sha, "original operation bytes differ from the custodian's allocation")
+    require(all(item["reason_code"] == "priced" for item in resources), "missing or stale exact resource profile")
+    locations = [(role, Path(path), size) for item in resources for role, path, size in item["required_incremental_bytes"]]
+    if not locations:
+        locations = [("output", plan_out, 0)]
+    require_storage(storage_volumes(locations, output_floor=floor, probe=True))
     identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
     plan_out.parent.mkdir(parents=True, exist_ok=True)
     with gpu_lock(plan["profiles"][side]["identity_sha256"]), study_lock(custody):
         ledger = Reservations(custody, identity, local["head_sha256"])
         require_dependencies(plan, local, side, unit, ledger, args.get("PeerReceipt"))
-        spent = sum(record["budget_ms"] for record in ledger.attempts.values())
-        require(spent + 1000 * seconds <= plan["profiles"][side]["reservation_ms"], "external cumulative reservation is exhausted")
+        spent = sum(record.get("charged_ms", record["budget_ms"]) for record in ledger.attempts.values())
+        profile = plan["profiles"][side]
+        require(spent + 1000 * seconds <= profile["reservation_ms"], "external cumulative reservation is exhausted")
+        billed = max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(profile["start_utc"])).total_seconds() * 1000))
+        billed += 1000 * seconds + profile["shutdown_ms"]
+        require(billed <= profile["wall_ms"] and billed * profile["rate_micros_per_hour"] <= profile["budget_micros"] * 3_600_000,
+                "requested dispatch and shutdown exceed this account's authorized wall or spend")
         resume = args["Mode"] == "Resume"
         prior = ledger.latest.get(key)
         require(not resume or prior and prior["evidence_sha256"] and prior["evidence_sha256"] == child.get("TrustedDigest"),
                 "resume requires the independently retained prior watchdog or execution checkpoint")
+        require_storage(storage_volumes(locations, output_floor=floor))
+        require(monotonic_ns() + required_ns <= deadline, "admission expired before the outer reservation")
         start = ledger.start(key, seconds, resume)
-        emit(dict(state="reserved", work=key, attempt=start["attempt"], head_sha256=ledger.head))
-        sys.stdout.flush()
-        code = original(root, powershell, child, None if context is None else context | {"head_sha256": ledger.head})
-        status_file = plan_out / "status.json"
-        result = "failed"
-        evidence = file_hash(status_file) if status_file.is_file() else None
+        observer = None
+        result = "unresolved"
         try:
-            if code in {0, 3} and unit["route"] and evidence:
-                verified = campaign.verify_qualification(root, plan_out, evidence)
-                row = next(row for row in verified["rows"] if row["route"] == unit["route"])
-                if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
+            try:
+                folder = display_folder(out, custody, side)
+                folder.mkdir(exist_ok=True)
+                observer = AttemptDisplay(plan, side, key, start, ledger.latest, folder,
+                                          Display(args.get("ProgressMode", "Auto")), seconds)
+                observer.thread.start()
+            except (OSError, RuntimeError, ValueError):
+                observer = None
+            emit(dict(state="reserved", work=key, attempt=start["attempt"], head_sha256=ledger.head))
+            sys.stdout.flush()
+            code = original(root, powershell, child, None if context is None else context | {"head_sha256": ledger.head},
+                            measured=True, progress=observer.path if observer else None, deadline=deadline)
+            result, evidence, elapsed_ms = terminal_result(root, plan_out, unit, code, child)
+            if unit["phase"] == "D" and code == 0 and evidence:
+                _, report = paired_evidence(root, plan, side, settings, plan_out)
+                if report["status"] == "complete":
+                    evidence = file_hash(plan_out / "measurement.json")
                     result = "complete"
-            elif code == 0 and unit["operation"] and evidence:
-                terminal = approved_campaign.verify(plan_out, unit["phase"], evidence, require_watchdog=True)
-                if terminal["exit_code"] == 0 and terminal["operation"] == unit["operation"]:
-                    result = "complete"
-            elif code == 0 and unit["phase"] == "D":
-                evidence = file_hash(plan_out / "measurement.json")
-                result = "complete"
-            elif code == 124:
-                result = "interrupted"
-                evidence = None
-                receipts = list(plan_out.with_name(plan_out.name + ".watchdog").glob("*.json"))
-                if receipts:
-                    latest = max(receipts, key=lambda path: path.stat().st_mtime_ns)
-                    record = read_json(latest.read_bytes())
-                    if record.get("process_tree", {}).get("remaining_job_processes") == 0:
-                        evidence = file_hash(latest)
-        finally:
             ledger.append("terminal", work=key, attempt=start["attempt"], state=result, budget_ms=1000 * seconds,
-                          evidence_sha256=evidence, returncode=code)
-        emit(dict(state=result, work=key, head_sha256=ledger.head, exit_code=code))
-        return code
+                          evidence_sha256=evidence, returncode=code, elapsed_ms=elapsed_ms,
+                          charged_ms=min(elapsed_ms, 1000 * seconds) if elapsed_ms is not None and result != "unresolved"
+                          else 1000 * seconds)
+            emit(dict(state=result, work=key, head_sha256=ledger.head, exit_code=code))
+            return code
+        finally:
+            if observer:
+                observer.finish(result if ledger.latest[key]["kind"] == "terminal" else "unresolved", ledger.latest)
+
+
+def terminal_result(root, out, unit, code, child):
+    status = out / "status.json"
+    evidence = file_hash(status) if status.is_file() else None
+    previous = child.get("TrustedDigest")
+    receipts = []
+    for path in out.with_name(out.name + ".watchdog").glob("*.json"):
+        record = read_json(path.read_bytes())
+        if (record.get("state") in {"exited", "hard-deadline"} and 0 <= record.get("elapsed_ns", -1) <= record["budget_seconds"] * NS
+                and record.get("process_tree", {}).get("remaining_job_processes") == 0
+                and (not unit["route"] or record.get("qualification", {}).get("previous_sha256") == previous)):
+            receipts.append((path, record))
+    if len(receipts) != 1:
+        return "unresolved", None, None
+    watchdog, record = receipts[0]
+    elapsed = (record["elapsed_ns"] + 999_999) // 1_000_000
+    if code == 124:
+        return "interrupted", file_hash(watchdog), elapsed
+    if record["state"] != "exited" or record["exit_code"] != code:
+        return "unresolved", file_hash(watchdog), elapsed
+    try:
+        if code in {0, 3} and unit["route"] and evidence and record.get("status_sha256") == evidence:
+            if record.get("qualification"):
+                from .campaign_watchdog import qualification_history
+
+                qualification_history(watchdog.parent, file_hash(watchdog))
+            verified = campaign.verify_qualification(root, out, evidence)
+            row = next(row for row in verified["rows"] if row["route"] == unit["route"])
+            if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
+                return "complete", evidence, elapsed
+            if code == 3 and row["status"] in {"BLOCKED", "NOT_RUN", "OMITTED_BUDGET"} and "resources" not in row:
+                return "deferred", evidence, elapsed
+        elif unit["operation"] and evidence and code in {0, 3}:
+            terminal = approved_campaign.verify(out, unit["phase"], evidence, require_watchdog=True)
+            if terminal["exit_code"] == 0 and terminal["operation"] == unit["operation"]:
+                return "complete", evidence, elapsed
+    except (OSError, ValueError, KeyError, StopIteration):
+        return "failed", file_hash(watchdog), elapsed
+    return ("unresolved" if code in {0, 3} else "failed"), file_hash(watchdog), elapsed
+
+
+def resolve_orphan(root, plan, side, key, local, args):
+    unit = owned(plan, side, key)
+    require(plan.get("execution_contract") == EXECUTION_CONTRACT and args.get("Config") and args.get("Bundle")
+            and args.get("TrustedDigest"), "orphan resolution needs the exact side config and independently approved decision")
+    out, custody, operations, _ = approval_path(local, plan, side)
+    require(key in operations and config_digest(args["Config"]) == operations[key]["config_sha256"],
+            "orphan resolution cannot change the original allocated inputs")
+    verify_host(root, plan, side, local, args["Config"])
+    require(Path(args["RunPath"]).resolve() == out / key, "orphan resolution applies only to the allocated side work directory")
+    decision = pinned(args["Bundle"], args["TrustedDigest"])
+    identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+    with gpu_lock(identity["host"]), study_lock(custody):
+        ledger = Reservations(custody, identity, local["head_sha256"])
+        start = ledger.latest.get(key, {})
+        require(start.get("kind") == "start" and decision == dict(schema=1, kind="split-orphan-resolution",
+                binding=binding(plan, side), work=key, attempt=start["attempt"], head_sha256=ledger.head,
+                watchdog_sha256=decision.get("watchdog_sha256")) and pin(decision.get("watchdog_sha256")),
+                "orphan decision does not bind the active attempt and current independent head")
+        watchdog = [path for path in (out / f"{key}.watchdog").glob("*.json")
+                    if not path.is_symlink() and not path.is_junction() and file_hash(path) == decision["watchdog_sha256"]]
+        require(len(watchdog) == 1, "orphan cleanup lacks its independently retained original watchdog")
+        proof = pinned(watchdog[0], decision["watchdog_sha256"])
+        require(proof["state"] in {"exited", "hard-deadline"} and proof["process_tree"]["remaining_job_processes"] == 0,
+                "orphan process cleanup is unresolved")
+        code = 124 if proof["state"] == "hard-deadline" else proof["exit_code"]
+        state, evidence, elapsed = terminal_result(root, out / key, unit, code, {
+            "TrustedDigest": proof.get("qualification", {}).get("previous_sha256")
+        })
+        require(elapsed is not None, "cleanup does not match the original bounded attempt")
+        ledger.append("terminal", work=key, attempt=start["attempt"], state=state, budget_ms=start["budget_ms"],
+                      elapsed_ms=elapsed, charged_ms=start["budget_ms"], evidence_sha256=evidence, returncode=code,
+                      recovery_sha256=args["TrustedDigest"])
+        return emit(dict(state=state, work=key, head_sha256=ledger.head, original_exit_code=code), args.get("Destination"))
 
 
 def args_namespace(child):
@@ -409,15 +675,203 @@ def paired_context(plan, side, args):
     return None
 
 
+def show_table(plan, side, args, latest=None):
+    view = timetable(plan, side, latest)
+    display = Display(args.get("ProgressMode", "Auto"))
+    try:
+        display.write(table_lines(view, compact=not args.get("FullTimetable")))
+    finally:
+        display.close()
+    return view
+
+
+def inspect_queue(plan, side, args, local):
+    display = Display(args.get("ProgressMode", "Auto"))
+    ledger, folder = None, None
+    view, active = timetable(plan, side), None
+    try:
+        try:
+            out, custody, _, _ = approval_path(local, plan, side)
+            identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+            ledger = Reservations(custody, identity, local["head_sha256"], observe=True)
+            folder = display_folder(out, custody, side)
+        except (OSError, ValueError, KeyError):
+            pass
+        while True:
+            active = active_snapshot(folder, plan, side, ledger.latest) if folder else None
+            view = timetable(plan, side, ledger.latest if ledger else None, active)
+            if not args.get("Watch"):
+                display.write(table_lines(view, compact=not args.get("FullTimetable")))
+                break
+            display.render(view)
+            sleep(1)
+            if ledger:
+                try:
+                    ledger.refresh()
+                except (OSError, ValueError, KeyError):
+                    ledger, folder = None, None
+    except KeyboardInterrupt:
+        pass
+    finally:
+        display.close()
+    queue = plan["feasibility"].get("forecast", {}).get("hosts", {}).get(side, {}).get("queue", [])
+    selected = next((row for row in view["rows"] if row["work"] == args.get("WorkId")), None)
+    waiting = None
+    if folder:
+        try:
+            candidate = read_json((folder / "queue.json").read_bytes())
+            if candidate["binding"] == binding(plan, side) and candidate["head_sha256"] == ledger.head:
+                waiting = candidate
+        except (OSError, ValueError, KeyError):
+            pass
+    return emit(dict(binding=binding(plan, side), state=selected["state"] if selected else
+                     "running" if active else "waiting" if waiting else "finished" if view["total"] is not None
+                     and not view["outstanding"] else "queue",
+                     queue=queue, timetable=view, gates=plan["gates"], waiting=waiting,
+                     head_sha256=ledger.head if ledger else None,
+                     independently_retained=bool(ledger and ledger.head == local["head_sha256"])),
+                args.get("Destination"))
+
+
+def run_queue(root, powershell, side, args, plan, local, started):
+    view = show_table(plan, side, args)
+    units = plan["units"]
+    queue = [row["work"] for row in sorted((row for row in view["rows"] if row["timed"]), key=lambda row: row["number"])]
+    requested = set(args.get("Route", ()))
+    if requested:
+        require(len(requested) == len(args["Route"]) and requested <= {units[work]["route"] for work in assigned(plan, side)},
+                "queue contains a duplicate or unowned route")
+        if "B01" in requested:
+            requested.add("B00")
+    queue = [key for key in queue if (not requested or units[key]["route"] in requested)
+             and args.get("Phase") in {None, units[key]["phase"]}
+             and args.get("Operation") in {None, units[key]["operation"]}
+             and args.get("Profile") in {None, campaign.QUALIFICATION if units[key]["route"] else campaign.FINAL}]
+    end = started + args.get("BudgetSeconds", campaign.FIVE_HOURS) * NS
+    ledger = None
+    waiting = list(plan["gates"])
+    next_key = None
+    folder = None
+    last_code = 0
+    if not waiting and args.get("Config"):
+        out, custody, operations, _ = approval_path(local, plan, side)
+        identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+        try:
+            folder = display_folder(out, custody, side)
+        except ValueError:
+            pass
+        while True:
+            ledger = Reservations(custody, identity, local["head_sha256"], observe=True)
+            pending = [key for key in queue if ledger.latest.get(key, {}).get("state") != "complete"]
+            if not pending:
+                return emit(dict(binding=binding(plan, side), state="finished", timetable=timetable(plan, side, ledger.latest)),
+                            args.get("Destination")) or last_code
+            next_key = pending[0]
+            if ledger.head != local["head_sha256"]:
+                waiting = ["custodian must independently retain the current side head and update the side config"]
+                break
+            if any(row.get("state") != "complete" for row in ledger.latest.values()):
+                waiting = ["reconcile the incomplete or unresolved local attempt before advancing this queue"]
+                break
+            remaining = (end - monotonic_ns()) // NS
+            if remaining < 1:
+                waiting = ["invocation budget elapsed before dispatch"]
+                break
+            waiting = []
+            key = None
+            config_sha = config_digest(args["Config"])
+            for candidate in pending:
+                unit = units[candidate]
+                if candidate not in operations or operations[candidate]["config_sha256"] != config_sha:
+                    waiting.append(f"{unit['label']}: exact config and independent operation allocation")
+                    continue
+                if (not unit["route"] and not args.get("EnableFinalMeasurement") or unit["route"]
+                        and operations[candidate]["max_seconds"] > 900 and not args.get("EnableFiveHour")):
+                    waiting.append(f"{unit['label']}: explicit owner enablement missing")
+                    continue
+                try:
+                    require_dependencies(plan, local, side, unit, ledger, args.get("PeerReceipt"))
+                    if unit["phase"] != "A":
+                        phase_evidence(local, plan, side, "A")
+                except (OSError, ValueError, KeyError) as error:
+                    waiting.append(f"{unit['label']}: {error}" if isinstance(error, ValueError)
+                                   else f"{unit['label']}: prerequisite evidence unavailable")
+                    continue
+                key = candidate
+                break
+            if not key:
+                break
+            unit = units[key]
+            seconds = min(remaining, operations[key]["max_seconds"])
+            selected = {name: value for name, value in args.items() if name not in {
+                "Route", "Destination", "EnableFinalMeasurement" if unit["route"] else "EnableFiveHour"
+            }}
+            selected.update(WorkId=key, RunPath=str(out / key), BudgetSeconds=seconds)
+            last_code = dispatch(root, powershell, side, selected)
+            if last_code not in {0, 3}:
+                return last_code
+            # Only an external actor can update the independent pin between dispatches.
+            local = local_config(args["SideConfig"], plan, side)
+    view = timetable(plan, side, ledger.latest if ledger else None)
+    command = (f".\\Run-PrimaAct-{side}.ps1 @common -Mode Run -WorkId {next_key} "
+               f"-RunPath (Join-Path $runRoot '{next_key}') -Config $operatorConfig -BudgetSeconds $approvedSeconds"
+               if next_key else None)
+    report = dict(binding=binding(plan, side), state="waiting", timetable=view, queue=queue,
+                  head_sha256=ledger.head if ledger else None, waiting=waiting or ["scoped private config and exact authorization"],
+                  next_work=next_key, next_command=command)
+    if folder:
+        try:
+            folder.mkdir(exist_ok=True)
+            replace(folder / "queue.json", {key: value for key, value in report.items() if key != "timetable"})
+        except (OSError, ValueError):
+            pass
+    return emit(report, args.get("Destination")) or 3
+
+
+def merge_beir(root, plan, side, paths, pins):
+    from collections import defaultdict
+    from .quick_panels import BEIR_SWEEP_CAPS
+
+    by_protocol = defaultdict(list)
+    for path, trusted in zip(paths, pins, strict=True):
+        out = Path(path)
+        status = pinned(out / "status.json", trusted)
+        rows = [item for item in status["rows"] if item["route"] == campaign.BEIR_SWEEP
+                and item["status"] in campaign.REAL_QUALIFICATION]
+        if not rows:
+            return None
+        require(len(rows) == 1, "duplicate BEIR timing route")
+        by_protocol[rows[0]["tested_variant"]["protocol"]].append((out, trusted))
+    result = {}
+    allowed = {tuple(plan["units"][key]["coordinates"].get(field) for field in ("timing_protocol", "corpus"))
+               for key in assigned(plan, side) if plan["units"][key]["route"] == campaign.BEIR_SWEEP}
+    for protocol, sessions in sorted(by_protocol.items()):
+        require(protocol in BEIR_SWEEP_CAPS, "unregistered BEIR timing protocol")
+        runs, digests = zip(*sessions, strict=True)
+        merged = campaign.merge_qualification(root, runs, digests, allow_single=True)
+        identity = merged["source_and_platform"]
+        variant = merged["merged_evidence"][campaign.BEIR_SWEEP]["tested_variant"]
+        require(identity["host_sha256"] == plan["profiles"][side]["campaign_host_sha256"]
+                and identity["revision"] == plan["source"]["revision"] and identity["tree"] == plan["source"]["tree"]
+                and variant["protocol"] == protocol and all((protocol, corpus) in allowed for corpus in variant["corpora"]),
+                "BEIR timing evidence differs from the frozen host, source, protocol or corpus allocation")
+        result[protocol] = dict(coverage=variant["corpora"], verification_sha256=hash_json(merged), verification=merged)
+    return dict(schema=1, kind="prima-act-beir-coverage", binding=binding(plan, side), protocols=result)
+
+
 def dispatch(root, powershell, side, args):
+    invocation_started = monotonic_ns()
     require(side in SIDES and args.keys() <= ORIGINAL | PATHS | SWITCHES | {
-        "SplitDigest", "WorkId", "CaptureClosureDigest", "ObservationDigest"
+        "SplitDigest", "WorkId", "CaptureClosureDigest", "ObservationDigest", "ProgressMode", "SideHeadDigest"
     }, "unknown split launcher option")
     mode = next((name for name in LEGACY | EXTRA if name.casefold() == args["Mode"].casefold()), None)
-    require(mode and (not args.get("DownloadAssets") or mode == "Prepare")
+    require(mode and (not args.get("DownloadAssets") or mode == "Prepare") and (not args.get("Watch") or mode == "Status")
             and (mode in {"Run", "Resume"} or not any(args.get(key) for key in
                  ("EnableFiveHour", "EnableFinalMeasurement"))), "unsupported split launcher mode or switch")
     args = args | {"Mode": mode}
+    if "ProgressMode" in args:
+        args["ProgressMode"] = args["ProgressMode"].capitalize()
+        require(args["ProgressMode"] in {"Auto", "Plain", "Off"}, "unknown progress display mode")
     if "Phase" in args:
         args["Phase"] = args["Phase"].upper()
     if "Profile" in args:
@@ -436,8 +890,25 @@ def dispatch(root, powershell, side, args):
     if mode == "Reconcile":
         paths, pins = args.get("SessionPath", []), args.get("SessionDigest", [])
         require(len(paths) == len(pins) == 2 and destination, "Reconcile requires both side manifests and digests in A,B order")
+        verified = None
+        if not plan["synthetic"]:
+            from .split_side_evidence import reconstruct
+
+            retained = args.get("VerificationArchive", [])
+            heads = args.get("SideHeadDigest", [])
+            require(len(retained) == len(heads) == 2 and plan["source"] == source_state(root),
+                    "reconciliation requires both independently retained side archives and heads, and the frozen source")
+            verified = {}
+            with TemporaryDirectory(prefix="prima-split-verify-", dir=Path(destination).parent) as temporary:
+                for name, path, trusted, archive, head in zip(SIDES, paths, pins, retained, heads, strict=True):
+                    manifest = side_receipt(plan, name, path, trusted)
+                    require(manifest["schema"] == 2 and manifest["head_sha256"] == head,
+                            "side archive differs from the independently retained head or schema")
+                    verified[name] = reconstruct(root, plan, name, Path(archive), manifest["archive_sha256"], head,
+                                                 manifest["allocation_sha256"], args.get("StorageBytes", 2 * 1024**3),
+                                                 Path(temporary) / name)
         report = reconcile(plan, dict(zip(SIDES, paths)), dict(zip(SIDES, pins)), closure=args.get("CaptureClosure"),
-                           closure_sha256=args.get("CaptureClosureDigest"))
+                           closure_sha256=args.get("CaptureClosureDigest"), verified=verified)
         archives = args.get("CaptureArchive", [])
         if archives:
             from .split_capture_archive import close_and_score
@@ -472,6 +943,7 @@ def dispatch(root, powershell, side, args):
         selection = {key: unit | {"owners": assignment.get(key, [])} for key, unit in plan["units"].items()
                      if not assignment.get(key) or side in assignment[key]}
         return emit(dict(binding=binding(plan, side), units=selection, gates=plan["gates"],
+                         timetable=show_table(plan, side, args),
                          feasibility=plan["feasibility"]["status"], pending=plan["feasibility"].get("missing", [])), destination)
     if mode == "Prepare":
         local = local_config(args.get("SideConfig"), plan, side)
@@ -482,8 +954,29 @@ def dispatch(root, powershell, side, args):
             approval_path(local, plan, side)
             verify_host(root, plan, side, local, args["Config"])
             check_time(plan["profiles"][side], campaign.config(Path(args["Config"])), seconds)
+            with gpu_lock(plan["profiles"][side]["identity_sha256"]):
+                return emit(prepare(plan, side, local, download=True, seconds=seconds), destination)
         return emit(prepare(plan, side, local, download=download, seconds=seconds), destination)
     local = local_config(args.get("SideConfig"), plan, side)
+    if mode == "ResolveOrphan":
+        require(key, "select the exact orphaned -WorkId")
+        return resolve_orphan(root, plan, side, key, local, args)
+    if mode == "SealSide":
+        from .split_side_evidence import seal_side
+
+        require(destination and args.get("Bundle") and not key and len(args.get("CaptureArchive", ())) <= 1,
+                "SealSide needs a new manifest and private verification archive destination")
+        require(plan["source"] == source_state(root), "side sealing requires the frozen source")
+        out, custody, _, _ = approval_path(local, plan, side)
+        require(all(not Path(destination).resolve().is_relative_to(parent) for parent in (out, custody)),
+                "manifest destination must be outside run and custody roots")
+        archive = args.get("CaptureArchive")
+        return emit(seal_side(root, plan, side, local, out, custody, Path(args["Bundle"]), Path(archive[0]) if archive else None,
+                              args.get("StorageBytes", 2 * 1024**3)), destination)
+    if mode == "Status":
+        if key:
+            owned(plan, side, key)
+        return inspect_queue(plan, side, args, local)
     if mode == "Merge":
         require(destination and not args.get("Phase") and not args.get("Operation") and not args.get("Route"),
                 "Merge needs same-side evidence; use Reconcile for two-host evidence")
@@ -491,47 +984,13 @@ def dispatch(root, powershell, side, args):
         require(paths and len(paths) == len(pins) and
                 all(Path(path).is_relative_to(local_path(local, "run_root")) for path in paths),
                 "qualification merge inputs must belong to this side")
+        beir = merge_beir(root, plan, side, paths, pins)
+        if beir is not None:
+            return emit(beir, destination)
         return original(root, powershell, {name: val for name, val in args.items() if name in ORIGINAL})
     if not key:
-        if mode in {"Run", "Status"}:
-            queue = plan["feasibility"].get("forecast", {}).get("hosts", {}).get(side, {}).get("queue", [])
-            if args.get("Route"):
-                requested = set(args["Route"])
-                require(len(requested) == len(args["Route"]) and requested <= {
-                    plan["units"][work]["route"] for work in assigned(plan, side)
-                }, "queue contains a duplicate or unowned route")
-                queue = [entry for entry in queue if plan["units"][entry["id"]]["route"] in requested]
-            waiting = list(plan["gates"])
-            if mode == "Run" and not waiting and args.get("Config"):
-                out, custody, operations, _ = approval_path(local, plan, side)
-                identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
-                with study_lock(custody):
-                    ledger = Reservations(custody, identity, local["head_sha256"])
-                    for entry in queue:
-                        work = entry["id"]
-                        if work not in operations or work in ledger.latest or config_digest(args["Config"]) != operations[work]["config_sha256"]:
-                            continue
-                        unit = plan["units"][work]
-                        if unit["alias"]:
-                            continue
-                        try:
-                            require_dependencies(plan, local, side, unit, ledger, args.get("PeerReceipt"))
-                            if unit["phase"] != "A":
-                                phase_evidence(local, plan, side, "A")
-                            if unit["scope"] in {"protected-capture", "custody"}:
-                                phase_evidence(local, plan, side, "B")
-                        except ValueError as reason:
-                            waiting.append(str(reason))
-                            continue
-                        key = work
-                        break
-                if key:
-                    selected = {name: value for name, value in args.items() if name not in {"Route", "Destination"}}
-                    return dispatch(root, powershell, side, selected | {"WorkId": key, "RunPath": str(out / key)})
-            emit(dict(binding=binding(plan, side), state="waiting" if mode == "Run" else "queue",
-                      queue=queue, waiting=waiting or ["scoped private config, exact authorization and current custody receipts"]),
-                 destination)
-            return 3 if mode == "Run" else 0
+        if mode == "Run":
+            return run_queue(root, powershell, side, args, plan, local, invocation_started)
         if mode == "InitializeAnchor":
             out, custody, _, _ = approval_path(local, plan, side)
             identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
@@ -543,7 +1002,12 @@ def dispatch(root, powershell, side, args):
         require(Path(child["RunPath"]).resolve() == local_path(local, "run_root") / key, "run path must be the selected side's work directory")
     if mode in {"Run", "Resume"}:
         require(child.get("RunPath"), "execution requires the exact side work directory")
-        return execute(root, powershell, plan, side, key, unit, args, child, local)
+        show_table(plan, side, args)
+        try:
+            return execute(root, powershell, plan, side, key, unit, args, child, local)
+        except (OSError, ValueError, KeyError, TypeError):
+            Display(args.get("ProgressMode", "Auto")).write([f"VM {side} {key[:12]} blocked or unresolved"])
+            raise
     if mode == "Stop":
         approval_path(local, plan, side)
         require(plan["profiles"][side]["identity_sha256"] == installation_sha256(),
@@ -557,12 +1021,15 @@ def dispatch(root, powershell, side, args):
     if mode in {"InitializeAnchor", "CloseAndScore", "Export", "Reproduce"}:
         require(not plan["synthetic"] and plan["source"] == source_state(root),
                 "custody and release require the exact live source")
+    if mode == "Reproduce" and unit["label"] == "release:independent":
+        require(installation_sha256() not in {plan["profiles"][name]["identity_sha256"] for name in SIDES},
+                "independent reproduction requires an installation distinct from both execution hosts")
     if mode == "Plan" and unit["route"]:
         require(child.get("Config") and child.get("RunPath"), "scoped qualification plan needs private config and its allocated path")
         settings = campaign.config(Path(child["Config"]))
         fingerprint = scoped_qualification(root, unit, settings, Path(child["RunPath"]),
                                            child.get("BudgetSeconds", 18000), child)
-        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint,
+        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=show_table(plan, side, args),
                          config_sha256=config_digest(child["Config"])), destination)
     if mode == "Plan" and unit["operation"]:
         settings = campaign.config(Path(child["Config"]))
@@ -570,17 +1037,22 @@ def dispatch(root, powershell, side, args):
                                                settings["final_operations"][unit["operation"]],
                                                Path(child["RunPath"]), campaign.merge_identity(root))
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=hash_json(approved),
+                         timetable=show_table(plan, side, args),
                          config_sha256=config_digest(child["Config"]), wall_seconds=approved["wall_seconds"]), destination)
     context = paired_context(plan, side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
     if context and mode == "CloseAndScore":
         raise ValueError("two-host capture needs independent global verification and a two-host archive")
-    if context and mode in {"Request", "Plan"}:
+    if unit["phase"] == "D" and "component" in unit["coordinates"] and mode in {"Request", "Plan"}:
         settings = campaign.config(Path(child["Config"]))
         out = Path(child["RunPath"])
         paired = settings["paired"]
         public, registration = (read_json(paired[name].read_bytes()) for name in ("public", "registration"))
-        _, terms = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
-                                 wall_seconds=child.get("BudgetSeconds", campaign.FIVE_HOURS))
+        require(hash_json(registration) == plan["paired"]["registration_sha256"]
+                and hash_json(public) == plan["paired"]["public_sha256"], "paired request differs from the frozen inputs")
+        terms = None
+        if context:
+            _, terms = capture_terms(plan, side, public, registration, out, paired["execution_anchor"],
+                                     wall_seconds=child.get("BudgetSeconds", campaign.FIVE_HOURS))
         from .__main__ import parse_operation, protected_operation_binding
 
         fields = {"execution_anchor_sha256", "study_attestation_sha256"} - paired.keys()
@@ -590,7 +1062,8 @@ def dispatch(root, powershell, side, args):
         operation = protected_operation_binding(parsed, root, split=True)
         return emit(dict(state="pending independent approval", work=key, operation_sha256=hash_json(operation),
                          config_sha256=config_digest(child["Config"]),
-                         operations={"paired-study": operation | {"two_host": terms}}), destination)
+                         timetable=show_table(plan, side, args),
+                         operations={"paired-study": operation | ({"two_host": terms} if terms else {})}), destination)
     return original(root, powershell, child, context)
 
 
@@ -600,7 +1073,8 @@ def main():
         payload = read_json(b64decode(os.environ.pop("PRIMA_SPLIT_WRAPPER"), validate=True))
         return dispatch(project_root(), payload["powershell"], side, payload["bound"])
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        print(f"Split campaign: {error}", file=sys.stderr)
+        message = str(error) if isinstance(error, ValueError) else f"local controller failure ({type(error).__name__})"
+        print(f"Split campaign: {message}", file=sys.stderr)
         return 2
 
 

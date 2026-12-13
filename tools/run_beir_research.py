@@ -40,6 +40,8 @@ def parity_recovery(prior, model_check_sha, worker_sha):
 
 
 def main():
+    from prima_act.benchmarks.split_progress import publish
+
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("data", "out", "model-check", "models", "worker-python"):
         parser.add_argument(f"--{field}", type=Path, required=True)
@@ -151,12 +153,14 @@ def main():
     if counterbalanced or args.index_parity:
         atomic_json(args.out / "execution.json", execution)
     stop_requested = (args.out / "stop-requested").is_file
+    completed = 0
     for name in selected:
         if stop_requested():
             execution["stopped_before"] = name
             atomic_json(args.out / "execution.json", execution)
             break
         print(f"Starting {name}", flush=True)
+        publish("indexing", completed=completed, total=len(selected), unit="corpora")
         usage = {}
         seconds = (360 if args.recover_parity_expired else 200 if args.bounded_parity else 300) if args.index_parity else (
                   spot["cap_seconds"] if spot else 800 if counterbalanced else 1440 if args.retry_expired else 480)
@@ -207,6 +211,9 @@ def main():
         atomic_json(args.out / "execution.json", execution)
         if usage.get("remaining_job_processes") != 0:
             return 1 if args.qualification_sweep or args.qualification_wire or args.qualification_spot else 2
+        if code == 0:
+            completed += 1
+            publish("audit", completed=completed, total=len(selected), unit="corpora")
     if stop_requested():
         return 124
     if args.qualification_sweep:

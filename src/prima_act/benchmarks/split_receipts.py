@@ -3,6 +3,7 @@
 from collections import Counter
 from fractions import Fraction
 from pathlib import Path
+from time import time_ns
 from uuid import uuid4
 
 from ..wire import digest, encode, read_json, require
@@ -12,7 +13,7 @@ from .split_balance import SIDES, uint
 from .split_inventory import SCHEMA, hash_json, pin
 
 
-TERMINAL = {"complete", "failed", "interrupted", "omitted", "unresolved"}
+TERMINAL = {"complete", "failed", "interrupted", "omitted", "unresolved", "deferred"}
 
 
 def pinned(path, expected):
@@ -27,6 +28,21 @@ def assigned(plan, side):
 
 def binding(plan, side):
     return dict(plan=plan["digest"], side=side, host=plan["profiles"][side].get("identity_sha256"))
+
+
+def canonical_work(plan):
+    units = plan["units"]
+    labels = {row["label"]: key for key, row in units.items()}
+    require(len(labels) == len(units), "duplicate work labels")
+    canonical = {}
+    for key in units:
+        current, visited = key, set()
+        while units[current]["alias"]:
+            require(current not in visited and units[current]["alias"] in labels, "unknown or cyclic receipt alias")
+            visited.add(current)
+            current = labels[units[current]["alias"]]
+        canonical[key] = current
+    return canonical
 
 
 def allocation(plan, path, trusted, side):
@@ -55,16 +71,19 @@ def allocation(plan, path, trusted, side):
 class Reservations:
     """An independently retained immutable file chain per allocated side."""
 
-    def __init__(self, folder, identity, head):
+    def __init__(self, folder, identity, head, *, observe=False):
         self.folder = folder
         self.identity = identity
         self.head = None
         self.length = 0
         self.attempts = {}
         self.latest = {}
+        self.history = []
+        self.observe = observe
         require(pin(head), "custodian must supply the current external reservation head")
         require(folder.is_dir() and not folder.is_symlink() and not folder.is_junction(),
                 "custody must identify an existing materialized external directory")
+        retained = False
         for path in sorted(folder.glob("*.json")):
             require(path.name == f"{self.length:09d}.json" and not path.is_symlink() and not path.is_junction(),
                     "external reservation chain contains a gap or linked event")
@@ -72,7 +91,17 @@ class Reservations:
             event = read_json(raw)
             require(raw == encode(event), "reservation event is not canonical")
             self.apply(event)
-        require(self.head == head, "external reservation head differs from the custodian pin")
+            retained |= self.head == head
+        require(self.head == head or observe and retained, "external reservation head differs from the custodian pin")
+
+    def refresh(self):
+        require(self.observe, "only an observer can follow unpinned events")
+        while (path := self.folder / f"{self.length:09d}.json").is_file():
+            require(not path.is_symlink() and not path.is_junction(), "linked reservation event")
+            raw = path.read_bytes()
+            event = read_json(raw)
+            require(raw == encode(event), "reservation event is not canonical")
+            self.apply(event)
 
     @staticmethod
     def genesis(identity):
@@ -90,6 +119,7 @@ class Reservations:
             if kind == "start":
                 prior = self.latest.get(key)
                 require(attempt not in self.attempts and not any(row["kind"] == "start" for row in self.latest.values())
+                        and uint(event["budget_ms"]) and event["budget_ms"] > 0
                         and (prior is None and event["resume_from"] is None or prior is not None
                              and prior["state"] == "interrupted" and event["resume_from"] == prior["attempt"]),
                         "duplicate reservation, overlapping work, or unauthorized restart")
@@ -98,19 +128,39 @@ class Reservations:
                 require(start and start["kind"] == "start" and start["attempt"] == attempt
                         and event["state"] in TERMINAL and uint(event["budget_ms"])
                         and event["budget_ms"] <= start["budget_ms"]
+                        and (event.get("elapsed_ms") is None or uint(event["elapsed_ms"]))
+                        and uint(event.get("charged_ms", event["budget_ms"]))
+                        and event.get("charged_ms", event["budget_ms"]) <= start["budget_ms"]
                         and (event["state"] != "complete" or pin(event["evidence_sha256"])),
                         "terminal reservation has no matching start, evidence or budget")
             self.latest[key] = event
             self.attempts[attempt] = event
         self.head = hash_json(event)
         self.length += 1
+        self.history.append(event)
 
     def append(self, kind, **fields):
+        require(not self.observe, "read-only reservation observer cannot append")
         event = dict(schema=SCHEMA, sequence=self.length, prior=self.head, identity=self.identity, kind=kind, **fields)
         path = self.folder / f"{self.length:09d}.json"
         require(not path.exists(), "external reservation sequence already exists")
+        prior = self.latest.get(event["work"])
         self.apply(event)
-        durable_json(path, event)
+        try:
+            durable_json(path, event)
+        except OSError:
+            self.history.pop()
+            self.head, self.length = event["prior"], event["sequence"]
+            if prior is None:
+                del self.latest[event["work"]]
+                del self.attempts[event["attempt"]]
+            else:
+                self.latest[event["work"]] = prior
+                if kind == "start":
+                    del self.attempts[event["attempt"]]
+                else:
+                    self.attempts[event["attempt"]] = prior
+            raise
         return event
 
     def start(self, key, seconds, resume):
@@ -118,7 +168,7 @@ class Reservations:
         require(not resume or prior and prior["kind"] == "terminal" and prior["state"] == "interrupted",
                 "resume needs a verified interrupted reservation")
         return self.append("start", work=key, attempt=uuid4().hex, budget_ms=1000 * seconds,
-                           resume_from=prior["attempt"] if resume else None)
+                           resume_from=prior["attempt"] if resume else None, started_ms=time_ns() // 1_000_000)
 
 
 def initialize_reservations(folder, out, identity, trusted_genesis):
@@ -134,28 +184,39 @@ def initialize_reservations(folder, out, identity, trusted_genesis):
 
 def side_receipt(plan, side, path, trusted):
     manifest = pinned(path, trusted)
-    require(manifest.keys() == {"schema", "kind", "binding", "evidence", "head_sha256"}
-            and manifest["schema"] == SCHEMA and manifest["kind"] == "prima-act-side-verification"
+    modern = manifest.get("schema") == 2
+    fields = {"schema", "kind", "binding", "evidence", "head_sha256"}
+    if modern:
+        fields |= {"archive_sha256", "allocation_sha256", "attempts", "history_sha256"}
+    require(manifest.keys() == fields and manifest["schema"] in {SCHEMA, 2}
+            and manifest["kind"] == "prima-act-side-verification"
             and manifest["binding"] == binding(plan, side) and pin(manifest["head_sha256"])
             and manifest["evidence"].keys() == assigned(plan, side),
             "side manifest differs from the frozen ownership or host")
+    if modern:
+        require(all(pin(manifest[key]) for key in ("archive_sha256", "allocation_sha256", "history_sha256"))
+                and len(set(manifest["attempts"])) == len(manifest["attempts"]), "invalid retained side archive binding")
     attempts = {}
+    canonical = canonical_work(plan)
     for key, row in manifest["evidence"].items():
         unit = plan["units"][key]
         require(row.keys() == {"state", "attempt", "terminal_sha256", "verification_sha256", "cells",
                                "started_ms", "ended_ms", "active_ms", "bytes"}
-                and row["state"] in TERMINAL and pin(row["terminal_sha256"])
-                and pin(row["verification_sha256"])
-                and (row["attempt"] is None and row["state"] in {"omitted", "unresolved"}
+                and row["state"] in TERMINAL
+                and (pin(row["terminal_sha256"]) or modern and row["state"] != "complete" and row["terminal_sha256"] is None)
+                and (pin(row["verification_sha256"]) or modern and row["state"] != "complete" and row["verification_sha256"] is None)
+                and (row["attempt"] is None and (row["state"] in {"omitted", "unresolved"}
+                     or modern and unit["scope"] in {"offline-verification", "independent-checkpoint"} and not unit["cells"])
                      or isinstance(row["attempt"], str) and len(row["attempt"]) == 32)
                 and all(uint(row[field]) for field in ("started_ms", "ended_ms", "active_ms", "bytes"))
                 and 0 <= row["active_ms"] <= row["ended_ms"] - row["started_ms"],
                 f"invalid terminal work evidence for {key}")
         if row["attempt"] is not None:
+            require(not modern or row["attempt"] in manifest["attempts"], "attempt not retained in the side archive")
             prior = attempts.get(row["attempt"])
             if prior:
                 earlier = plan["units"][prior[0]]
-                linked = (unit["alias"] == earlier["label"] or earlier["alias"] == unit["label"]
+                linked = (canonical[key] == canonical[prior[0]]
                           or "component" in unit["coordinates"] and "component" in earlier["coordinates"])
                 require(linked
                         and row["terminal_sha256"] == prior[1]["terminal_sha256"]
@@ -170,16 +231,34 @@ def side_receipt(plan, side, path, trusted):
         if row["state"] == "complete":
             require(all(state == "complete" for states in row["cells"].values() for state in states.values()),
                     "complete evidence contains unresolved offers")
+        if row["attempt"] is None:
+            require(not any(state == "complete" for states in row["cells"].values() for state in states.values()),
+                    "unattempted work claims completed offers")
+        if row["state"] in {"omitted", "deferred"}:
+            require(not any(state == "complete" for states in row["cells"].values() for state in states.values()),
+                    "omitted or unexposed work claims completed offers")
+        if key != canonical[key]:
+            target = manifest["evidence"].get(canonical[key])
+            require(target is not None and all(row[field] == target[field] for field in row.keys() - {"cells"})
+                    and (row["attempt"] is None or row["ended_ms"] > row["started_ms"] and row["active_ms"] > 0),
+                    "receipt alias must share the canonical attempt, verification and positive duration")
+    if modern:
+        end = 0
+        for _, row in sorted(attempts.values(), key=lambda item: item[1]["started_ms"]):
+            require(row["started_ms"] >= end, "overlapping attempts on one allocated GPU")
+            end = row["ended_ms"]
     return manifest
 
 
-def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None):
+def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, verified=None):
     require(manifests.keys() == trusted.keys() == set(SIDES), "two independently pinned side verifications are required")
     sides = {side: side_receipt(plan, side, manifests[side], trusted[side]) for side in SIDES}
+    require(plan["synthetic"] or verified == sides, "live reconciliation needs both independently reconstructed side archives")
     assigned_work = set.union(*(assigned(plan, side) for side in SIDES))
     require(assigned_work == {key for key, row in plan["units"].items() if row["state"] == "scheduled"},
             "the plan lacks complete scientific ownership")
     closed = pinned(closure, closure_sha256) if closure else None
+    canonical = canonical_work(plan)
     states, paired_states, measurements, verification = Counter(), {}, {}, {}
     starts, ends = [], []
     seen_attempts = {}
@@ -208,9 +287,12 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None):
                 if unit["phase"] == "D" and "component" in unit["coordinates"]:
                     paired_states.update({key: state for cell in row["cells"].values() for key, state in cell.items()})
             for dependency in unit["depends"]:
-                owner = side if dependency in manifest["evidence"] else next(
-                    name for name in SIDES if dependency in sides[name]["evidence"])
-                prior = sides[owner]["evidence"][dependency]
+                dep = canonical[dependency]
+                if dep == canonical[key]:
+                    continue
+                owner = side if dep in manifest["evidence"] else next(
+                    name for name in SIDES if dep in sides[name]["evidence"])
+                prior = sides[owner]["evidence"][dep]
                 if row["attempt"] and row["state"] not in {"omitted", "unresolved"}:
                     require(prior["state"] == "complete" and prior["ended_ms"] <= row["started_ms"],
                             "terminal work was sealed before an authorized dependency")
@@ -238,7 +320,8 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None):
                 paired_offer_states=dict(Counter(paired_states.values())),
                 synthetic_observed_offers=sorted(key for key, state in paired_states.items() if state == "complete")
                 if plan["synthetic"] and closed else None,
-                actual_hosts=measurements, actual_imbalance=imbalances, makespan_ms=max(ends) - min(starts) if starts else None,
+                actual_hosts=measurements, actual_imbalance=imbalances,
+                makespan_ms=max(ends) - min(starts) if starts and plan["synthetic"] else None,
                 capture_closure=closure_sha256 if closed else None,
                 analysis="awaiting verified underlying observations" if closed else "awaiting independent capture closure",
                 release="pending distinct-host reproduction and independent approval")

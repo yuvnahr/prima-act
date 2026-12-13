@@ -368,6 +368,10 @@ def retain_transfer_trace(out, row):
 
 
 def seal_transfer_inference(out, captured):
+    from .split_progress import publish
+
+    if captured:
+        publish("sealing", completed=len(captured), total=len(captured), unit="cells")
     grid = out / "public-grid.json"
     roster = [list(key) for key in captured]
     require(read_json(grid.read_bytes())["cells"] == roster, "transfer inference did not cover the public grid")

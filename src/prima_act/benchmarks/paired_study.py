@@ -641,6 +641,8 @@ def completed_cells(out, grid, *, sessions=None):
 
 
 def run_study(public, registration, out, serving, session, *, split=None):
+    from .split_progress import CHANNEL, publish
+
     require_unscored(out)
     grid = study_grid(public, registration) if split is None else split[0]
     require_pins(registration["model"], serving.worker.provenance, "worker differs from the estimation registration")
@@ -650,11 +652,24 @@ def run_study(public, registration, out, serving, session, *, split=None):
     require(receipt["session"] == session and receipt["grid_sha256"] == digest(encode(grid)) and "exit_code" not in receipt,
             "missing active execution receipt")
     complete = {spec["key"] for spec, _ in completed_cells(out, grid)}
+    imported = len(complete)
+    measured = imported
+    offers = sum(len(spec.get("demands", ())) for spec in grid if spec["key"] in complete)
     groups = defaultdict(list)
     for spec in grid:
-        if spec["key"] not in complete:
-            groups[spec["block"]].append(spec)
+        groups[spec["block"]].append(spec)
+    weights = {block: block_allowance_ns(specs) for block, specs in groups.items()} if CHANNEL in os.environ else {}
+    imported_weight = sum(weights.get(block, 0) for block, specs in groups.items() if specs[0]["key"] in complete)
+    total_weight, done_weight = sum(weights.values()), imported_weight
+
+    def progress(stage):
+        publish(stage, completed=measured, total=len(grid), unit="cells", imported=imported, offers=offers,
+                weights=[done_weight, total_weight, imported_weight] if weights else None)
+
+    progress("capturing")
     for specs in groups.values():
+        if specs[0]["key"] in complete:
+            continue
         if PARENT_STOP in os.environ:
             block_id = specs[0]["block"]
             upper = json.loads(os.environ.get("PRIMA_PAIRED_BLOCK_UPPER_NS", "{}")).get(block_id, 0)
@@ -676,7 +691,12 @@ def run_study(public, registration, out, serving, session, *, split=None):
             materialize_cell(path, spec, public["initial"], serving)
             cells[spec["key"]] = file_hash(path / "sealed.json")
         seal(block, "complete.json", dict(session=session, cells=cells))
+        measured += len(cells)
+        offers += sum(len(spec.get("demands", ())) for spec in specs)
+        done_weight += weights.get(specs[0]["block"], 0)
+        progress("capturing")
     seal(out, "measurement.json", dict(session=session, grid_sha256=receipt["grid_sha256"], cells=len(grid)))
+    progress("sealing")
     return dict(status="measurement-sealed", cells=len(grid))
 
 

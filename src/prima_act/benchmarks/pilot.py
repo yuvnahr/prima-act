@@ -110,6 +110,7 @@ def pilot_measurement(trace, score, interval):
 
 def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
     from .cells import materialize_cell, score_cell, seal
+    from .split_progress import publish
 
     prepared, out = Path(prepared), Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -138,9 +139,12 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
         write_json(plan_path, plan)
 
     worker_warm = False
+    sealed = imported = offers = 0
+    total = 1 if cold_only else 21
 
     def capture_block(policy, name, seed, block, interval, instrument=True):
-        nonlocal worker_warm
+        nonlocal worker_warm, sealed, imported, offers
+        publish("capturing", completed=sealed, total=total, unit="blocks", imported=imported, offers=offers)
         records, demands = pilot_trace(record_index, block, seed, interval)
         path = out / "cells" / f"{policy}-{name}"
         new_block = not (path / "sealed.json").exists()
@@ -153,6 +157,10 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
                     corpus_sha256=digest(encode(records)), plan_sha256=digest(encode(plan)), instrumentation=instrument)
         receipt = materialize_cell(path, spec, records, serving, instrument=instrument)
         worker_warm |= new_block
+        sealed += 1
+        imported += not new_block
+        offers += len(demands)
+        publish("capturing", completed=sealed, total=total, unit="blocks", imported=imported, offers=offers)
         return path, records, spec["arm"], receipt, interval
 
     @cache
@@ -214,6 +222,7 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
     reference_rate = len(saturated["rows"]) * NS / saturated["elapsed_ns"]
     print(f"Progress 21/21 {chosen} without event journal", flush=True)
     _, light, _ = score_block(*capture_block(chosen, "without-journal", SEEDS[0], units, interval, instrument=False))
+    publish("sealing", completed=sealed, total=total, unit="blocks", imported=imported, offers=offers)
     detailed = measurements[chosen][0][0]["service_ns"]
     draft = dict(schema=2, status="development_draft", selected_fixed=chosen, results=result, caps=caps, seeds=SEEDS,
                  plan_sha256=file_hash(plan_path),

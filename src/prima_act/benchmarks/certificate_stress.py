@@ -93,6 +93,8 @@ def verify(out, reference, variant, *, partial=False):
 
 
 def main():
+    from .split_progress import publish
+
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = ("development", "library", "model-check", "models", "worker-python", "historical-schedule", "embedding-cache")
     for name in (*inputs, "out"):
@@ -113,8 +115,10 @@ def main():
                   submitted=roster, completed=results)
     durable_json(receipt, record)
     final = 0
+    completed = 0
     cancelled = (args.out / "stop.request").is_file
     for layout in roster:
+        publish("capturing", completed=completed, total=len(roster), unit="levels")
         if cancelled():
             return 124
         index = layout["index"]
@@ -141,6 +145,9 @@ def main():
         durable_json(receipt, record)
         if usage.get("remaining_job_processes") != 0:
             return 1
+        if exit_code == 0:
+            completed += 1
+            publish("sealing", completed=completed, total=len(roster), unit="levels")
         if cancelled():
             return 124
         if exit_code != 0:

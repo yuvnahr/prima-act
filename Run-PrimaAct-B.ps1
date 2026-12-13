@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Inventory', 'Plan', 'Run', 'Status', 'Stop', 'Verify', 'Resume',
         'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce', 'Merge', 'Request',
-        'BuildSplit', 'Prepare', 'Reconcile')][string]$Mode,
+        'BuildSplit', 'Prepare', 'ResolveOrphan', 'SealSide', 'Reconcile')][string]$Mode,
     [ValidateSet('qualification-v3', 'final-campaign-v1')][string]$Profile = 'qualification-v3',
     [string]$Config,
     [string]$RunPath,
@@ -32,9 +32,14 @@ param(
     [string[]]$ObservationPath,
     [string[]]$ObservationDigest,
     [string[]]$CaptureArchive,
+    [string[]]$VerificationArchive,
+    [string[]]$SideHeadDigest,
     [string]$Truth,
     [string]$RestrictedDestination,
-    [switch]$DownloadAssets
+    [switch]$DownloadAssets,
+    [ValidateSet('Auto','Plain','Off')][string]$ProgressMode = 'Auto',
+    [switch]$Watch,
+    [switch]$FullTimetable
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +49,7 @@ $bound = @{}
 foreach ($entry in $PSBoundParameters.GetEnumerator()) {
     if ($entry.Key -in $pathOptions) {
         $bound[$entry.Key] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($entry.Value)
-    } elseif ($entry.Key -in @('SessionPath', 'ObservationPath', 'CaptureArchive')) {
+    } elseif ($entry.Key -in @('SessionPath', 'ObservationPath', 'CaptureArchive', 'VerificationArchive')) {
         $bound[$entry.Key] = @($entry.Value | ForEach-Object {
             $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_)
         })

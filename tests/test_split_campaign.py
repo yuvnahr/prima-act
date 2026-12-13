@@ -1,4 +1,6 @@
 from copy import deepcopy
+from fractions import Fraction
+from itertools import product
 import os
 from pathlib import Path
 import shutil
@@ -8,13 +10,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from prima_act.benchmarks import paired_study
+from prima_act.benchmarks import campaign, paired_study, split_receipts
 from prima_act.benchmarks.data import file_hash, source, write_json
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
 from prima_act.benchmarks.paired_study import paired_estimates, depth_by_reuse, study_grid
 from prima_act.benchmarks.serve import LIMITS
 from prima_act.benchmarks.split_balance import COST_FIELDS, HOST_FIELDS, METRICS, SIDES, solve, topological
-from prima_act.benchmarks.split_campaign import dispatch, original, prepare
+from prima_act.benchmarks.split_campaign import dispatch, original, phase_evidence, prepare
 from prima_act.benchmarks.split_inventory import build, hash_json, inventory, paired_contract
 from prima_act.benchmarks.split_paired import capture_terms, child_views, paired_estimation
 from prima_act.benchmarks.split_receipts import Reservations, assigned, binding, initialize_reservations, reconcile
@@ -109,6 +111,39 @@ def test_impossible_unknown_bounded_and_capacity_cases():
         assert balance(rows, assets, tightened)["status"] == "NO_CAPACITY"
 
 
+def test_per_metric_tolerance_selects_a_different_feasible_placement():
+    rows, assets, profiles = golden()
+    for key, work in zip(("40", "30", "20", "10"), (10, 40, 30, 20), strict=True):
+        rows[key]["costs"] = {side: cost(work) for side in SIDES}
+    result = balance(rows, assets, profiles, tolerance=dict.fromkeys(METRICS, 500_000) | {"download_bytes": 0})
+    assert result["within_tolerance"]
+    assert result["assignments"]["40"] == result["assignments"]["10"] != result["assignments"]["20"]
+    assert [row["download_bytes"] for row in result["forecast"]["hosts"].values()] == [70, 70]
+
+
+def test_asymmetric_solver_matches_independent_exhaustive_oracle():
+    rows, assets, profiles = golden()
+    for key in rows:
+        rows[key]["costs"]["B"] = cost(2 * int(key) + 7)
+    keys = sorted(rows)
+
+    def objective(assignment):
+        host_values = []
+        for side in SIDES:
+            selected = [key for key, owner in zip(keys, assignment, strict=True) if owner == side]
+            sizes = sum(map(int, selected))
+            work = [rows[key]["costs"][side] for key in selected]
+            active = sum(row["work_ms"] for row in work)
+            host_values.append((20 + sizes, 2 * sizes, sum(row["output_per_cell"] for row in work), active, active + 1))
+        deltas = [Fraction(abs(a - b), a + b or 1) for a, b in zip(*host_values, strict=True)]
+        return max(deltas), sum(deltas), max(host[-1] for host in host_values), tuple(
+            key for key, owner in zip(keys, assignment, strict=True) if owner == "A")
+
+    optimum = min(product(SIDES, repeat=len(keys)), key=objective)
+    result = balance(rows, assets, profiles)
+    assert result["search_complete"] and result["assignments"] == {key: [side] for key, side in zip(keys, optimum, strict=True)}
+
+
 def synthetic_schedule():
     records = [source(str(i), "1", f"Synthetic record {i}.", "2020-01-01") for i in range(100)]
     blocks = []
@@ -145,7 +180,10 @@ def full_inputs():
         if row["excluded"]:
             continue
         costs = {side: cost(100 if key.startswith("paired:") and row["cells"] is not None else 0) for side in row["eligible"]}
-        work[key] = dict(costs=costs, assets=[], cells=[], covers=row["variants"])
+        exercise = row["scope"] in {"fresh-development", "protected-capture", "historical-replay"} and not row["alias"]
+        cells = [dict(id=hash_json([key, "cell"]), offers=[
+            dict(id=hash_json([key, "offer"]), occurrence=0, stratum="synthetic")])] if exercise else []
+        work[key] = dict(costs=costs, assets=[], cells=cells, covers=row["variants"])
     return public, registration, dict(schema=1, study="synthetic", synthetic=True, profiles=profiles,
                                       assets={}, work=work, paired_mode="two-host-candidate", node_limit=120)
 
@@ -163,8 +201,90 @@ def make_side(plan, side, *, omit=()):
                            started_ms=start, ended_ms=start + 20, active_ms=20 if unit["cells"] and not partial else 0,
                            bytes=len(unit["cells"] or ()) if not partial else 0,
                            cells={cell["id"]: {off["id"]: state for off in cell["offers"]} for cell in unit["cells"] or []})
+    labels = {row["label"]: key for key, row in plan["units"].items()}
+    primary = states[labels["qualification:B00"]]
+    primary["active_ms"] = 20
+    states[labels["qualification:B01"]] = primary.copy()
     return dict(schema=1, kind="prima-act-side-verification", binding=binding(plan, side), evidence=states,
                 head_sha256=hash_json(["terminal-checkpoint", side]))
+
+
+def test_positive_shared_fixture_interval_is_billed_once(tmp_path):
+    public, registration, inputs = full_inputs()
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    labels = {row["label"]: key for key, row in plan["units"].items()}
+    paths, pins = {}, {}
+    for side in SIDES:
+        manifest = make_side(plan, side)
+        rows = manifest["evidence"]
+        primary = rows[labels["qualification:B00"]]
+        primary.update(started_ms=0, ended_ms=20, active_ms=20)
+        rows[labels["qualification:B01"]] = primary.copy()
+        paths[side] = tmp_path / f"{side}.json"
+        write_json(paths[side], manifest)
+        pins[side] = hash_json(manifest)
+    result = reconcile(plan, paths, pins)
+    for side in SIDES:
+        manifest = read_json(paths[side].read_bytes())
+        rows = manifest["evidence"]
+        expected = sum(row["active_ms"] for key, row in rows.items() if key != labels["qualification:B01"])
+        assert result["actual_hosts"][side]["active_ms"] == expected
+    rows[labels["qualification:B01"]]["attempt"] = hash_json("invented separate attempt")[:32]
+    paths["B"] = tmp_path / "substituted.json"
+    write_json(paths["B"], manifest)
+    with pytest.raises(ValueError, match="receipt alias"):
+        reconcile(plan, paths, pins | {"B": hash_json(manifest)})
+
+
+def test_split_paired_view_requires_both_sides():
+    public, registration, inputs = full_inputs()
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    for key, unit in plan["units"].items():
+        if "component" in unit["coordinates"]:
+            plan["feasibility"]["assignments"][key] = ["A"]
+    with pytest.raises(ValueError, match="two nonempty"):
+        child_views(plan, public, registration)
+
+
+@pytest.mark.parametrize("omit_pilot", [False, True])
+def test_plausible_manifests_cannot_replace_scientific_work(omit_pilot):
+    public, registration, inputs = full_inputs()
+    inputs["synthetic"] = False
+    for side, host in inputs["profiles"].items():
+        host.update(start_utc="2030-01-01T00:00:00+00:00", stop_utc="2031-01-01T00:00:00+00:00",
+                    **{f"{field}_sha256": hash_json([side, field])
+                       for field in ("profile", "campaign_host", "authorization")})
+    for detail in inputs["work"].values():
+        detail.update(measurement_sha256=hash_json("plausible comparison"), cells=[])
+    if omit_pilot:
+        inputs["work"]["qualification:B02"].update(disposition="excluded", reason_sha256=hash_json("omit pilot"))
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    assert any(gate.startswith("qualification:B02:") for gate in plan["gates"])
+
+
+def test_phase_b_checks_actual_local_a_pin_and_assigned_route_results(tmp_path):
+    public, registration, inputs = full_inputs()
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    side = "A"
+    source = plan["source"]
+    host = plan["profiles"][side]["campaign_host_sha256"] = hash_json("simulated campaign host")
+    identity = dict(host_sha256=host, revision=source["revision"], tree=source["tree"])
+    a = dict(phase="A", state="local-build-reproduced", source_and_platform=identity,
+             compact_release_sha256=campaign.RELEASE_PIN, native_library_sha256=hash_json("native"),
+             requirements_dev_sha256=hash_json("requirements"))
+    write_json(tmp_path / "a.json", a)
+    refs = {"A": dict(path="a.json", sha256=hash_json(a))}
+    b = dict(phase="B", state="development-evidence-audited", phase_a_sha256=hash_json("wrong A"),
+             qualification=dict(source_and_platform=identity | {"roster_sha256": plan["inventory"]["roster_sha256"]},
+                                merged_evidence={"B02": {"status": "FAILED"}}))
+    for correct, reason in ((False, "verified Phase A"), (True, "assigned development work")):
+        if correct:
+            b["phase_a_sha256"] = hash_json(a)
+        name = f"b-{correct}.json"
+        write_json(tmp_path / name, b)
+        refs["B"] = dict(path=name, sha256=hash_json(b))
+        with pytest.raises(ValueError, match=reason):
+            phase_evidence({"_base": tmp_path, "phase_receipts": refs}, plan, side, "B")
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -244,6 +364,28 @@ def test_reservation_recovery_rejects_replay_or_lost_terminal(tmp_path):
     terminal.unlink()
     with pytest.raises(ValueError, match="gap"):
         Reservations(custody, identity, chain.head)
+
+
+def test_failed_terminal_write_keeps_the_start_unresolved(tmp_path, monkeypatch):
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    identity = dict(plan=hash_json("plan"), side="B", host=hash_json("host"))
+    genesis = hash_json(Reservations.genesis(identity))
+    initialize_reservations(custody, tmp_path / "run", identity, genesis)
+    chain = Reservations(custody, identity, genesis)
+    key = hash_json("work")
+    start = chain.start(key, 60, False)
+    head = chain.head
+
+    def full_disk(*_):
+        raise OSError("simulated full disk")
+
+    monkeypatch.setattr(split_receipts, "durable_json", full_disk)
+    with pytest.raises(OSError, match="full disk"):
+        chain.append("terminal", work=key, attempt=start["attempt"], state="complete", budget_ms=60_000,
+                     evidence_sha256=hash_json("too early"), returncode=0)
+    assert chain.head == head and chain.latest[key] == start
+    assert Reservations(custody, identity, head).latest[key] == start
 
 
 @pytest.mark.skipif(os.name != "nt", reason="paired supervisor supports Windows")

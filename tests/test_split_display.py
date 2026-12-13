@@ -1,0 +1,230 @@
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from time import monotonic, sleep
+
+import pytest
+
+from prima_act.benchmarks import split_campaign
+from prima_act.benchmarks.data import file_hash, write_json
+from prima_act.benchmarks.named_custody import path_pin
+from prima_act.benchmarks.split_display import AttemptDisplay, Display, active_snapshot, duration, live_lines, timetable
+from prima_act.benchmarks.split_inventory import EXECUTION_CONTRACT, hash_json
+from prima_act.benchmarks.split_progress import replace
+from prima_act.benchmarks.split_receipts import Reservations, binding, initialize_reservations
+from prima_act.project import project_root
+from prima_act.wire import read_json
+
+
+WORK = hash_json("synthetic pilot")
+COMMAND = ["synthetic-pilot"]
+SOURCE = {"revision": "0" * 40, "tree": "1" * 40}
+
+
+def small_plan(now):
+    profiles = {side: dict(identity_sha256=hash_json(side), cache=[], common_assets=[],
+                           start_utc=(now - timedelta(seconds=2)).isoformat(),
+                           stop_utc=(now + timedelta(minutes=5)).isoformat(),
+                           reservation_ms=300_000, wall_ms=300_000, shutdown_ms=1000,
+                           rate_micros_per_hour=0, budget_micros=0) for side in ("A", "B")}
+    cost = dict(startup_ms=1000, work_ms=6000, audit_ms=1000, cleanup_ms=500, export_ms=0)
+    unit = dict(label="qualification:B02", route="B02", operation=None, phase="A", coordinates={}, cells=[],
+                costs={side: cost for side in profiles}, scope="fresh-development", alias=None, replicated=True,
+                eligible=["A", "B"], state="scheduled", depends=[], assets=[])
+    forecast = {side: dict(assets=[], queue=[dict(id=WORK, start_ms=0, end_ms=8500)], active_ms=9500) for side in profiles}
+    plan = dict(schema=1, kind="prima-act-two-vm-plan", execution_contract=EXECUTION_CONTRACT, synthetic=False,
+                gates=[], units={WORK: unit}, profiles=profiles, source=SOURCE, paired_mode="whole",
+                optimizer=dict(tolerance_ppm=None),
+                feasibility=dict(forecast=dict(hosts=forecast), assignments={WORK: ["A", "B"]}, status="EXACT_ESTIMATE"))
+    return plan | dict(digest=hash_json(plan))
+
+
+def test_display_tracks_sealed_units_resume_staleness_and_audit_failure(tmp_path, capsys):
+    now = [1_000_000_000]
+    plan = small_plan(datetime.now(timezone.utc))
+    first = dict(kind="start", attempt="a" * 32, sequence=1)
+    latest = {WORK: first}
+    observer = AttemptDisplay(plan, "A", WORK, first, latest, tmp_path, Display("Plain"), 20, clock=lambda: now[0])
+    observer.update("running")
+    before = read_json(observer.snapshot.read_bytes())
+    assert before["active"]["completed"] is None
+    now[0] += 2_000_000_000
+    replace(observer.path, dict(schema=1, attempt=first["attempt"], stage="capturing", completed=8,
+                                total=21, unit="blocks", imported=6, offers=24, updated_ns=now[0]))
+    observer.update("running")
+    active = read_json(observer.snapshot.read_bytes())["active"]
+    lines = "\n".join(live_lines(timetable(plan, "A", latest, active)))
+    assert "8/21 blocks sealed (38.1%)" in lines and "6 imported" in lines and "24 offers" in lines
+    assert "9/21" not in lines and "hard stop in" in lines
+    assert active_snapshot(tmp_path, plan, "B", latest) is None
+    assert active_snapshot(tmp_path, plan, "A", {WORK: first | {"attempt": "b" * 32}}) is None
+    now[0] += 70_000_000_000
+    observer.update("running")
+    active = read_json(observer.snapshot.read_bytes())["active"]
+    assert "no recent stage update" in active["eta"] and active["finish"] is None
+    observer.update("failed")
+    assert "100.0%" not in capsys.readouterr().err
+    assert duration(27 * 3600 * 1000) == "27:00:00"
+
+
+def test_exit_three_without_a_status_is_not_proof_of_no_exposure(tmp_path):
+    out = tmp_path / "run"
+    folder = out.with_name(out.name + ".watchdog")
+    folder.mkdir()
+    receipt = folder / "attempt.json"
+    write_json(receipt, dict(state="exited", exit_code=3, elapsed_ns=1300_000_000, budget_seconds=60,
+                             process_tree={"remaining_job_processes": 0}))
+    result, pin, elapsed = split_campaign.terminal_result(tmp_path, out, {"route": "B03", "operation": None}, 3, {})
+    assert result == "unresolved" and pin == file_hash(receipt) and elapsed == 1300
+
+
+OFFLINE_CHILD = '''
+import sys
+from pathlib import Path
+from time import sleep
+from prima_act.benchmarks.data import write_json, file_hash
+from prima_act.benchmarks.split_progress import publish
+out = Path(sys.argv[sys.argv.index("--run-path") + 1])
+out.mkdir()
+publish("capturing", completed=0, total=21, unit="blocks")
+for block in (6, 8, 21):
+    sleep(1.15)
+    publish("capturing", completed=block, total=21, unit="blocks", offers=3 * block)
+write_json(out / "plan.json", {"rows":[{"route":"B02","command":["synthetic-pilot"]}]})
+write_json(out / "result.json", {"offers":63,"arms":["one","two","three"],"denominator":21,"kind":"synthetic"})
+write_json(out / "status.json", {"rows":[{"route":"B02","status":"REAL_AUDITED_FULL"}],
+                                 "evidence_sha256":file_hash(out / "result.json")})
+raise SystemExit(3)
+'''
+
+OFFLINE_ADAPTER = '''
+import os
+import sys
+from time import sleep
+from prima_act.benchmarks import campaign
+from prima_act.benchmarks.data import file_hash
+from prima_act.benchmarks.split_inventory import hash_json
+from prima_act.wire import read_json, require
+split = sys.modules["__main__"]
+split.verify_host = lambda *_: None
+split.source_state = lambda _: {"revision":"0"*40,"tree":"1"*40}
+split.scoped_qualification = lambda *_a, **_k: (hash_json(["synthetic-pilot"]), (), 1_000_000_000)
+def verify(root, out, trusted):
+    status = out / "status.json"
+    row = read_json(status.read_bytes())
+    require(file_hash(status) == trusted and file_hash(out / "result.json") == row["evidence_sha256"],
+            "simulated outcome failed verification")
+    return row
+campaign.verify_qualification = verify
+if os.environ.get("PRIMA_SYNTHETIC_WATCH_TICKS"):
+    ticks = iter(range(2))
+    def watch_sleep(value):
+        if next(ticks, None) is None:
+            raise KeyboardInterrupt
+        sleep(value)
+    split.sleep = watch_sleep
+'''
+
+
+@pytest.mark.skipif(os.name != "nt", reason="PowerShell and the original Windows watchdog")
+def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
+    root = project_root()
+    powershell = shutil.which("powershell")
+    now = datetime.now(timezone.utc)
+    plan = small_plan(now)
+    paths, pins, archives, heads, outcomes = [], [], [], [], []
+    for side, mode, suffix in (("A", "Plain", "é"), ("B", "Plain", "東京"), ("B", "Off", "Δ")):
+        install = tmp_path / f"Isolated host {side} {suffix}"
+        shutil.copytree(root / "src", install / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        (install / "tools").mkdir()
+        shutil.copyfile(root / "tools/model_worker.py", install / "tools/model_worker.py")
+        shutil.copyfile(root / "pyproject.toml", install / "pyproject.toml")
+        for name in ("Run-PrimaAct.ps1", f"Run-PrimaAct-{side}.ps1"):
+            shutil.copyfile(root / name, install / name)
+        for name, code in (("campaign", OFFLINE_CHILD), ("split_campaign", OFFLINE_ADAPTER + "\nraise SystemExit(main())")):
+            copied = install / f"src/prima_act/benchmarks/{name}.py"
+            content = copied.read_text(encoding="utf-8").rsplit('if __name__ == "__main__":', 1)[0]
+            copied.write_text(content + 'if __name__ == "__main__":\n    exec(' + repr(code) + ')\n', encoding="utf-8")
+        run_root, custody = install / "job runs", install / "custody"
+        custody.mkdir()
+        plan_path, side_config, config, allocation_path = (install / filename for filename in
+                                                             ("plan.json", "side.json", "config.json", "allocation.json"))
+        write_json(config, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat()))
+        write_json(plan_path, plan)
+        terms = dict(output_path_sha256=path_pin(run_root), custody_path_sha256=path_pin(custody), operations={
+            WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND), max_seconds=30)})
+        other = "A" if side == "B" else "B"
+        allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"],
+                          owners={WORK: ["A", "B"]}, hosts={name: row["identity_sha256"] for name, row in plan["profiles"].items()},
+                          approver=hash_json("simulated custodian"), tolerance_ppm=None, eligibility_sha256=hash_json("synthetic"),
+                          per_side={side: terms, other: dict(output_path_sha256=hash_json(other),
+                                                             custody_path_sha256=hash_json(["custody", other]), operations={})})
+        write_json(allocation_path, allocation)
+        local = dict(schema=1, binding=binding(plan, side), run_root=run_root.name, custody=custody.name,
+                     allocation=allocation_path.name, allocation_sha256=hash_json(allocation))
+        identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+        genesis = hash_json(Reservations.genesis(identity))
+        initialize_reservations(custody, run_root, identity, genesis)
+        write_json(side_config, local | dict(head_sha256=genesis))
+        wrapper = [powershell, "-NoProfile", "-File", str(install / f"Run-PrimaAct-{side}.ps1"),
+                   "-ControllerPython", sys.executable, "-SplitPlan", str(plan_path), "-SplitDigest", plan["digest"],
+                   "-SideConfig", str(side_config), "-ProgressMode", mode]
+        env = os.environ.copy()
+        env.pop("PRIMA_PROJECT_ROOT", None)
+        started = monotonic()
+        with subprocess.Popen([*wrapper, "-Mode", "Run", "-WorkId", WORK, "-Config", str(config),
+                               "-RunPath", str(run_root / WORK), "-BudgetSeconds", "20"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=install, env=env) as running:
+            snapshot = install / f"{run_root.name}.display-{side}/status.json"
+            while not snapshot.exists() and running.poll() is None and monotonic() - started < 12:
+                sleep(0.05)
+            assert snapshot.is_file(), running.communicate(timeout=22)
+            if mode == "Plain":
+                status = subprocess.run([*wrapper, "-Mode", "Status", "-Watch"], cwd=install, capture_output=True, timeout=12,
+                                        env=env | {"PRIMA_SYNTHETIC_WATCH_TICKS": "1"})
+                assert status.returncode == 0, status.stderr
+                assert json.loads(status.stdout)["timetable"]["total"] == 1
+                assert b"queue 0/1" in status.stderr
+            stdout, stderr = running.communicate(timeout=22)
+        assert running.returncode == 3, (stdout, stderr)
+        result = [json.loads(line) for line in stdout.splitlines()]
+        assert [line["state"] for line in result] == ["reserved", "complete"]
+        assert b"\x1b" not in stderr
+        if mode == "Plain":
+            assert f"VM {side} 001/001".encode() in stderr and b"8/21 blocks sealed" in stderr and b"complete" in stderr
+        else:
+            assert not stderr
+        outcomes.append((run_root / WORK / "result.json").read_bytes())
+        if mode == "Off":
+            continue
+        replace(side_config, local | dict(head_sha256=result[-1]["head_sha256"]))
+        manifest, archive = install / "side manifest.json", install / "side verification.zip"
+        seal = subprocess.run([*wrapper, "-Mode", "SealSide", "-Destination", str(manifest), "-Bundle", str(archive)],
+                              cwd=install, env=env, capture_output=True, timeout=15)
+        assert seal.returncode == 0, (seal.stdout, seal.stderr)
+        paths.append(manifest)
+        pins.append(file_hash(manifest))
+        archives.append(archive)
+        heads.append(result[-1]["head_sha256"])
+    assert outcomes[0] == outcomes[1] == outcomes[2]
+    report = tmp_path / "combined.json"
+    # Call the shared adapter directly so array arguments take the same representation as the PS splat.
+    from prima_act.benchmarks import split_side_evidence
+    from unittest.mock import patch
+
+    def verify(root, out, trusted):
+        status = out / "status.json"
+        row = read_json(status.read_bytes())
+        assert file_hash(status) == trusted and file_hash(out / "result.json") == row["evidence_sha256"]
+        return row
+
+    with patch.object(split_campaign, "source_state", return_value=SOURCE), patch.object(
+            split_side_evidence.campaign, "verify_qualification", side_effect=verify):
+        assert split_campaign.dispatch(root, powershell, "A", dict(
+            Mode="Reconcile", SplitPlan=str(plan_path), SplitDigest=plan["digest"], SessionPath=list(map(str, paths)),
+            SessionDigest=pins, VerificationArchive=list(map(str, archives)), SideHeadDigest=heads, Destination=str(report))) == 0
+    assert set(read_json(report.read_bytes())["verification"][WORK]) == {"A", "B"}
