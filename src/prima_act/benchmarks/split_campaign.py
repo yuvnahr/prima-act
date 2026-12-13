@@ -460,6 +460,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     resources = ()
     required_ns = 0
     phase_pin = None
+    scientific_pin = None
     if unit["phase"] != "A":
         phase_pin = phase_evidence(local, plan, side, "A")
     if child["Profile"] == campaign.FINAL:
@@ -480,11 +481,15 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         require(child.get("EnableFiveHour"), "provide explicit -EnableFiveHour after owner approval")
     context = None
     if unit["operation"]:
+        from .__main__ import protected_operation_binding
+
         configured = settings.get("final_operations", {})
         require(unit["operation"] in configured, "waiting for exact named operation inputs")
         admission = approved_campaign.preflight(unit["phase"], unit["operation"], configured[unit["operation"]],
                                                 plan_out, campaign.merge_identity(root))
         operation_sha = hash_json(admission)
+        _, parsed = approved_campaign.operation_command(unit["phase"], unit["operation"], configured[unit["operation"]], plan_out)
+        scientific_pin = hash_json(protected_operation_binding(parsed, root))
         require(seconds <= admission["wall_seconds"], "named operation exceeds approved wall reservation")
         profiles, _ = campaign.resource_evidence(settings)
         anchor = approved_campaign.operation_anchor(configured[unit["operation"]], plan_out)
@@ -501,6 +506,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         preview_child = child | {"Route": ["B01" if unit["route"] == "B00" else unit["route"]]}
         operation_sha, resources, required_ns = scoped_qualification(root, unit, settings, plan_out, seconds,
                                                                    preview_child, dispatch=True)
+        scientific_pin = operation_sha
     else:
         require(unit["phase"] == "D", "no approved capture adapter")
         context = paired_context(side, args)
@@ -509,6 +515,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
 
         _, parsed = parse_operation(argv[3:])
         operation_sha = hash_json(protected_operation_binding(parsed, root, split=context is not None))
+        scientific_pin = operation_sha
         grid, _ = paired_evidence(plan, side, settings, plan_out, before=True)
         from .paired_study import block_allowance_ns, paired_admission
         from .models import CALLBACK_SECONDS
@@ -541,6 +548,9 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         require(wall["admitted"], "the next entire paired block cannot fit before the effective stop")
         required_ns = wall["required_ns"]
     require(terms["operation_sha256"] == operation_sha, "original operation bytes differ from the custodian's allocation")
+    frozen_operation = unit.get("manifest", {}).get("operation_sha256")
+    require(not frozen_operation or frozen_operation == scientific_pin,
+            "selected command or protected input binding differs from the independently reviewed workload")
     require(all(item["reason_code"] == "priced" for item in resources), "missing or stale exact resource profile")
     locations = [(role, Path(path), size) for item in resources for role, path, size in item["required_incremental_bytes"]]
     if not locations:
@@ -788,6 +798,7 @@ def run_queue(root, powershell, side, args, plan, local, started):
     next_key = None
     folder = None
     last_code = 0
+    resume = args["Mode"] == "Resume"
     if not waiting and args.get("Config"):
         out, custody, operations, _ = approval_path(local, plan, side)
         identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
@@ -805,7 +816,16 @@ def run_queue(root, powershell, side, args, plan, local, started):
             if ledger.head != local["head_sha256"]:
                 waiting = ["custodian must independently retain the current side head and update the side config"]
                 break
-            if any(row.get("state") != "complete" for row in ledger.latest.values()):
+            incomplete = {key: row for key, row in ledger.latest.items() if row.get("state") != "complete"}
+            if resume:
+                eligible = [key for key, row in incomplete.items() if key in pending and row.get("state") == "interrupted"
+                            and row.get("evidence_sha256") == args.get("TrustedDigest") and args.get("TrustedDigest")]
+                if len(eligible) != 1 or len(incomplete) != 1:
+                    waiting = ["resume needs one eligible interrupted attempt and its independently retained watchdog digest"]
+                    break
+                pending = eligible
+                next_key = pending[0]
+            elif incomplete:
                 waiting = ["reconcile the incomplete or unresolved local attempt before advancing this queue"]
                 break
             remaining = (end - monotonic_ns()) // NS
@@ -843,14 +863,16 @@ def run_queue(root, powershell, side, args, plan, local, started):
             }}
             selected.update(WorkId=key, RunPath=str(out / key), BudgetSeconds=seconds)
             last_code = dispatch(root, powershell, side, selected)
-            if last_code not in {0, 3}:
+            if resume or last_code not in {0, 3}:
                 return last_code
             # Only an external actor can update the independent pin between dispatches.
             local = local_config(args["SideConfig"], plan, side)
     view = timetable(plan, side, ledger.latest if ledger else None)
-    command = (f".\\Run-PrimaAct-{side}.ps1 @common -Mode Run -WorkId {next_key} "
+    command = (f".\\Run-PrimaAct-{side}.ps1 @common -Mode {args['Mode']} -WorkId {next_key} "
                f"-RunPath (Join-Path $runRoot '{next_key}') -Config $operatorConfig -BudgetSeconds $approvedSeconds"
                if next_key else None)
+    if resume and command:
+        command += " -TrustedDigest $watchdogPin"
     report = dict(binding=binding(plan, side), state="waiting", timetable=view, queue=queue,
                   head_sha256=ledger.head if ledger else None, waiting=waiting or ["scoped private config and exact authorization"],
                   next_work=next_key, next_command=command)
@@ -1055,12 +1077,13 @@ def dispatch(root, powershell, side, args):
         require(paths and len(paths) == len(pins) and
                 all(Path(path).is_relative_to(local_path(local, "run_root")) for path in paths),
                 "qualification merge inputs must belong to this side")
-        beir = merge_beir(root, plan, side, paths, pins)
-        if beir is not None:
-            return emit(beir, destination)
+        if args.get("Profile", campaign.QUALIFICATION) == campaign.QUALIFICATION:
+            beir = merge_beir(root, plan, side, paths, pins)
+            if beir is not None:
+                return emit(beir, destination)
         return original(root, powershell, {name: val for name, val in args.items() if name in ORIGINAL})
     if not key:
-        if mode == "Run":
+        if mode in {"Run", "Resume"}:
             return run_queue(root, powershell, side, args, plan, local, invocation_started)
         if mode == "InitializeAnchor":
             out, custody, _, _ = approval_path(local, plan, side)

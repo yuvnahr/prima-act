@@ -122,10 +122,13 @@ def verify_beir_capture(directory, receipt):
 
 def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", live_stride=10, profile="legacy-v1",
                     protected_scope=None):
+    from .split_progress import publish
+
     require(matched in FIXED and len(records) >= 100 and queries and (callable(qrels) or queries.keys() == qrels.keys())
             and profile in BEIR_PROFILES and type(live_stride) is int and live_stride >= 0,
             "invalid matched depth, corpus or query judgments")
     out.mkdir(parents=True)
+    publish("indexing")
     started = perf_counter_ns()
     index = Lexical(records)
     lexical_build_ns = perf_counter_ns() - started
@@ -137,6 +140,12 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
     policies = beir_arms(profile)
     capture_path = out / "public-ranking.jsonl"
     cache_path = out / "logits.jsonl"
+    planned_timed = (len(queries) + live_stride - 1) // live_stride if live_stride else 0
+    captured_timed = 0
+    if planned_timed:
+        publish("timed subsets", completed=0, total=planned_timed, unit="subsets")
+    else:
+        publish("capturing")
     with cache_path.open("xb") as cache, capture_path.open("xb") as capture:
         for ordinal, (query_id, question) in enumerate(sorted(queries.items())):
             print(f"Progress {ordinal + 1}/{len(queries)} {query_id}", flush=True)
@@ -175,6 +184,9 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
                 for stream in (cache, capture):
                     stream.flush()
                     fsync(stream.fileno())
+                if timed:
+                    captured_timed += 1
+                    publish("timed subsets", completed=captured_timed, total=planned_timed, unit="subsets")
     captures = dict(schema=1, profile=profile, matched=matched, live_stride=live_stride, offered=sorted(queries),
                     cached_sha256=file_hash(cache_path), ranking_sha256=file_hash(capture_path))
     if protected_scope is not None:
@@ -182,6 +194,10 @@ def retrieval_panel(records, queries, qrels, worker, out, *, matched="fixed64", 
     seal(out, "inference.json", captures)
     pins = dict(cached_sha256=captures["cached_sha256"], inference_sha256=file_hash(out / "inference.json"),
                 timing_profile=profile, lexical_index_build_ns=lexical_build_ns, dense_index_build_ns=dense_build_ns)
+    if planned_timed:
+        publish("audit", completed=planned_timed, total=planned_timed, unit="subsets")
+    else:
+        publish("audit")
     return score_beir_capture(records, queries, qrels, out, out, pins)
 
 
@@ -611,6 +627,8 @@ def hotpot_cell(demand, track, policy, packing, corpus):
 def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, expansion_count=300,
                  panel_ids=None, exact_panel_ns=None, protected_panel=None, reserved_groups=None):
     """Keep the native distractor corpus and blind expansion as distinct tracks."""
+    from .split_progress import publish
+
     out.mkdir(parents=True)
     trace_root = out / "traces"
     trace_root.mkdir()
@@ -635,6 +653,9 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
     captured = {}
     if scoped:
         seal(out, "public-grid.json", hotpot_grid(census))
+        group_remaining = Counter(groups[key] for key in selected)
+        completed = 0
+        publish("transfer", completed=0, total=len(group_remaining), unit="groups")
         for ordinal, key in enumerate(selected, 1):
             item, records, _, _ = by_id[key]
             demand = dict(id=hotpot_serving_id(key), question=item["question"], arrival=0, deadline=24 * 3600 * NS)
@@ -643,6 +664,11 @@ def hotpot_panel(raw, out, serving, *, count=200, external=(), exact_limit=10, e
                 for packing in methods:
                     _, filename = capture(key, demand, track, policy, packing, corpus)
                     captured[key, track, packing] = filename, file_hash(trace_root / filename)
+            group_remaining[groups[key]] -= 1
+            if group_remaining[groups[key]] == 0:
+                completed += 1
+                publish("transfer", completed=completed, total=len(group_remaining), unit="groups")
+        publish("audit", completed=completed, total=len(group_remaining), unit="groups")
 
     results = []
     for ordinal, key in enumerate(selected, 1):

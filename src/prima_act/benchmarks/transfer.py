@@ -380,6 +380,23 @@ def seal_transfer_inference(out, captured):
     return file_hash(out / "transfer-inference.json")
 
 
+def transfer_progress(groups):
+    from .split_progress import publish
+
+    pending = Counter(groups)
+    complete = 0
+    publish("transfer", completed=0, total=len(pending), unit="groups")
+
+    def finished(group):
+        nonlocal complete
+        pending[group] -= 1
+        if pending[group] == 0:
+            complete += 1
+            publish("transfer", completed=complete, total=len(pending), unit="groups")
+
+    return finished
+
+
 def verify_transfer_inference(out, receipt, plan):
     path = out / "transfer-inference.json"
     raw = path.read_bytes()
@@ -630,9 +647,14 @@ def versionqa_panel(root, out, serving, registration, *, legal, annotations=None
     if public_schedule is not None:
         captured = transfer_capture(out, public_schedule, [(query["id"], track, name) for query, track, name in cells], replay)
         if replay is None:
+            def group(query):
+                return public_schedule[query["id"]].get("group", query["id"])
+
+            finished = transfer_progress(group(query) for query, _, _ in cells)
             for i, (query, track, name) in enumerate(cells, 1):
                 print(f"Progress {i}/{len(cells)} VersionQA {track} {name}", flush=True)
                 captured[query["id"], track, name] = run_cell(query, track, name)
+                finished(group(query))
         inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         require(all(file_hash(Path(root) / name) == pin for name, pin in raw_files.items()),
                 "VersionQA release bytes changed after the public grid was captured")
@@ -808,12 +830,14 @@ def history_panel(raw, out, serving, registration, *, count=200, upstream=(), an
                                    lambda key, trace: public_cell(*by_id[key[0]], *key[1:], trace=trace))
         captured = transfer_capture(out, public_schedule, cells, replay)
         if replay is None:
+            finished = transfer_progress(grouped[demand["id"]] for _, demand, _, _ in cases)
             for i, (records, demand, _, _) in enumerate(cases, 1):
                 print(f"Progress {i}/{len(cases)} LongMemEval-S", flush=True)
                 for track in ("static", "stream"):
                     for name in arms:
                         row = public_cell(records, demand, track, name)
                         captured[demand["id"], track, name] = retain_transfer_trace(out, dict(row, track=track, arm=name))
+                finished(grouped[demand["id"]])
         inference = {"inference_sha256": seal_transfer_inference(out, captured)}
         labels, annotation_sha256 = transfer_labels(annotations)
         require(isinstance(labels, dict) and labels.keys() <= set(ids), "strict history annotation references an unknown question")

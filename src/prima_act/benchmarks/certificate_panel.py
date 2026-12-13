@@ -302,6 +302,7 @@ def reencode(worker, directory, specs, records):
 
 def run_panel(out, development, design, serving, unit, *, index=0, profile="legacy-v1", retain_audit=False):
     from .quick_work import verify_partition
+    from .split_progress import publish
 
     out = Path(out)
     root = verify_partition(development, "comparison", public_only=True)
@@ -384,11 +385,20 @@ def run_panel(out, development, design, serving, unit, *, index=0, profile="lega
             specs.append(spec)
     write_json(out / "grid.json", specs)
     preflight_ns = perf_counter_ns() - preflight_start
+    groups = Counter(spec["block"] for spec in specs)
+    complete_groups = offers_done = 0
+    publish("capturing", completed=0, total=len(groups), unit="arm groups")
     for spec in specs:
         print(f"{PANEL} {unit} {spec['key']}: {len(spec['demands'])} development offers", flush=True)
         target = out / spec["key"]
         visible = cell_records(spec["settings"], spec["demands"], records)
         materialize_cell(target, spec, visible, serving)
+        offers_done += len(spec["demands"])
+        groups[spec["block"]] -= 1
+        if groups[spec["block"]] == 0:
+            complete_groups += 1
+            publish("capturing", completed=complete_groups, total=len(groups), unit="arm groups", offers=offers_done)
+    publish("audit", completed=complete_groups, total=len(groups), unit="arm groups", offers=offers_done)
     rebuilt = reencode(serving.worker, out, specs, records) if unit == "gate" else None
     if unit == "gate" and not v2:
         gate = {spec["block"]: read(out / spec["key"] / "trace.json")["rows"][0] for spec in specs}

@@ -357,6 +357,7 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
                 gates.append(f"{label}: required work cannot be omitted")
             if not row["alias"] and ("measurement_sha256" not in row["manifest"] or row["uncovered"]):
                 gates.append(f"{row['label']}: comparable measurements and complete variants")
+            # Engineering checks, custody, replay and independent gates can have zero new offers.
             measured = row["scope"] in {"fresh-development", "protected-capture"}
             if measured and (not row["cells"] or any(not cell["offers"] for cell in row["cells"])):
                 gates.append(f"{label}: complete scheduled cells and offer occurrences")

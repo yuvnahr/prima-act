@@ -85,7 +85,9 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
                     run_plan = read_json((work_dir / "plan.json").read_bytes())
                     if unit["route"]:
                         route = next(row for row in run_plan["rows"] if row["route"] == unit["route"])
-                        require(hash_json(route["command"]) == operations[work]["operation_sha256"],
+                        command_sha = hash_json(route["command"])
+                        reviewed = unit.get("manifest", {}).get("operation_sha256", command_sha)
+                        require(command_sha == operations[work]["operation_sha256"] == reviewed,
                                 "qualification command differs from the approved operation")
                     else:
                         require(hash_json(run_plan) == operations[work]["operation_sha256"],

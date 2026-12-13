@@ -17,7 +17,7 @@ from prima_act.benchmarks.paired_study import paired_estimates, depth_by_reuse, 
 from prima_act.benchmarks.serve import LIMITS
 from prima_act.benchmarks.split_balance import COST_FIELDS, HOST_FIELDS, METRICS, SIDES, solve, topological
 from prima_act.benchmarks.split_campaign import dispatch, merge_beir, original, phase_evidence, prepare
-from prima_act.benchmarks.split_inventory import build, hash_json, inventory, paired_contract
+from prima_act.benchmarks.split_inventory import build, hash_json, inventory, paired_contract, source_state
 from prima_act.benchmarks.split_paired import capture_terms, child_views, paired_estimation
 from prima_act.benchmarks.split_receipts import Reservations, assigned, binding, initialize_reservations, reconcile
 from prima_act.project import project_root
@@ -169,9 +169,9 @@ def synthetic_schedule():
     return public, registration
 
 
-def full_inputs():
+def full_inputs(schedule=None):
     root = project_root()
-    public, registration = synthetic_schedule()
+    public, registration = schedule if schedule else synthetic_schedule()
     contract = paired_contract(public, registration)
     units, _, _ = inventory(root, "synthetic", contract, split_paired=True)
     profiles = {side: profile(side) for side in SIDES}
@@ -434,6 +434,190 @@ def test_side_capture_occurrences_use_real_anchor_verifier_and_global_storage_in
         merged_positions.extend(tuple(cell["storage"]) for cell in view)
     grid = study_grid(public, registration)
     assert sorted(merged_positions) == sorted(tuple(cell["storage"]) for cell in grid)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="paired supervisor supports Windows")
+@pytest.mark.parametrize("partial", [False, True])
+def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path, monkeypatch, partial):
+    from prima_act.benchmarks import split_capture_archive
+    from prima_act.benchmarks.data import COHORTS, normalize
+    from prima_act.benchmarks.named_custody import path_pin
+    from prima_act.benchmarks.research_assurance import open_attestation
+    from prima_act.benchmarks.split_side_evidence import reconstruct, seal_side
+    from test_certificate import Native, Serving, crossed_fixture
+
+    public, registration, truth, reader = crossed_fixture()
+    original = public["blocks"][0]
+    offer = original["demands"][0]
+    family, identity = hash_json("second fixture history"), hash_json("second fixture offer")
+    other = offer | dict(id=identity, group=family, question=offer["question"] + " In the second case?")
+    public["blocks"].append(original | dict(id=hash_json("other stream"), source_families=[family], demands=[other]))
+    for index, (block, order) in enumerate(orders(public["blocks"], 17)):
+        block.update(order=order, seed=17 + index)
+    truth["cases"][identity] = truth["cases"][offer["id"]] | {"demand_sha256": hash_json([family, other["question"]])}
+    registration.update(design_schema=1, public_schedule_schema=2, arms=list(NINE_ARMS), estimand="STRICT-REUSE-DELIVERY-v1",
+                        superiority_margin=None, contrasts=contrast_registration(), interaction=[list(row) for row in INTERACTION],
+                        analysis_seed=29, analysis_draws=10, mixture={"stable": 1}, seed=17, reference_offers_per_second=1,
+                        deadline_ns=750_000_000, deadline_multiples=[1], load_multiples=[1], repeat_count=1, independent_groups=2,
+                        block_factors={block["id"]: dict(load_multiple=1, deadline_multiple=1, repeat=0) for block in public["blocks"]},
+                        execution=dict(wall_seconds=90, minimum_output_free_bytes=1),
+                        data=dict(public_sha256=hash_json(public), truth_sha256=hash_json(truth)))
+    root = project_root()
+    registration["host"] = {"source_revision": source_state(root)["revision"]}
+    _, _, inputs = full_inputs((public, registration))
+    frozen = build(root, inputs, public=public, registration=registration)
+    # The production archive format is exercised with a fixture-only Phase D roster and authority.
+    units = {key: row | {"depends": []} for key, row in frozen["units"].items() if "component" in row["coordinates"]}
+    owners = {key: frozen["feasibility"]["assignments"][key] for key in units}
+    plan = {key: value for key, value in frozen.items() if key != "digest"} | dict(
+        synthetic=False, units=units, feasibility=dict(assignments=owners))
+    plan["digest"] = hash_json(plan)
+    public_path, registration_path, truth_path = (tmp_path / name for name in ("public.json", "registered.json", "truth.json"))
+    for path, value in ((public_path, public), (registration_path, registration), (truth_path, truth)):
+        write_json(path, value)
+    exposure, journal = tmp_path / "exposure", tmp_path / "journal"
+    exposure.mkdir()
+    journal.mkdir()
+    history = {}
+    for name in COHORTS:
+        item = exposure / f"{name}.json"
+        write_json(item, dict(schema=1, source=name, custodian_verified_complete=True, coverage_reference="fixture",
+                              terms=[], member_ids=[]))
+        history[name] = dict(path=item.name, sha256=file_hash(item))
+    frame = exposure / "frame.json"
+    lineages = {row["source_id"]: hash_json(row["source_id"]) for row in public["initial"]}
+    members, mapping = {}, {}
+    for i, demand in enumerate((offer, other)):
+        member = mapping[demand["id"]] = hash_json(["fixture member", i])
+        members[member] = dict(partition="paired-final", terms=["family:" + demand["group"],
+                               "question:" + digest(normalize(demand["question"]).encode()),
+                               "source:" + lineages[public["initial"][i]["source_id"]]])
+    write_json(frame, dict(schema=1, kind="paired-exposure-frame", study="fixture", public_sha256=hash_json(public),
+                           history=history, journal_sha256=hash_json({}), journal_bindings={}, source_lineages=lineages,
+                           offers=mapping, members=members))
+    monkeypatch.setattr(split_capture_archive, "open_attestation", lambda *args: open_attestation(*args, allow_fixture=True))
+    paths, pins, archives, captures, verified = {}, {}, {}, {}, {}
+    review_host = hash_json("third fixture installation")
+    for side in SIDES:
+        work, = assigned(plan, side)
+        host = tmp_path / f"VM {side}"
+        host.mkdir()
+        out, custody, approval_dir = host / "runs", host / "outer anchor", host / "approval"
+        custody.mkdir()
+        approval_dir.mkdir()
+        run, anchor = out / work, host / "inner anchor"
+        split = capture_terms(plan, side, public, registration, run, anchor, wall_seconds=90)
+        action = dict(inputs={key: file_hash(path) for key, path in (
+            ("public", public_path), ("registration", registration_path), ("truth", truth_path), ("exposure_registry", frame))},
+                      parameters={"device": "fixture"}, two_host=split[1])
+        scoped = dict(id="fixture", mode="estimation", scope=["B07"], operations={"paired-study": action})
+        stages = {
+            "approval to execute": dict(authorized=True, allowed_purpose="estimation"),
+            "independent semantic reviews": dict(independent_coordinator_verified=True, unresolved=0),
+            "protected replay and exclusions": dict(unresolved_exposures=[], intersections=[], identity_frame_sha256=file_hash(frame)),
+        }
+        receipts = {}
+        revision = plan["source"]["revision"]
+        for i, (stage, details) in enumerate(stages.items()):
+            item = approval_dir / f"stage-{i}.json"
+            write_json(item, dict(schema=1, stage=stage, source_revision=revision, scope_sha256=hash_json(scoped),
+                                  scope=["B07"], required=1, observed=1, **details))
+            receipts[stage] = dict(path=item.name, sha256=file_hash(item))
+        attestation = approval_dir / "study-attestation.json"
+        write_json(attestation, dict(schema=1, namespace="fixture", source_revision=revision, scope=["B07"],
+                                     scope_sha256=hash_json(scoped), mode="estimation", plan=scoped, receipts=receipts))
+        approval = file_hash(attestation)
+        initial = paired_study.initialize_execution(public, registration, run, approval, anchor, split=split)["head_sha256"]
+        complete = not (partial and side == "B")
+
+        def execute_worker(_argv, _deadline, _log, *, usage, **_kwargs):
+            usage["remaining_job_processes"] = 0
+            if not complete:
+                return 124
+            session, = (run / "executions").glob("*.json")
+            paired_study.run_study(public, registration, run, Serving(reader(), Native()), session.stem, split=split)
+            return 0
+
+        monkeypatch.setattr(paired_study, "run_owned", execute_worker)
+        if complete:
+            paired_study.supervise_study(public, registration, run, 60, approval, [], anchor=anchor, trusted_head=initial, split=split)
+        else:
+            with pytest.raises(SystemExit) as exit_code:
+                paired_study.supervise_study(public, registration, run, 60, approval, [], anchor=anchor, trusted_head=initial, split=split)
+            assert exit_code.value.code == 124
+        inner_head = file_hash(sorted(anchor.glob("*.json"))[-1])
+        capture = archives[side] = host / "capture.zip"
+        bundle = split_capture_archive.export_capture(SimpleNamespace(
+            out=run, execution_anchor=anchor, export_archive=capture, study_attestation_sha256=approval,
+            execution_anchor_sha256=inner_head, study_attestation=attestation, exposure_registry=frame,
+            development_use_journal=journal, public=public_path, registration=registration_path,
+            archive_storage_bytes=2**25), public, registration, split)
+        captures[side] = dict(archive_sha256=bundle["archive_sha256"], approval_sha256=approval, head_sha256=inner_head)
+        terms = dict(output_path_sha256=path_pin(out), custody_path_sha256=path_pin(custody), operations={
+            work: dict(operation_sha256=hash_json(action), config_sha256=hash_json("fixture config"), max_seconds=60)})
+        allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"], owners=owners, approver=review_host,
+                          hosts={name: binding(plan, name)["host"] for name in SIDES}, eligibility_sha256=hash_json("eligibility"),
+                          tolerance_ppm=None, per_side={name: terms for name in SIDES})
+        write_json(host / "allocation.json", allocation)
+        allocation_sha = hash_json(allocation)
+        binding_record = binding(plan, side) | dict(allocation_sha256=allocation_sha)
+        genesis = hash_json(Reservations.genesis(binding_record))
+        initialize_reservations(custody, out, binding_record, genesis)
+        ledger = Reservations(custody, binding_record, genesis)
+        started = ledger.start(work, 60, False)
+        ledger.append("terminal", work=work, attempt=started["attempt"], state="complete" if complete else "interrupted",
+                      budget_ms=60_000, elapsed_ms=1, charged_ms=1,
+                      evidence_sha256=file_hash(run / "measurement.json") if complete else None, returncode=0 if complete else 124)
+        raw = host / "side verification.zip"
+        local = dict(_base=host, allocation="allocation.json", allocation_sha256=allocation_sha, head_sha256=ledger.head,
+                     availability=dict(paired_archive=captures[side]))
+        manifest = seal_side(root, plan, side, local, out, custody, raw, capture, 2**25)
+        paths[side] = host / "side manifest.json"
+        write_json(paths[side], manifest)
+        pins[side] = file_hash(paths[side])
+        verified[side] = reconstruct(root, plan, side, raw, file_hash(raw), ledger.head, allocation_sha, 2**25, host / "verify")
+    closure = dict(schema=1, kind="prima-act-global-capture-closure", plan=plan["digest"], side_receipts=pins,
+                   grid_sha256=plan["paired"]["grid_sha256"], approver=review_host, captures=captures,
+                   state="authorized-terminal-partial" if partial else "complete")
+    closure_path = tmp_path / "closure.json"
+    write_json(closure_path, closure)
+    index = reconcile(plan, paths, pins, closure=closure_path, closure_sha256=file_hash(closure_path), verified=verified)
+    monkeypatch.setattr(split_capture_archive, "installation_sha256", lambda: binding(plan, "A")["host"])
+    with pytest.raises(ValueError, match="installation distinct"):
+        split_capture_archive.close_and_score(plan, archives, closure, index, paths, truth=tmp_path / "unavailable",
+                                              destination=tmp_path / "denied", storage_bytes=2**25,
+                                              public=public, registration=registration)
+    monkeypatch.setattr(split_capture_archive, "installation_sha256", lambda: review_host)
+    dest = tmp_path / "independent"
+    result = split_capture_archive.close_and_score(plan, archives, closure, index, paths, truth=truth_path, destination=dest,
+                                                    storage_bytes=2**25, public=public, registration=registration)
+    assert result["audited_cells"] == (9 if partial else 18) and result["offered_cells"] == 18
+    rows = read_json((dest / "offers.json").read_bytes())
+    report = read_json((dest / ("partial-report.json" if partial else "report.json")).read_bytes())
+    assert len(rows) == 18 and sum(row["strict"] is None for row in rows) == (9 if partial else 0)
+    assert all(row["offered_pairs"] == 2 for row in report["estimates"])
+    grid, views = child_views(plan, public, registration)
+    reference, reference_anchor = tmp_path / "single host", tmp_path / "single anchor"
+    reference_approval = hash_json("single-host fixture approval")
+    reference_head = paired_study.initialize_execution(public, registration, reference, reference_approval, reference_anchor)["head_sha256"]
+
+    def single_worker(_argv, _deadline, _log, *, usage, **_kwargs):
+        usage["remaining_job_processes"] = 0
+        session, = (reference / "executions").glob("*.json")
+        paired_study.run_study(public, registration, reference, Serving(reader(), Native()), session.stem)
+        return 0
+
+    monkeypatch.setattr(paired_study, "run_owned", single_worker)
+    paired_study.supervise_study(public, registration, reference, 60, reference_approval, [],
+                                 anchor=reference_anchor, trusted_head=reference_head)
+    present = {spec["key"] for _, spec in views["A"]} if partial else {spec["key"] for spec in grid}
+    retained = [(spec, cell) for spec, cell in paired_study.completed_cells(reference, grid) if spec["key"] in present]
+    comparison = tmp_path / "reference scores"
+    comparison.mkdir()
+    expected = paired_study.score_verified_cells(public, registration, truth_path, comparison, grid, retained,
+                                                  dict(status="interrupted" if partial else "complete"))
+    for field in ("estimates", "depth_by_reuse", "independent_reference"):
+        assert report[field] == expected[field]
 
 
 def test_prepare_validates_only_owned_content_without_downloading(tmp_path, monkeypatch):

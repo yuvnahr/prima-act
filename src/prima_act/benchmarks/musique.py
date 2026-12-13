@@ -85,6 +85,8 @@ def musique_counts(gold, predictions):
 
 def musique_panel(root, out, serving, *, count=100, split="dev", development_rows=None, candidate_order=None,
                   deadline_ns=24 * 3600 * NS, exclude_ids=(), locked_ids=None, protected_scope=None, use_journal=None):
+    from .split_progress import publish
+
     root, out = Path(root), Path(out)
     require(type(deadline_ns) is int and 0 < deadline_ns <= 24 * 3600 * NS, "invalid MuSiQue deadline")
     archive_path = root / "musique/release.zip"
@@ -129,6 +131,7 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     if candidate_order is not None:
         require(development_rows is not None, "experimental MuSiQue packing requires retained development groups")
         arm["candidate_order"] = candidate_order
+    publish("transfer", completed=0, total=count, unit="groups")
     for i, item in enumerate(public, 1):
         print(f"Progress {i}/{len(public)} MuSiQue group {(i + 1) // 2}", flush=True)
         records, indices, spec = musique_cell(item, i, arm, deadline_ns)
@@ -141,6 +144,8 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
         seal(trace_root, filename, dict(inputs=spec, trace=trace, audit=audit))
         ledger.append(dict(id=item["id"], trace=filename, trace_sha256=file_hash(trace_root / filename),
                            outcome=terminal["outcome"]))
+        if i % 2 == 0:
+            publish("transfer", completed=i // 2, total=count, unit="groups", offers=i)
     prediction_path.write_bytes(b"".join(encode(row) + b"\n" for row in predictions))
     prediction_sha = file_hash(prediction_path)
     inference = out / "inference.json"
@@ -148,6 +153,7 @@ def musique_panel(root, out, serving, *, count=100, split="dev", development_row
     seal(out, inference.name, dict(schema=1, profile="public-first-v2", groups=count, source_sha256=archive_pin,
                                    public_sha256=public_sha, predictions_sha256=prediction_sha, ledger=ledger, **scope))
     inference_sha = file_hash(inference)
+    publish("audit", completed=count, total=count, unit="groups", offers=len(public))
     gold = select(public=False)
     require([public_musique(item) for item in gold] == public and file_hash(public_path) == public_sha
             and file_hash(prediction_path) == prediction_sha and file_hash(inference) == inference_sha,

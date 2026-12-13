@@ -82,6 +82,30 @@ def test_exit_three_without_a_status_is_not_proof_of_no_exposure(tmp_path):
     assert result == "unresolved" and pin == file_hash(receipt) and elapsed == 1300
 
 
+def test_weighted_eta_uses_only_new_work_and_failed_renderer_is_optional(tmp_path, monkeypatch):
+    now = [1_000_000_000]
+    plan = small_plan(datetime.now(timezone.utc))
+    start = dict(kind="start", attempt="a" * 32, sequence=1)
+    display = Display("Plain")
+
+    def render_failure(*_args, **_kwargs):
+        raise OSError("closed display")
+
+    monkeypatch.setattr(display, "render", render_failure)
+    observer = AttemptDisplay(plan, "A", WORK, start, {WORK: start}, tmp_path, display, 20, clock=lambda: now[0])
+    for count, done in ((6, 60), (7, 80), (8, 120)):
+        now[0] += 1_000_000_000
+        replace(observer.path, dict(schema=1, attempt=start["attempt"], stage="capturing", completed=count,
+                                    total=21, unit="blocks", imported=6, offers=count * 3, weights=[done, 220, 60],
+                                    updated_ns=now[0]))
+        observer.tick()
+    active = read_json(observer.snapshot.read_bytes())["active"]
+    assert active["remaining_ms"] == 4834 and "recent weighted blocks" in active["eta"]
+    assert active["imported"] == 6
+    observer.tick("complete")
+    assert read_json(observer.snapshot.read_bytes())["active"]["state"] == "complete"
+
+
 OFFLINE_CHILD = '''
 import sys
 from pathlib import Path
