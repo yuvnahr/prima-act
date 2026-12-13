@@ -2,6 +2,8 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 2. Rebuild and independently approve earlier split plans before attempting to run them.
+
 ## Operator checklist
 
 1. Freeze the same clean Git revision and tree on both authorized Windows GPU VMs. Match image, GPU, driver, controller and worker packages, native binary, model bytes, runtime settings and storage class. Keep each project's billing cap, account, quota and credentials separate. Record each installation identity.
@@ -52,6 +54,7 @@ $frozen = @{
     SplitInputs = $frozenRedactedInputs
     PublicSchedule = $pairedPublic
     Registration = $pairedRegistration
+    TrustedDigest = $independentlyRetainedCanonicalInputDigest
 }
 .\Run-PrimaAct-A.ps1 @frozen -Destination $planA
 .\Run-PrimaAct-B.ps1 @frozen -Destination $planB
@@ -113,6 +116,10 @@ The solver minimizes the maximum and sum of the five imbalances as exact fractio
 
 ## VM A and VM B
 
+`-ProgressMode Auto` draws two bars in an interactive console. `Plain` writes text snapshots and `Off` leaves JSON on stdout for scripts. `-FullTimetable` expands the console table. Inventory, Plan and Status JSON include `timetable.rows` with stable global and side numbers, Phase D component numbers and the full work IDs. Use `-Mode Status -Watch` in a second terminal on either VM. Ending the watcher leaves the watchdog running. Check whether the side head reported in Status has been independently retained.
+
+For a queue submission omit `-WorkId` and supply your authorized filters with `-Route`, `-Profile`, `-Phase` or `-Operation` as applicable. The invocation has one wall budget. The next dispatch pauses when it needs a fresh independently retained head, exact operation approval or receipt. A direct `-WorkId` remains scoped to one timed job. Treat a targeted exit 3 together with its verified terminal state.
+
 Use the corresponding launcher with the same shared digest. The examples below use A. Run the same commands with `Run-PrimaAct-B.ps1` and B's own config, root, profile, allocations and pins.
 
 ```powershell
@@ -162,21 +169,25 @@ Add `-EnableFiveHour` only for an explicitly authorized qualification allowance 
 
 ## Independent custodian
 
-Hash each side's retained original verification, terminal records and capture archive. Record each scheduled cell and offer occurrence explicitly in the pinned side manifest. Keep failed, interrupted, omitted and unresolved records in the manifest. Before issuing a global closure, verify the completed cells against the original side capture, the phase dependencies, the current anchors and the independently approved exact operation. The closure pins the two side manifests, parent grid and each capture archive, approval and checkpoint. Only use terminal partial closure with independent authorization. Keep the manifests, original archives, trusted pins and protected truth in restricted storage.
+Use `SealSide` to derive a side manifest and its verification archive from the independently retained reservation head and original artifacts. Pass `-Destination $sideManifest -Bundle $sideVerificationArchive` and, on each participating Phase D host, `-CaptureArchive $restrictedSideArchive`. Retain the manifest, archive and head digests independently. The closure also pins the parent grid and each participating capture archive, approval and inner checkpoint. Use terminal partial closure only with independent authorization. Keep all artifacts and protected truth in restricted storage.
 
 ```powershell
 $receipts = @($sideManifestA, $sideManifestB)
 $receiptPins = @($sideManifestPinA, $sideManifestPinB)
+$verificationArchives = @($sideVerificationArchiveA, $sideVerificationArchiveB)
+$sideHeads = @($sideHeadA, $sideHeadB)
 .\Run-PrimaAct-B.ps1 -ControllerPython $controller -Mode Reconcile -SplitPlan $planA `
-    -SplitDigest $trustedSplitDigest -SessionPath $receipts -SessionDigest $receiptPins -Destination $newCombinedIndex
+    -SplitDigest $trustedSplitDigest -SessionPath $receipts -SessionDigest $receiptPins `
+    -VerificationArchive $verificationArchives -SideHeadDigest $sideHeads -Destination $newCombinedIndex
 .\Run-PrimaAct-A.ps1 -ControllerPython $controller -Mode Reconcile -SplitPlan $planA `
     -SplitDigest $trustedSplitDigest -SessionPath $receipts -SessionDigest $receiptPins -CaptureClosure $closure `
+    -VerificationArchive $verificationArchives -SideHeadDigest $sideHeads `
     -CaptureClosureDigest $closurePin -CaptureArchive @($archiveA, $archiveB) -PublicSchedule $pairedPublic `
     -Registration $pairedRegistration -Truth $restrictedTruth -RestrictedDestination $newRestrictedScore `
     -Destination $newIndependentIndex -StorageBytes $authorizedReplayCap
 ```
 
-Return Phase H's portable index, signed release decision and approved exhibits through the original custody procedures. Reconciliation retains work and offer states and computes actual makespan from overlapping elapsed periods. Methods requiring underlying observations remain unavailable where no verified evidence supports them.
+Run protected scoring on an installation distinct from A and B. Use a single capture archive for a whole study. Return Phase H's portable index, signed release decision and approved exhibits through the original custody procedures. Reconciliation retains work and offer states, per-side elapsed intervals and the original offer denominator. A combined live makespan requires independently comparable clocks. Methods requiring underlying observations remain unavailable where no verified evidence supports them.
 
 ## Local baseline
 
