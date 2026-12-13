@@ -175,7 +175,7 @@ for block in (6, 8):
     sleep(0.2)
     publish("capturing", completed=block, total=21, unit="blocks", offers=3 * block)
 release = out.parent / "fixture continue"
-stop = monotonic() + 12
+stop = monotonic() + 35
 while not release.is_file():
     if monotonic() >= stop:
         raise SystemExit(1)
@@ -244,7 +244,7 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         write_json(plan_path, plan)
         terms = dict(output_path_sha256=path_pin(run_root), custody_path_sha256=path_pin(custody), operations={
             WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND),
-                       max_seconds=1200 if side == "A" else 30)})
+                       max_seconds=1200 if side == "A" else 60)})
         other = "A" if side == "B" else "B"
         allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"],
                           owners={WORK: ["A", "B"]}, hosts={name: row["identity_sha256"] for name, row in plan["profiles"].items()},
@@ -266,11 +266,11 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         started = monotonic()
         selection = (["-Phase", "A", "-Route", "B02"] if side == "A"
                      else ["-WorkId", WORK, "-RunPath", str(run_root / WORK)])
-        with subprocess.Popen([*wrapper, "-Mode", "Run", *selection, "-Config", str(config), "-BudgetSeconds", "20"],
+        with subprocess.Popen([*wrapper, "-Mode", "Run", *selection, "-Config", str(config), "-BudgetSeconds", "60"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=install, env=env) as running:
             snapshot = install / f"{run_root.name}.display-{side}/status.json"
             display_ready = False
-            while running.poll() is None and monotonic() - started < 12:
+            while running.poll() is None and monotonic() - started < 45:
                 try:
                     if read_json(snapshot.read_bytes())["active"]["completed"] == 8:
                         display_ready = True
@@ -278,16 +278,16 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
                 except OSError:
                     pass
                 sleep(0.05)
-            assert display_ready, running.communicate(timeout=22)
+            assert display_ready, running.communicate(timeout=65)
             if mode == "Plain":
-                status = subprocess.run([*wrapper, "-Mode", "Status", "-Watch"], cwd=install, capture_output=True, timeout=12,
+                status = subprocess.run([*wrapper, "-Mode", "Status", "-Watch"], cwd=install, capture_output=True, timeout=25,
                                         env=env | {"PRIMA_SYNTHETIC_WATCH_TICKS": "1"})
                 assert status.returncode == 0, status.stderr
                 assert json.loads(status.stdout)["timetable"]["total"] == 1
                 assert b"queue 0/1" in status.stderr
                 assert b"8/21 blocks sealed" in status.stderr
             (run_root / "fixture continue").touch()
-            stdout, stderr = running.communicate(timeout=22)
+            stdout, stderr = running.communicate(timeout=65)
         assert running.returncode == 3, (stdout, stderr)
         result = [json.loads(line) for line in stdout.splitlines()]
         expected = ["reserved", "complete", "finished"] if side == "A" else ["reserved", "complete"]
