@@ -83,6 +83,61 @@ def test_exit_three_without_a_status_is_not_proof_of_no_exposure(tmp_path):
     assert result == "unresolved" and pin == file_hash(receipt) and elapsed == 1300
 
 
+@pytest.mark.skipif(os.name != "nt", reason="side recovery uses the Windows GPU mutex")
+def test_resolve_orphan_requires_exact_cleanup_and_preserves_unknown_exposure(tmp_path, monkeypatch):
+    plan = small_plan(datetime.now(timezone.utc), uuid4().hex)
+    side = "A"
+    out, custody = tmp_path / "runs", tmp_path / "anchor"
+    custody.mkdir()
+    settings, catalog, allocation_path, side_config = (tmp_path / name for name in
+                                                        ("settings.json", "plan.json", "allocation.json", "side.json"))
+    write_json(settings, {"schema": 1})
+    write_json(catalog, plan)
+    terms = dict(output_path_sha256=path_pin(out), custody_path_sha256=path_pin(custody), operations={
+        WORK: dict(config_sha256=split_campaign.config_digest(settings), operation_sha256=hash_json(COMMAND), max_seconds=60)})
+    allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"], owners={WORK: ["A", "B"]},
+                      hosts={name: profile["identity_sha256"] for name, profile in plan["profiles"].items()},
+                      approver=hash_json("fixture custodian"), tolerance_ppm=None, eligibility_sha256=hash_json("fixture"),
+                      per_side={"A": terms, "B": terms})
+    write_json(allocation_path, allocation)
+    identity = binding(plan, side) | {"allocation_sha256": hash_json(allocation)}
+    genesis = hash_json(Reservations.genesis(identity))
+    initialize_reservations(custody, out, identity, genesis)
+    chain = Reservations(custody, identity, genesis)
+    started = chain.start(WORK, 60, False)
+    write_json(side_config, dict(schema=1, binding=binding(plan, side), run_root=str(out), custody=str(custody),
+                                allocation=str(allocation_path), allocation_sha256=hash_json(allocation), head_sha256=chain.head))
+    watchdog_dir = out / f"{WORK}.watchdog"
+    watchdog_dir.mkdir(parents=True)
+    watchdog = watchdog_dir / "fixture.json"
+    proof = dict(state="exited", exit_code=3, elapsed_ns=1_300_000_000, budget_seconds=60,
+                 process_tree={"remaining_job_processes": 1})
+    decision = tmp_path / "decision.json"
+    approval = dict(schema=1, kind="split-orphan-resolution", binding=binding(plan, side), work=WORK,
+                    attempt=started["attempt"], head_sha256=chain.head)
+    output = tmp_path / "result.json"
+    args = dict(Mode="ResolveOrphan", WorkId=WORK, Config=str(settings), Bundle=str(decision), RunPath=str(out / WORK),
+                SplitPlan=str(catalog), SplitDigest=plan["digest"], SideConfig=str(side_config), Destination=str(output))
+    monkeypatch.setattr(split_campaign, "verify_host", lambda *_: None)
+    for remaining in (1, 0):
+        proof["process_tree"]["remaining_job_processes"] = remaining
+        replace(watchdog, proof)
+        replace(decision, approval | {"watchdog_sha256": file_hash(watchdog)})
+        supplied = args | {"TrustedDigest": file_hash(decision)}
+        if remaining:
+            with pytest.raises(ValueError, match="process cleanup is unresolved"):
+                split_campaign.dispatch(project_root(), "unused", side, supplied)
+            assert Reservations(custody, identity, chain.head).latest[WORK] == started
+        else:
+            assert split_campaign.dispatch(project_root(), "unused", side, supplied) == 0
+    result = read_json(output.read_bytes())
+    closed = Reservations(custody, identity, result["head_sha256"])
+    assert result["state"] == "unresolved" and result["original_exit_code"] == 3
+    assert closed.latest[WORK]["elapsed_ms"] == 1300 and closed.latest[WORK]["charged_ms"] == 60_000
+    with pytest.raises(ValueError, match="unauthorized restart"):
+        closed.start(WORK, 1, False)
+
+
 def test_weighted_eta_uses_only_new_work_and_failed_renderer_is_optional(tmp_path, monkeypatch):
     now = [1_000_000_000]
     plan = small_plan(datetime.now(timezone.utc))

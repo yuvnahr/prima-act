@@ -509,7 +509,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         scientific_pin = operation_sha
     else:
         require(unit["phase"] == "D", "no approved capture adapter")
-        context = paired_context(side, args)
+        context = paired_context(plan, side, args)
         argv = campaign.paired_command(settings, args_namespace(child))
         from .__main__ import parse_operation, protected_operation_binding
 
@@ -695,7 +695,7 @@ def args_namespace(child):
                      entered_ns=None, boot_tick=None)
 
 
-def paired_context(side, args):
+def paired_context(plan, side, args):
     return dict(path=args["SplitPlan"], digest=plan["digest"], side=side, side_config=args["SideConfig"])
 
 
@@ -1141,7 +1141,7 @@ def dispatch(root, powershell, side, args):
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=hash_json(approved),
                          timetable=show_table(plan, side, args, local),
                          config_sha256=config_digest(child["Config"]), wall_seconds=approved["wall_seconds"]), destination)
-    context = paired_context(side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
+    context = paired_context(plan, side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
     if unit["phase"] == "D" and "component" in unit["coordinates"] and mode in {"Request", "Plan"}:
         settings = campaign.config(Path(child["Config"]))
         out = Path(child["RunPath"])

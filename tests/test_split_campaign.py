@@ -258,6 +258,55 @@ def test_whole_study_keeps_all_components_on_its_pinned_installation(tmp_path):
     assert len(capture_terms(plan, "B", public, registration, tmp_path / "out", tmp_path / "custody", wall_seconds=180)[0]) == 36
 
 
+@pytest.mark.parametrize("paired_mode, term", [("whole", "whole_split"), ("two-host-candidate", "two_host")])
+def test_phase_d_requests_and_verification_forward_the_frozen_plan(tmp_path, monkeypatch, paired_mode, term):
+    public, registration = synthetic_schedule()
+    registration["data"]["truth_sha256"] = hash_json("unavailable fixture truth")
+    _, _, inputs = full_inputs((public, registration))
+    plan = build(project_root(), inputs | {"paired_mode": paired_mode}, public=public, registration=registration)
+    paths = {field: field + ".json" for field in campaign.PAIRED_PATHS - {"study_attestation"}}
+    for field, value in (("public", public), ("registration", registration)):
+        write_json(tmp_path / paths[field], value)
+    for field in ("worker_python", "models", "library", "exposure_registry"):
+        (tmp_path / paths[field]).write_bytes(b"test-only fixture bytes")
+    catalog, operator = tmp_path / "plan.json", tmp_path / "operator.json"
+    write_json(catalog, plan)
+    write_json(operator, dict(schema=1, paired=paths | {"device": "cpu"}))
+    monkeypatch.setattr("prima_act.benchmarks.split_campaign.original",
+                        lambda *_args: pytest.fail("request entered original execution"))
+    recipients = []
+    for side in SIDES:
+        owned = sorted(key for key in assigned(plan, side) if "component" in plan["units"][key]["coordinates"])
+        if not owned:
+            continue
+        key = owned[0]
+        local, output = tmp_path / f"{side}-side.json", tmp_path / f"{side}-request.json"
+        run_root = tmp_path / f"{side} private runs"
+        write_json(local, dict(schema=1, binding=binding(plan, side), run_root=str(run_root)))
+        settings = dict(Mode="Request", Profile=campaign.FINAL, Phase="D", SplitPlan=str(catalog), SplitDigest=plan["digest"],
+                        Config=str(operator), SideConfig=str(local), WorkId=key, RunPath=str(run_root / key),
+                        Destination=str(output), BudgetSeconds=180, ProgressMode="Off")
+        assert dispatch(project_root(), "unused", side, settings) == 0
+        request = read_json(output.read_bytes())
+        assert request["state"] == "pending independent approval"
+        operation = request["operations"]["paired-study"]
+        assert operation[term]["side"] == side and operation[term]["plan"] == plan["digest"]
+        assert operation["inputs"]["truth"] == registration["data"]["truth_sha256"]
+        assert not (run_root / key).exists()
+        recipients.append((side, local, settings))
+    assert len(recipients) == (1 if paired_mode == "whole" else 2)
+
+    def original_verify(_root, _powershell, child, context):
+        side, local, _ = next(row for row in recipients if str(row[1]) == context["side_config"])
+        assert child["Mode"] == "Verify" and child["Phase"] == "D"
+        assert context == dict(side=side, side_config=str(local), path=str(catalog), digest=plan["digest"])
+        return 0
+
+    monkeypatch.setattr("prima_act.benchmarks.split_campaign.original", original_verify)
+    for side, _, settings in recipients:
+        assert dispatch(project_root(), "unused", side, settings | {"Mode": "Verify"}) == 0
+
+
 @pytest.mark.parametrize("omit_pilot", [False, True])
 def test_plausible_manifests_cannot_replace_scientific_work(omit_pilot):
     public, registration, inputs = full_inputs()
