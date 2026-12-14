@@ -2,11 +2,42 @@ from pathlib import Path
 
 import pytest
 
-from prima_act.benchmarks import approved_campaign, campaign, paired_study
+from prima_act.benchmarks import approved_campaign, campaign, paired_study, split_campaign
 from prima_act.benchmarks.quick_process import NS, minimum_qualification_total
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("seconds", [49, 50, 51, 52])
+def test_split_preview_prices_elapsed_and_watchdog_once(tmp_path, seconds):
+    started = 70 * NS
+    _, budget = split_campaign.scoped_qualification(
+        ROOT, dict(route="B03", coordinates={}), {}, tmp_path, seconds, {"Route": ["B03"]},
+        timing=(started, lambda: started + 750_000_000))
+    assert budget["minimum_seconds"] == 52
+    assert budget["additional_seconds"] == 52 - seconds
+    assert budget["admitted"] == (seconds == 52)
+
+
+@pytest.mark.parametrize("difference", [-1, 0, 1])
+def test_split_last_hash_and_provider_boundary(difference):
+    elapsed = 750_000_000 + difference
+    quote = split_campaign.qualification_budget(30 * NS, 52, elapsed, 52 * NS)
+    assert quote["admitted"] == (difference <= 0)
+    assert quote["minimum_seconds"] == (53 if difference > 0 else 52)
+    if difference > 0:
+        assert quote["reason_code"] == "parent_or_provider_cutoff" and quote["additional_seconds"] is None
+        assert split_campaign.qualification_budget(30 * NS, 52, elapsed, None)["additional_seconds"] == 1
+
+
+def test_split_reserve_jump_and_recovery():
+    # A 49-second request needs a larger reserve when increased, even if the current reserve fits.
+    quote = split_campaign.qualification_budget(30 * NS, 49, 0, 51 * NS)
+    assert quote["minimum_seconds"] == 52 and quote["additional_seconds"] is None
+    for seconds in (56, 57, 58):
+        resume = split_campaign.qualification_budget(30 * NS, seconds, 750_000_000, 57 * NS, original=100)
+        assert resume["minimum_seconds"] == 57 and resume["admitted"] == (seconds >= 57)
 
 
 def race_plan(tmp_path, budget, **kwargs):
@@ -51,10 +82,12 @@ def test_named_and_nine_arm_admission_boundary(difference):
     named = approved_campaign.named_admission("B09", 60, 60, entered_ns=0, now_ns=6 * NS + difference,
                                               stop_ns=60 * NS)
     assert named["admitted"] is (difference <= 0)
+    assert split_campaign.dispatch_slack(60, 60 * NS, 4_750_000_000 + difference, named["required_ns"]) == -difference
     specs = [dict(block="first", source_window_ns=75 * NS, demands=[dict(deadline=NS)]) for _ in range(9)]
     specs.append(specs[0] | {"block": "next"})
     exact = paired_study.block_allowance_ns(specs[:9]) + 60 * NS + 2 * NS + 250_000_000
     paired = paired_study.paired_admission(specs, now_ns=difference, authorized_stop_ns=exact, stop_ns=exact,
                                           reserve_ns=2 * NS, startup_ns=60 * NS)
     assert paired["admitted"] is (difference <= 0)
+    assert split_campaign.dispatch_slack(120, exact + 1_250_000_000, difference, paired["required_ns"]) == -difference
     assert paired["remaining_work_ids"] == ["first", "next"]

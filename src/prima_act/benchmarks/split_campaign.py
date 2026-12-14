@@ -19,7 +19,8 @@ from .named_custody import path_pin
 from .paired_inventory import path_pair
 from .paired_registration import host_identity, installation_sha256
 from .paired_study import study_lock
-from .quick_process import NS, PARENT_STOP, parent_deadline, provider_deadline
+from .quick_process import (JOB_CLEANUP_NS, NS, PARENT_STOP, QUALIFICATION_DISPATCH_NS, minimum_qualification_total,
+                            parent_deadline, provider_deadline, qualification_reserve_ns, watchdog_reserve_ns)
 from .resource_profile import destinations, observed_resources
 from .split_balance import SIDES
 from .split_display import AttemptDisplay, Display, active_snapshot, display_folder, table_lines, timetable
@@ -269,12 +270,14 @@ def config_digest(path):
     return hash_json(config)
 
 
-def check_time(profile, settings, seconds):
+def check_time(profile, settings, seconds, entered=None):
     start, stop = (datetime.fromisoformat(profile[key]) for key in ("start_utc", "stop_utc"))
     require(start.utcoffset() == stop.utcoffset() == timezone.utc.utcoffset(None) and start < stop,
             "side profile needs an ordered bounded UTC execution window")
     now = datetime.now(timezone.utc)
-    require(start <= now and (stop - now).total_seconds() >= seconds, "work does not fit the remaining approved UTC window")
+    elapsed = 0 if entered is None else (monotonic_ns() - entered) / NS
+    require(start <= now and (stop - now).total_seconds() >= max(0, seconds - elapsed),
+            "work does not fit the remaining approved UTC window")
     require(settings.get("provider_stop_utc") and datetime.fromisoformat(settings["provider_stop_utc"]) <= stop,
             "original watchdog must be bound to the same or earlier provider stop")
 
@@ -307,7 +310,31 @@ def gpu_lock(host):
         kernel.CloseHandle(handle)
 
 
-def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=False):
+def dispatch_slack(seconds, deadline, now, required_ns):
+    return deadline - now - required_ns - watchdog_reserve_ns(seconds) - JOB_CLEANUP_NS
+
+
+def qualification_budget(work_ns, seconds, elapsed_ns, cutoff_ns, *, original=None):
+    # Even the smallest targeted run exceeds ten seconds, so watchdog reserve is saturated.
+    overhead = watchdog_reserve_ns(10) + JOB_CLEANUP_NS
+    spent = elapsed_ns + overhead
+    minimum = minimum_qualification_total(work_ns, spent_ns=spent)
+    required = work_ns + spent + QUALIFICATION_DISPATCH_NS + qualification_reserve_ns(original or seconds)
+    if original:
+        minimum = (required + NS - 1) // NS
+    needed = required
+    if minimum and minimum > seconds and not original:
+        needed += qualification_reserve_ns(minimum) - qualification_reserve_ns(seconds)
+    limited = cutoff_ns is not None and needed > cutoff_ns
+    admitted = not limited and required <= seconds * NS
+    return dict(admitted=admitted, minimum_seconds=minimum, elapsed_preflight_ns=elapsed_ns,
+                watchdog_and_cleanup_ns=overhead, work_ns=work_ns, required_ns=required,
+                additional_seconds=None if limited or minimum is None else max(0, minimum - seconds),
+                reason_code="admitted" if admitted else "parent_or_provider_cutoff" if limited else
+                "insufficient_authorized_wall" if minimum else "exceeds_targeted_limit")
+
+
+def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=False, timing=None):
     coords = unit["coordinates"]
     if "stress_level" in coords:
         require(settings.get("certificate_stress_indices") == [coords["stress_level"]],
@@ -321,14 +348,18 @@ def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=
                 "wire parity must retain the registered all-corpus workload")
     preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"], inspect_host=dispatch)
     row = next(item for item in preview["rows"] if item["route"] == unit["route"])
+    work_ns = preview["presently_executable_seconds"] * NS
+    if timing and row.get("command"):
+        started, clock = timing
+        stop = provider_deadline(settings.get("provider_stop_utc"), clock)
+        cutoff = parent_deadline(stop if stop is not None else started + campaign.FIVE_HOURS * NS)
+        return hash_json(row["command"]), qualification_budget(work_ns, seconds, clock() - started, cutoff - started)
     require(unit["route"] in preview["execution_order"] and row.get("command"), "owned route is deferred or lacks valid local inputs")
     if not dispatch:
         return hash_json(row["command"])
     require(unit["route"] in preview["launch_ready_order"] and preview["launch_readiness"] != "BLOCKED",
             "owned qualification needs its exact current resource profile")
-    return hash_json(row["command"]), row["admission"].get("resource_estimates", ()), (
-        preview["presently_executable_seconds"] + preview["dispatch_headroom_seconds"]
-        + preview["finalization_reserve_seconds"]) * NS
+    return hash_json(row["command"]), row["admission"].get("resource_estimates", ()), work_ns
 
 
 def phase_evidence(local, plan, side, phase, *, references=None):
@@ -503,8 +534,9 @@ def paired_evidence(plan, side, settings, out, *, before=False):
     return grid, report
 
 
-def execute(root, powershell, plan, side, key, unit, args, child, local):
-    entered = monotonic_ns()
+def execute(root, powershell, plan, side, key, unit, args, child, local, *, entered=None):
+    if entered is None:
+        entered = monotonic_ns()
     require(plan.get("execution_contract") == EXECUTION_CONTRACT, "rebuild and reapprove the split for the current execution contract")
     require(not plan["gates"], "launch pending: " + ", ".join(plan["gates"]))
     out, custody, operations, eligibility_pin = approval_path(local, plan, side)
@@ -519,15 +551,17 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     settings = campaign.config(Path(child["Config"]))
     require("_scope" in local, "initialize the independently pinned side custody before execution")
     profile = local["_scope"]["profile"]
-    check_time(profile, settings, seconds)
+    check_time(profile, settings, seconds, entered)
     require(prepare(plan, side, local, download=False, seconds=seconds, work=key)["ready"], "assigned assets are missing or differ")
     stop = provider_deadline(settings["provider_stop_utc"], monotonic_ns)
-    deadline = parent_deadline(min(entered + seconds * NS, stop))
+    cutoff = parent_deadline(stop)
+    deadline = min(entered + seconds * NS, cutoff)
     floor = settings.get("minimum_output_free_bytes", 1)
     resources = ()
     required_ns = 0
     phase_pin = None
     scientific_pin = None
+    original_seconds = None
     if unit["phase"] != "A":
         phase_pin = phase_evidence(local, plan, side, "A")
     if child["Profile"] == campaign.FINAL:
@@ -560,8 +594,18 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         require(wall["admitted"], "named operation cannot fit before the effective stop")
         required_ns = wall["required_ns"]
     elif unit["route"]:
+        if args["Mode"] == "Resume":
+            from .campaign_watchdog import qualification_history
+
+            original_seconds, spent_ns, previous = qualification_history(
+                plan_out.with_name(plan_out.name + ".watchdog"), child.get("TrustedDigest"))
+            require(original_seconds <= 900 or child.get("EnableFiveHour"), "resume needs explicit -EnableFiveHour")
+            require(file_hash(plan_out / "status.json") == previous.get("status_sha256"),
+                    "qualification status differs from the previous watchdog checkpoint")
+            cutoff = min(cutoff, entered + (original_seconds - (spent_ns + NS - 1) // NS) * NS)
+            deadline = min(deadline, cutoff)
         preview_child = child | {"Route": ["B01" if unit["route"] == "B00" else unit["route"]]}
-        operation_sha, resources, required_ns = scoped_qualification(root, unit, settings, plan_out, seconds,
+        operation_sha, resources, required_ns = scoped_qualification(root, unit, settings, plan_out, original_seconds or seconds,
                                                                    preview_child, dispatch=True)
         scientific_pin = operation_sha
         if plan_out != out / key:
@@ -631,7 +675,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         spent = sum(record.get("charged_ms", record["budget_ms"]) for record in ledger.attempts.values())
         require(spent + 1000 * seconds <= profile["reservation_ms"], "external cumulative reservation is exhausted")
         billed = max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(profile["start_utc"])).total_seconds() * 1000))
-        billed += 1000 * seconds + profile["shutdown_ms"]
+        billed += max(0, 1000 * seconds - (monotonic_ns() - entered) // 1_000_000) + profile["shutdown_ms"]
         require(billed <= profile["wall_ms"] and billed * profile["rate_micros_per_hour"] <= profile["budget_micros"] * 3_600_000,
                 "requested dispatch and shutdown exceed this account's authorized wall or spend")
         resume = args["Mode"] == "Resume"
@@ -644,11 +688,20 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         require(not resume or prior and prior["evidence_sha256"] and prior["evidence_sha256"] == child.get("TrustedDigest"),
                 "resume requires the independently retained prior watchdog or execution checkpoint")
         require_storage(storage_volumes(locations, output_floor=floor))
-        require(monotonic_ns() + required_ns <= deadline, "admission expired before the outer reservation")
         checkpoint = settings["paired"]["execution_anchor_sha256"] if context else None
         if context and resume:
             paired_attempts(plan_out, settings["paired"]["execution_anchor"], ledger, key)
             require(prior.get("inner_head") == checkpoint, "resume changes the last verified paired checkpoint")
+        now = monotonic_ns()
+        if unit["route"]:
+            quote = qualification_budget(required_ns, seconds, now - entered, cutoff - entered, original=original_seconds)
+            if not quote["admitted"]:
+                emit(dict(state="deferred-before-reservation", work=key, budget=quote))
+                return 3
+        else:
+            slack = dispatch_slack(seconds, deadline, now, required_ns)
+            require(slack >= 0, "child dispatch and cleanup exceed the effective stop")
+            emit(dict(work=key, elapsed_preflight_ns=now - entered, remaining_dispatch_ns=slack))
         start = ledger.start(key, seconds, resume, prerequisites=prerequisites, checkpoint=checkpoint, scope=terms)
         observer = None
         result = "unresolved"
@@ -1004,7 +1057,8 @@ def run_queue(root, powershell, side, args, plan, local, started):
                 waiting = ["verified deferral needs an independently pinned fresh retry grant" if issue == "deferred"
                            else f"{issue} attempt requires its own recovery before queue dispatch"]
                 break
-            remaining = (end - monotonic_ns()) // NS
+            selected_start = monotonic_ns()
+            remaining = (end - selected_start) // NS
             if remaining < 1:
                 waiting = ["invocation budget elapsed before dispatch"]
                 break
@@ -1041,9 +1095,11 @@ def run_queue(root, powershell, side, args, plan, local, started):
                 selected.pop("Phase", None)
             directory = local["_scope"]["directories"].get(key, key)
             selected.update(WorkId=key, RunPath=str(out / directory), BudgetSeconds=seconds)
-            last_code = dispatch(root, powershell, side, selected)
+            last_code = dispatch(root, powershell, side, selected, entered=selected_start)
             if resume or last_code not in {0, 3}:
                 return last_code
+            if last_code == 3 and Reservations(custody, identity, ledger.head, observe=True).head == ledger.head:
+                return last_code  # No reservation was made. Repeating preflight can only reduce the budget.
             # Only an external actor can update the independent pin between dispatches.
             local = local_config(args["SideConfig"], plan, side)
             _, _, operations, _ = approval_path(local, plan, side)
@@ -1151,8 +1207,8 @@ def verify_side_archives(root, plan, paths, pins, args, scratch_parent):
     return verified
 
 
-def dispatch(root, powershell, side, args):
-    invocation_started = monotonic_ns()
+def dispatch(root, powershell, side, args, *, entered=None):
+    invocation_started = monotonic_ns() if entered is None else entered
     require(side in SIDES and args.keys() <= ORIGINAL | PATHS | SWITCHES | {
         "SplitDigest", "WorkId", "CaptureClosureDigest", "ObservationDigest", "ProgressMode", "SideHeadDigest"
     }, "unknown split launcher option")
@@ -1308,7 +1364,7 @@ def dispatch(root, powershell, side, args):
         require(child.get("RunPath"), "execution requires the exact side work directory")
         show_table(plan, side, args, local)
         try:
-            return execute(root, powershell, plan, side, key, unit, args, child, local)
+            return execute(root, powershell, plan, side, key, unit, args, child, local, entered=invocation_started)
         except (OSError, ValueError, KeyError, TypeError):
             Display(args.get("ProgressMode", "Auto")).write([f"VM {side} {key[:12]} blocked or unresolved"])
             raise
@@ -1334,16 +1390,22 @@ def dispatch(root, powershell, side, args):
     if mode == "Plan" and unit["route"]:
         require(child.get("Config") and child.get("RunPath"), "scoped qualification plan needs private config and its allocated path")
         settings = campaign.config(Path(child["Config"]))
-        fingerprint = scoped_qualification(root, unit, settings, Path(child["RunPath"]),
-                                           child.get("BudgetSeconds", 18000), child)
-        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=show_table(plan, side, args, local),
+        table = show_table(plan, side, args, local)
+        fingerprint, budget = scoped_qualification(root, unit, settings, Path(child["RunPath"]),
+                                                   child.get("BudgetSeconds", 18000), child,
+                                                   timing=(invocation_started, monotonic_ns))
+        return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=table, budget=budget,
                          config_sha256=config_digest(child["Config"])), destination)
     if mode == "Plan" and unit["operation"]:
         settings = campaign.config(Path(child["Config"]))
         approved = approved_campaign.preflight(unit["phase"], unit["operation"],
                                                settings["final_operations"][unit["operation"]],
                                                Path(child["RunPath"]), campaign.merge_identity(root))
+        cap = approved["wall_seconds"]
+        named = approved_campaign.named_admission(unit["operation"], cap, cap, entered_ns=0, now_ns=0, stop_ns=cap * NS)
+        ceiling = dispatch_slack(cap, cap * NS, 0, named["required_ns"])
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=hash_json(approved),
+                         maximum_combined_preflight_ns=ceiling,
                          timetable=show_table(plan, side, args, local),
                          config_sha256=config_digest(child["Config"]), wall_seconds=approved["wall_seconds"]), destination)
     context = paired_context(plan, side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
@@ -1376,7 +1438,9 @@ def main():
     try:
         side = sys.argv[1]
         payload = read_json(b64decode(os.environ.pop("PRIMA_SPLIT_WRAPPER"), validate=True))
-        return dispatch(project_root(), payload["powershell"], side, payload["bound"])
+        entered = payload["entered_ns"]
+        require(type(entered) is int and 0 < entered <= monotonic_ns(), "invalid split wrapper start time")
+        return dispatch(project_root(), payload["powershell"], side, payload["bound"], entered=entered)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         message = str(error) if isinstance(error, ValueError) else f"local controller failure ({type(error).__name__})"
         print(f"Split campaign: {message}", file=sys.stderr)

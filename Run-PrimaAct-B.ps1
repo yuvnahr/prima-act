@@ -42,6 +42,8 @@ param(
     [switch]$FullTimetable
 )
 
+$entered = [Diagnostics.Stopwatch]::GetTimestamp()
+$enteredNs = [long][math]::Floor([decimal]$entered * 1000000000 / [Diagnostics.Stopwatch]::Frequency)
 $ErrorActionPreference = 'Stop'
 $pathOptions = @('Config', 'RunPath', 'Destination', 'Bundle', 'ControllerPython', 'SplitPlan', 'SideConfig',
     'PeerReceipt', 'SplitInputs', 'PublicSchedule', 'Registration', 'CaptureClosure', 'Truth', 'RestrictedDestination')
@@ -63,7 +65,7 @@ $python = if ($ControllerPython) { $bound.ControllerPython } else { Join-Path $P
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw 'Provide a CPython 3.14 controller venv with -ControllerPython or run setup.ps1.'
 }
-$payload = @{bound = $bound; powershell = (Get-Process -Id $PID).Path} | ConvertTo-Json -Depth 5 -Compress
+$payload = @{bound = $bound; powershell = (Get-Process -Id $PID).Path; entered_ns = $enteredNs} | ConvertTo-Json -Depth 5 -Compress
 $oldPythonPath = $env:PYTHONPATH
 $oldPayload = $env:PRIMA_SPLIT_WRAPPER
 try {

@@ -2,9 +2,15 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 5. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 6. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
+
+## Choosing a scoped budget
+
+Read `budget.minimum_seconds` from the scoped qualification Plan. It prices the observed wrapper and planning time, the unchanged work, 15 seconds for dispatch, the recalculated finalization reserve and up to 1.25 seconds for watchdog sealing and job cleanup. For B03 with 750 ms of outer setup, the minimum rises from 49 to 52 seconds. Allow for slower host checks and asset hashing on Run. The controller recalculates after those checks and before reservation. A queue shares one deadline.
+
+If `additional_seconds` is null, check the provider, inherited stop, recovery allowance and five-hour limit before requesting a new allocation. Resume keeps the original reserve. A named operation reports the remaining child dispatch allowance after preflight. The inner controller still checks the entire unit before launching it. A pre-reservation deferral creates no attempt and needs no retry grant.
 
 ## Operator checklist
 

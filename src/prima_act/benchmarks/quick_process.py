@@ -19,6 +19,11 @@ CREATE_SUSPENDED = 0x4
 PARENT_STOP = "PRIMA_CAMPAIGN_PARENT_STOP_NS"
 QUALIFICATION_MAX_SECONDS = 18_000
 QUALIFICATION_DISPATCH_NS = 15 * NS
+JOB_CLEANUP_NS = 250_000_000
+
+
+def watchdog_reserve_ns(seconds):
+    return min(NS, seconds * NS // 10)
 
 
 def duration_ns(seconds):
@@ -87,7 +92,7 @@ def parent_deadline(deadline):
 
 
 def owned_work_stop(deadline, now):
-    return deadline - min(250_000_000, max(0, deadline - now) // 10)
+    return deadline - min(JOB_CLEANUP_NS, max(0, deadline - now) // 10)
 
 
 def monotonic_clock(entered, boot_tick):

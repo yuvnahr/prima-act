@@ -10,7 +10,8 @@ from ..wire import digest, read_json, require
 from .data import file_hash
 from .paired_inventory import durable_json
 from .paired_study import study_lock
-from .quick_process import NS, PARENT_STOP, monotonic_clock, parent_deadline, provider_deadline, run_owned
+from .quick_process import (JOB_CLEANUP_NS, NS, PARENT_STOP, monotonic_clock, parent_deadline,
+                            provider_deadline, run_owned, watchdog_reserve_ns)
 
 
 def qualification_history(directory, head):
@@ -53,7 +54,7 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
     deadline = parent_deadline(entered + budget * NS)
     if provider_stop is not None:
         deadline = min(deadline, provider_stop)
-    reserve = min(NS, budget * NS // 10)
+    reserve = watchdog_reserve_ns(budget)
     usage = {}
     result, state = None, "launch-failed"
     record = dict(schema=1, budget_seconds=budget, log=log.name)
@@ -66,7 +67,7 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
     try:
         worker_end = deadline - reserve
         # Publish a conservative bound including the Job Object's maximum cleanup reserve.
-        env = os.environ | {PARENT_STOP: str(worker_end - 250_000_000)}
+        env = os.environ | {PARENT_STOP: str(worker_end - JOB_CLEANUP_NS)}
         result = run_owned(command, worker_end, log, clock=clock, usage=usage, env=env)
         if usage.get("remaining_job_processes") != 0:
             state = "cleanup-unverified"
