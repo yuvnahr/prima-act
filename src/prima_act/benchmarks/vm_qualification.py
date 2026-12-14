@@ -68,19 +68,31 @@ class Window:
                     consumed_ns=max(0, self.stop - self.start - self.skew - left))
 
 
-def display(spec, verified, args, timer, imported=0, started_ms=None):
-    from .split_display import Display, live_lines
+def display(spec, verified, args, remaining, imported=0, start=None, progress=None):
+    from .split_display import Display, live_lines, read_event
 
     side, done = spec["side"], len(verified)
     rows = [dict(stage, work=stage["name"], total=len(STAGES), phase="qualification",
                  variant={}, child_number=None, planned_ms=1000 * stage["ceiling_seconds"])
             for stage in spec["stages"]]
     row = rows[min(done, len(rows) - 1)]
+    started_ms = start["started_ms"] if start else None
     active = dict(work=row["name"], stage=f"G {row['global_number']:03}", completed=int(done == len(rows)),
                   total=1, unit="check", imported=imported, offers=None,
                   state="complete" if done == len(rows) else "running" if started_ms else "queued",
                   elapsed_ms=max(0, time_ns() // 1_000_000 - started_ms) if started_ms else 0,
-                  age_ms=0, hard_left_ms=timer.remaining() // 1_000_000, eta="unknown", finish=None)
+                  age_ms=0, hard_left_ms=max(0, remaining // 1_000_000), eta="unknown", finish=None)
+    if start:
+        active["hard_left_ms"] = min(active["hard_left_ms"], max(0, start["budget_ms"] - active["elapsed_ms"]))
+        active["age_ms"] = active["elapsed_ms"]
+        if progress and (event := read_event(progress, start["attempt"], 0, monotonic_ns())):
+            active.update({key: event[key] for key in ("total", "completed", "unit", "offers")})
+            active["stage"] += " " + event["stage"]
+            active["age_ms"] = (monotonic_ns() - event["updated_ns"]) // 1_000_000
+        if active["age_ms"] > 30000:
+            active["eta"] = "stale, unknown"
+        if not active["hard_left_ms"]:
+            active["state"] = "overdue"
     view = dict(binding=dict(side=side), rows=rows, active=active, total=len(rows), verified=done,
                 next=rows[done]["name"] if done < len(rows) else None, outstanding=len(rows) - done,
                 conditional_ms=sum(r["planned_ms"] for r in rows[done:]), finish=None)
@@ -91,13 +103,14 @@ def display(spec, verified, args, timer, imported=0, started_ms=None):
                             for r in rows])
         renderer.write(live_lines(view))
         renderer.close()
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError):
         pass
 
 
-def watch(spec, ledger, args, out):
+def watch(spec, ledger, args, out, config):
     from time import sleep
     from .split_campaign import emit
+    from .split_display import display_folder
 
     while True:
         verified, prior = history(out, ledger)
@@ -108,10 +121,17 @@ def watch(spec, ledger, args, out):
         if last.get("state") == "failed":
             state = "FAILED"
         now = time_ns()
-        remaining = min(spec["cutoff_utc_ns"], (prior or {}).get("cutoff_utc_ns", spec["cutoff_utc_ns"])) - now
+        remaining = min(spec["cutoff_utc_ns"], utc_stop_ns(config["provider_stop_utc"])) - now
         if live and now // 1_000_000 >= last["started_ms"] + last["budget_ms"]:
             state = "OVERDUE"
-        if not args.get("Watch") or state in {"FAILED", "SEALED", "OVERDUE"} or remaining <= 0:
+        try:
+            folder = display_folder(out, ledger.folder, spec["side"])
+            display(spec, verified, args, remaining, start=last if live else None,
+                    progress=folder / (last["attempt"] + ".json") if live else None)
+        except (OSError, ValueError, RuntimeError):
+            pass
+        if (not args.get("Watch") or state in {"FAILED", "SEALED", "OVERDUE"} or remaining <= 0
+                or last.get("state") == "interrupted" or not live and (out / "stop.request").exists()):
             return emit(status(spec, ledger, verified, state), args.get("Destination"))
         try:
             sleep(min(1, remaining / NS))
@@ -160,10 +180,12 @@ def history(out, ledger):
     return verified, prior
 
 
-def run_stage(config_path, config, out, ledger, verified, timer, stop):
+def run_stage(config_path, config, out, ledger, verified, timer, stop, spec, args, imported):
     import contextlib
     import sys
+    from threading import Event, Thread
     from .campaign_watchdog import supervise
+    from .split_display import display_folder
 
     name, cap = STAGES[len(verified)]
     key = stage_key(ledger.identity, name)
@@ -182,9 +204,28 @@ def run_stage(config_path, config, out, ledger, verified, timer, stop):
     def cancelled():
         return stop.exists() or timer.remaining() <= NS
 
-    with contextlib.redirect_stdout(sys.stderr):
-        code = supervise(command, folder / "watchdog", monotonic_ns(), cap, provider_stop=timer.deadline,
-                         run=folder, cancelled=cancelled)
+    finished = Event()
+    progress = None
+
+    def refresh():
+        while not finished.is_set():
+            display(spec, verified, args, timer.deadline - monotonic_ns(), imported, start, progress)
+            finished.wait(1 if args.get("ProgressMode") == "Auto" else 10)
+
+    try:
+        directory = display_folder(out, ledger.folder, config["side"])
+        directory.mkdir(exist_ok=True)
+        progress = directory / (start["attempt"] + ".json")
+        if args.get("ProgressMode") != "Off":
+            Thread(target=refresh, daemon=True).start()
+    except (OSError, ValueError, RuntimeError):
+        progress = None
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            code = supervise(command, folder / "watchdog", monotonic_ns(), cap, provider_stop=timer.deadline,
+                             run=folder, cancelled=cancelled, progress=progress)
+    finally:
+        finished.set()
     proof, = (folder / "watchdog").glob("*.json")
     receipt = read_json(proof.read_bytes())
     require(receipt["process_tree"].get("remaining_job_processes") == 0, "watchdog could not verify cleanup")
@@ -227,7 +268,7 @@ def operate(config_path, config, spec, args, entered):
             require(out.is_dir(), "no active rehearsal")
             stop.touch(exist_ok=True)
             return emit(dict(state="stop requested", head_sha256=ledger.head))
-        return watch(spec, ledger, args, out)
+        return watch(spec, ledger, args, out, config)
     require(mode in {"Run", "Resume", "Verify", "Export"}, "unsupported VM qualification operation")
     if mode in {"Run", "Resume"}:
         require(args.get("EnableVmQualification") is True, "use -EnableVmQualification for a bounded rehearsal")
@@ -256,15 +297,14 @@ def operate(config_path, config, spec, args, entered):
                 stop.rename(out / (ledger.head + ".stopped"))
         with gpu_lock(host):
             while len(verified) < len(STAGES):
-                display(spec, verified, args, timer, imported)
-                code = run_stage(config_path, config, out, ledger, verified, timer, stop)
+                code = run_stage(config_path, config, out, ledger, verified, timer, stop, spec, args, imported)
                 verified, _ = history(out, ledger)
                 if code:
                     reason = "inspect the restricted check log" if code == 1 else (
                         "operator stop" if stop.exists() else "stage or remaining session limit")
                     emit(status(spec, ledger, verified, "FAILED" if code == 1 else "INCOMPLETE", reason=reason))
                     return code
-        display(spec, verified, args, timer, imported)
+        display(spec, verified, args, timer.remaining(), imported)
         return emit(status(spec, ledger, verified, "SEALED"))
 
 

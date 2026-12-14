@@ -103,7 +103,25 @@ def test_offline_windows_rehearsal(tmp_path):
 
         invoke("-Mode", "Run", code=2)
         assert not Path(config["run_root"]).exists()
-        result = invoke("-Mode", "Run", "-EnableVmQualification")
+        if side == "A":
+            from time import monotonic, sleep
+
+            running = subprocess.Popen([*command, "-Mode", "Run", "-EnableVmQualification"],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            deadline = monotonic() + 25
+            anchor = Path(config["custody"])
+            while not (anchor / "000000001.json").exists() and monotonic() < deadline and running.poll() is None:
+                sleep(0.05)
+            assert invoke("-Mode", "Stop")["state"] == "stop requested"
+            stdout, stderr = running.communicate(timeout=30)
+            assert running.returncode in {3, 124}, stderr
+            assert b"queue" in stderr and b"Benchmark ETA" in stderr
+            interrupted = read_json(stdout)
+            assert interrupted["state"] == "INCOMPLETE" and interrupted["sealed"] < 7
+            invoke("-Mode", "Resume", "-EnableVmQualification", "-TrustedDigest", "0" * 64, code=2)
+            result = invoke("-Mode", "Resume", "-EnableVmQualification", "-TrustedDigest", interrupted["head_sha256"])
+        else:
+            result = invoke("-Mode", "Run", "-EnableVmQualification")
         assert result["state"] == "SEALED" and result["sealed"] == 7
         assert result["vm_qualified"] is False and result["offline_demo"]
         assert invoke("-Mode", "Status", "-Watch")["head_sha256"] == result["head_sha256"]

@@ -242,7 +242,7 @@ def main():
     require(hash_json(config) == pin and config["side"] == side and PARENT_STOP in os.environ
             and type(config["offline_demo"]) is bool, "unbound VM check")
     folder = Path(out)
-    publish(stage, completed=0, total=1, unit="check")
+    publish("setup", completed=0, total=1, unit="groups")
     result = check(stage, config | {"_science": science}, folder)
     durable_json(folder / "status.json", dict(stage=stage, side=side, config_sha256=pin,
                                               evidence_class="qualification-only", result=result))
