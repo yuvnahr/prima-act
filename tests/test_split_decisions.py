@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from prima_act.benchmarks import campaign, campaign_watchdog, split_campaign
+from prima_act.benchmarks import approved_campaign, campaign, campaign_watchdog, split_campaign
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.named_custody import path_pin
 from prima_act.benchmarks.split_inventory import hash_json
@@ -18,14 +18,25 @@ from test_split_display import small_plan, WORK
 
 @pytest.mark.parametrize("order", ["AB", "BA"])
 def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
+    staged_campaign(tmp_path, order, monkeypatch)
+
+
+def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
     root = project_root()
     now = datetime.now(timezone.utc)
     settings = tmp_path / "updated.json"
-    write_json(settings, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat()))
-    monkeypatch.setattr(split_campaign, "verify_host", lambda *_: None)
+    config = dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat())
+    if paired:
+        config["paired"] = dict(models="models", worker_python="worker", library="library", device="cuda")
+        runtime = {k: hash_json(k) for k in ("assets", "controller", "worker", "device", "runtime_environment", "tokenizer_sha256")}
+        monkeypatch.setattr(split_campaign, "host_identity", lambda *_: runtime)
+        write_json(tmp_path / "profile.json", {"host": runtime})
+    else:
+        monkeypatch.setattr(split_campaign, "verify_host", lambda *_: None)
+    write_json(settings, config)
     if os.name != "nt":
         monkeypatch.setattr(split_campaign, "gpu_lock", lambda *_: nullcontext())
-    ticks = iter(range(0, 1000, 80))
+    ticks = iter(range(0, 5000, 80))
     monkeypatch.setattr("prima_act.benchmarks.split_receipts.time_ns", lambda: next(ticks) * campaign.NS)
     plan = small_plan(now)
     pilot = plan["units"][WORK]
@@ -40,8 +51,35 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
                                          scope="protected-capture" if name else "independent-checkpoint", depends=parents)
         plan["feasibility"]["assignments"][key] = [side]
     plan.update(paired={"registration_sha256": hash_json("registration")}, inventory={"roster_sha256": hash_json("roster")})
+    if paired:
+        from prima_act.benchmarks.data import source
+        from prima_act.benchmarks.split_sources import calibration_frame, frame_cells
+
+        prepared = tmp_path / "prepared"
+        prepared.mkdir()
+        records = [source(f"doc{i:03}", "1", f"Evidence {i}", "2022-01-01") for i in range(512)]
+        units = [dict(id=r["source_id"], group=str(i), question=f"Question {i}") for i, r in enumerate(records)]
+        write_json(prepared / "corpus.public.json", records)
+        write_json(prepared / "calibration.public.json", {"units": units})
+        write_json(prepared / "census.json", {"hashes": {path.name: file_hash(path) for path in prepared.iterdir()}})
+        unit = plan["units"][calibration]
+        unit["variants"] = {}
+        unit["cells"] = frame_cells(unit, calibration_frame(prepared / "calibration.public.json"))
+        unit["manifest"] = {"schedule_sha256": hash_json(unit["cells"])}
+        plan.update(paired=paired["paired"], paired_mode=paired["paired_mode"], source=paired["source"])
+        for key, component in paired["units"].items():
+            plan["units"][key] = component | dict(depends=[eligibility, calibration])
+            plan["feasibility"]["assignments"][key] = paired["feasibility"]["assignments"][key]
     for side, profile in plan["profiles"].items():
         profile["campaign_host_sha256"] = hash_json(["installation", side])
+        if paired:
+            profile.update(profile_sha256=file_hash(tmp_path / "profile.json"), runtime_sha256=hash_json(runtime))
+            route = list(campaign.GATES)["AB".index(side)]
+            gate = hash_json(route)
+            plan["units"][gate] = pilot | dict(phase="B", label="qualification:" + route, route=route,
+                                               replicated=False, eligible=[side], scope="software-check")
+            plan["feasibility"]["assignments"][gate] = [side]
+            plan["feasibility"]["forecast"]["hosts"][side]["queue"].append(dict(id=gate, start_ms=8500, end_ms=9000))
         plan["feasibility"]["forecast"]["hosts"][side]["queue"].append(
             dict(id=calibration if side == "A" else capture, start_ms=9000, end_ms=10000))
     plan.pop("digest")
@@ -65,6 +103,14 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
         allocation["per_side"][side] = dict(output_path_sha256=path_pin(out), custody_path_sha256=path_pin(custody),
                                             operations={WORK: grant(command)})
         locals_by_side[side] = dict(_base=tmp_path, run_root=side, custody=custody.name, allocation="allocation.json")
+        if paired:
+            locals_by_side[side]["profile_path"] = "profile.json"
+            route = list(campaign.GATES)["AB".index(side)]
+            gate = hash_json(route)
+            preview = campaign.qualification_plan(root, out / gate, {}, 90, [route])
+            command = next(row["command"] for row in preview["rows"] if row["route"] == route)
+            allocation["per_side"][side]["operations"][gate] = grant(command) | {
+                "config_sha256": split_campaign.config_digest(settings)}
     write_json(tmp_path / "allocation.json", allocation)
     original = hash_json(allocation)
     for side, local in locals_by_side.items():
@@ -85,10 +131,24 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
         start = ledger.start(key, 90, False, prerequisites=deps, scope=operations[key])
         run = base / local["_scope"]["directories"].get(key, key)
         run.mkdir(parents=True)
+        if paired and key == calibration:
+            from prima_act.benchmarks.registration import calibration as measure
+
+            class Worker:
+                provenance = {"device": "fixture"}
+
+                def rank(self, question, corpus, k):
+                    return [[i, 1.0] for i in range(k)]
+
+                def rerank(self, question, texts):
+                    return [float(i) for i in range(len(texts))]
+
+            measured = measure(prepared, run / "evidence", Worker())
+            assert measured["groups"] == 512 and measured["fallback"] == "full100"
         write_json(run / "plan.json", named)
         write_json(run / "status.json", named | dict(plan_sha256=hash_json(named), exit_code=0, elapsed_ns=1,
                    state="measured-awaiting-independent-audit", resources={"remaining_job_processes": 0},
-                   budget_seconds=90, evidence={}))
+                   budget_seconds=90, evidence=approved_campaign.inventory(run / "evidence")))
         code = 0
         status = file_hash(run / "status.json")
         folder = run.with_name(run.name + ".watchdog")
@@ -103,6 +163,12 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
 
     for side in order:
         local = locals_by_side[side]
+        if paired:
+            route = list(campaign.GATES)["AB".index(side)]
+            gate = hash_json(route)
+            monkeypatch.setattr(split_campaign, "installation_sha256", lambda: hosts[side])
+            monkeypatch.setattr(campaign, "merge_identity", lambda *_: plan["source"] | dict(
+                host_sha256=plan["profiles"][side]["campaign_host_sha256"]))
         out, custody, operations, _ = split_campaign.approval_path(local, plan, side)
         ledger = Reservations(custody, identities[side], local["head_sha256"])
         prior = ledger.start(WORK, 90, False, scope=operations[WORK])
@@ -184,7 +250,7 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
         monkeypatch.setattr(campaign_watchdog, "run_owned", controller)
         monkeypatch.setattr(split_campaign, "original", launcher)
         next_job = queue("retried")
-        assert next_job["next_work"] == (calibration if side == "A" else capture)
+        assert next_job["next_work"] == (gate if paired else calibration if side == "A" else capture)
         assert "independently retain" in next_job["waiting"][0]
         ledger = Reservations(custody, identities[side], local["head_sha256"], observe=True)
         local["head_sha256"] = ledger.head
@@ -202,6 +268,38 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
         reports[side] = {}
         for row in (a, b):
             name = row["phase"]
+            if paired and name == "B":
+                import subprocess
+                from prima_act.benchmarks.protected_admission import cases, probe
+
+                def deny(*args, usage, **kwargs):
+                    folder = out / gate / route
+                    expected = iter(cases(route, folder))
+                    def refused(argv, **kwargs):
+                        _, options, _, denial = next(expected)
+                        assert argv[4:] == options
+                        return subprocess.CompletedProcess(argv, 1, "", denial)
+
+                    with monkeypatch.context() as process:
+                        process.setattr(subprocess, "run", refused)
+                        probe(route, folder)
+                    usage["remaining_job_processes"] = 0
+                    return 0
+
+                def gate_controller(argv, *_args, usage, **_kwargs):
+                    usage["remaining_job_processes"] = 0
+                    return campaign.qualify(0, root, out / gate, {}, 90, routes=[route], clock=lambda: 0, launch=deny,
+                                            watchdog=read_json(Path(argv[-1]).read_bytes()))
+
+                monkeypatch.setattr(campaign_watchdog, "run_owned", gate_controller)
+                monkeypatch.setattr(split_campaign, "original", lambda *args, **kwargs:
+                                    campaign_watchdog.supervise_qualification([], out / gate, 0, 90, clock=lambda: 1_000_000))
+                queue("phase-b")
+                ledger = Reservations(custody, identities[side], local["head_sha256"], observe=True)
+                assert ledger.latest[gate]["state"] == "complete"
+                local["head_sha256"] = ledger.head
+                b["qualification"].update(sessions=[dict(status_sha256=ledger.latest[gate]["evidence_sha256"])],
+                                          merged_evidence={route: dict(status="NEGATIVE_GATE_ONLY")})
             path = tmp_path / f"{side}-{name}.json"
             write_json(path, row)
             refs[name] = dict(path=path.name, sha256=file_hash(path))
@@ -226,7 +324,7 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
         local = locals_by_side[side]
         out, custody, _, _ = split_campaign.approval_path(local, plan, side)
         archive = tmp_path / f"{label}-{side}.zip"
-        manifest = seal_side(root, plan, side, local, out, custody, archive, None, 2**24)
+        manifest = seal_side(root, plan, side, local, out, custody, archive, None, 2**27)
         path = archive.with_suffix(".json")
         write_json(path, manifest)
         return path, manifest
@@ -282,6 +380,14 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
                            operations={"A": {}, "B": {}}, limits=dict.fromkeys("AB", limits))
     for side in order:
         apply(side, renewal)
+    if paired:
+        operations = {side: {} for side in "AB"}
+        for key, owners in paired["feasibility"]["assignments"].items():
+            operations[owners[0]][key] = grant(action)
+        decision = first | dict(kind="downstream", heads=heads(), prior=hash_json(renewal), operations=operations)
+        for side in order:
+            apply(side, decision)
+        return plan, locals_by_side, identities, operations, {eligibility: hash_json(first), calibration: result}
     paths, manifests = {}, {}
     for side in "AB":
         paths[side], manifests[side] = seal(side, "final")

@@ -58,8 +58,10 @@ def probe(route, out):
     durable_json(out / "receipt.json", dict(schema=1, route=route, checks=observations))
 
 
-def verify(route, out):
-    expected = {name: dict(argv=argv, exit_code=1, denial=denial) for name, argv, _, denial in cases(route, out)}
+def verify(route, out, *, recorded_out=None):
+    # Compare the original argv as data. Only inspect files in the restored directory.
+    expected = {name: dict(argv=argv, exit_code=1, denial=denial)
+                for name, argv, _, denial in cases(route, recorded_out or out)}
     path = out / "receipt.json"
     require(read_json(path.read_bytes()) == dict(schema=1, route=route, checks=expected)
             and set(out.iterdir()) == {path}, "protected admission receipt, output or case roster differs")

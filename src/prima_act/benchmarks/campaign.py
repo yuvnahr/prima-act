@@ -1029,7 +1029,7 @@ def paired_command(paths, args):
     return command
 
 
-def route_receipt(out, route, variant=None, *, partial=False, independent=True):
+def route_receipt(out, route, variant=None, *, partial=False, independent=True, gate_command=None):
     from xml.etree import ElementTree
 
     verified_units = None
@@ -1117,7 +1117,10 @@ def route_receipt(out, route, variant=None, *, partial=False, independent=True):
             require(execution["execution_sha256"] == variant["execution_manifest_sha256"],
                     "dedicated measurement execution manifest differs from its qualification plan")
     elif route in GATES:
-        path = verify_gate(route, out / route)
+        if gate_command:
+            require(gate_command[1:-1] == ["-B", "-m", "prima_act.benchmarks.protected_admission", "--route", route, "--out"]
+                    and Path(gate_command[-1]).name == route, "changed gate command")
+        path = verify_gate(route, out / route, recorded_out=Path(gate_command[-1]) if gate_command else None)
     elif route == BEIR_WIRE:
         result = verify_qualification_wire(out / route, (variant or {}).get("corpus", list(QUALIFICATION_WIRE_CAPS)),
                                            partial=partial)
@@ -1326,7 +1329,8 @@ def verify_qualification(root, out, trusted_status_sha256=None):
         name, pin = row["receipt"], row["receipt_sha256"]
         receipt = (out / name).resolve()
         require(receipt.is_relative_to(out.resolve()) and file_hash(receipt) == pin, "qualification receipt changed")
-        require(route_receipt(out, "B00" if route == "B01" else route, row.get("tested_variant")) == {"receipt": name, "receipt_sha256": pin},
+        require(route_receipt(out, "B00" if route == "B01" else route, row.get("tested_variant"),
+                              gate_command=row["command"] if route in GATES else None) == {"receipt": name, "receipt_sha256": pin},
                 "qualification route verification disagrees with its receipt")
     return result
 

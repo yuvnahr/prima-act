@@ -792,8 +792,8 @@ def test_archive_reports_exact_uncompressed_allowance(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="paired supervisor supports Windows")
-@pytest.mark.parametrize("partial", [False, True])
-def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path, monkeypatch, partial):
+@pytest.mark.parametrize("partial,staged", [(False, False), (True, False), (False, True)])
+def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path, monkeypatch, partial, staged):
     from prima_act.benchmarks import split_capture_archive
     from prima_act.benchmarks.data import COHORTS, normalize
     from prima_act.benchmarks.named_custody import path_pin
@@ -853,18 +853,26 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
     monkeypatch.setattr(split_capture_archive, "open_attestation", lambda *args: open_attestation(*args, allow_fixture=True))
     paths, pins, archives, captures, verified = {}, {}, {}, {}, {}
     review_host = hash_json("third fixture installation")
+    binding_inputs = dict(inputs={key: file_hash(path) for key, path in (
+        ("public", public_path), ("registration", registration_path), ("truth", truth_path), ("exposure_registry", frame))},
+        parameters={"device": "fixture"})
+    if staged:
+        from test_split_decisions import staged_campaign
+
+        plan, configs, identities, grants, dependencies = staged_campaign(tmp_path, "AB", monkeypatch, plan, binding_inputs)
     for side in SIDES:
-        work, = assigned(plan, side)
+        work, = [key for key in assigned(plan, side) if key in units]
         host = tmp_path / f"VM {side}"
         host.mkdir()
         out, custody, approval_dir = host / "runs", host / "outer anchor", host / "approval"
-        custody.mkdir()
+        if staged:
+            out, custody = tmp_path / side, tmp_path / f"custody {side}"
+        else:
+            custody.mkdir()
         approval_dir.mkdir()
         run, anchor = out / work, host / "inner anchor"
         split = capture_terms(plan, side, public, registration, run, anchor, wall_seconds=90)
-        action = dict(inputs={key: file_hash(path) for key, path in (
-            ("public", public_path), ("registration", registration_path), ("truth", truth_path), ("exposure_registry", frame))},
-                      parameters={"device": "fixture"}, two_host=split[1])
+        action = binding_inputs | dict(two_host=split[1])
         scoped = dict(id="fixture", mode="estimation", scope=["B07"], operations={"paired-study": action})
         stages = {
             "approval to execute": dict(authorized=True, allowed_purpose="estimation"),
@@ -894,11 +902,16 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
         allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"], owners=owners, approver=review_host,
                           hosts={name: binding(plan, name)["host"] for name in SIDES}, eligibility_sha256=hash_json("eligibility"),
                           tolerance_ppm=None, per_side={name: terms for name in SIDES})
-        write_json(host / "allocation.json", allocation)
-        allocation_sha = hash_json(allocation)
-        binding_record = binding(plan, side) | dict(allocation_sha256=allocation_sha)
-        genesis = hash_json(Reservations.genesis(binding_record))
-        initialize_reservations(custody, out, binding_record, genesis)
+        if staged:
+            binding_record = identities[side]
+            allocation_sha = binding_record["allocation_sha256"]
+            genesis = configs[side]["head_sha256"]
+        else:
+            write_json(host / "allocation.json", allocation)
+            allocation_sha = hash_json(allocation)
+            binding_record = binding(plan, side) | dict(allocation_sha256=allocation_sha)
+            genesis = hash_json(Reservations.genesis(binding_record))
+            initialize_reservations(custody, out, binding_record, genesis)
         ledger = Reservations(custody, binding_record, genesis)
         inner_head = initial
         folder = out / f"{work}.watchdog"
@@ -927,7 +940,9 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
         monkeypatch.setattr(campaign_watchdog, "run_owned", controller)
         for index in range(3):
             ledger = Reservations(custody, binding_record, ledger.head)
-            started = ledger.start(work, 60, index > 0, checkpoint=inner_head)
+            started = ledger.start(work, 60, index > 0, checkpoint=inner_head,
+                                   scope=grants[side][work] if staged else None,
+                                   prerequisites=dependencies if staged else None)
             with monkeypatch.context() as patch:
                 patch.setenv(CONTEXT, encode({"head_sha256": ledger.head}).decode())
                 entered = perf_counter_ns()
@@ -957,11 +972,13 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
         raw = host / "side verification.zip"
         local = dict(_base=host, allocation="allocation.json", allocation_sha256=allocation_sha, head_sha256=ledger.head,
                      availability=dict(paired_archive=captures[side]))
-        manifest = seal_side(root, plan, side, local, out, custody, raw, capture, 2**25)
+        if staged:
+            local = configs[side] | local | {"_base": tmp_path}
+        manifest = seal_side(root, plan, side, local, out, custody, raw, capture, 2**27)
         paths[side] = host / "side manifest.json"
         write_json(paths[side], manifest)
         pins[side] = file_hash(paths[side])
-        verified[side] = reconstruct(root, plan, side, raw, file_hash(raw), ledger.head, allocation_sha, 2**25, host / "verify")
+        verified[side] = reconstruct(root, plan, side, raw, file_hash(raw), ledger.head, allocation_sha, 2**27, host / "verify")
     closure = dict(schema=1, kind="prima-act-global-capture-closure", plan=plan["digest"], side_receipts=pins,
                    grid_sha256=plan["paired"]["grid_sha256"], approver=review_host, captures=captures,
                    state="authorized-terminal-partial" if partial else "complete")
@@ -970,7 +987,7 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
     index = reconcile(plan, paths, pins, closure=closure_path, closure_sha256=file_hash(closure_path), verified=verified)
     for side in SIDES:
         timings = verified[side]["attempt_timings"]
-        assert len(timings) == 3
+        assert len(timings) == (7 if staged else 3)
         actual = index["actual_hosts"][side]
         assert actual["active_ms"] == actual["charged_ms"] == sum(row["elapsed_ms"] for row in timings.values())
     monkeypatch.setattr(split_capture_archive, "installation_sha256", lambda: binding(plan, "A")["host"])
