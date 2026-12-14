@@ -116,11 +116,39 @@ def exercise(worker, data, folder):
                 index_sha256=file_hash(cache), index_bytes=cache.stat().st_size, compute=dict(worker.compute))
 
 
+def sample_gpu(stop, samples):
+    import subprocess
+
+    while not stop.is_set():
+        try:
+            fields = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"],
+                timeout=3, text=True, stderr=subprocess.DEVNULL)
+            utilization, used = map(int, fields.strip().split(","))
+            if 0 <= utilization <= 100 and used >= 0:
+                samples.append((utilization, used))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
+        stop.wait(2)
+
+
 def probe(config, folder):
+    from threading import Event, Thread
+
     args = runtime(config)
     data = sample(config)
-    with Worker(args.worker_python, project_root() / "tools/model_worker.py", args.models, folder / "model.log", "cuda") as worker:
-        return exercise(worker, data, folder)
+    stop, samples = Event(), []
+    thread = Thread(target=sample_gpu, args=(stop, samples), daemon=True)
+    thread.start()
+    try:
+        with Worker(args.worker_python, project_root() / "tools/model_worker.py", args.models, folder / "model.log", "cuda") as worker:
+            result = exercise(worker, data, folder)
+            result["model_sha256"] = worker.provenance["manifest_sha256"]
+    finally:
+        stop.set()
+        thread.join(timeout=4)
+    return result | dict(gpu_samples=len(samples), peak_device_mib=max((m for _, m in samples), default=None),
+                         mean_gpu_percent=sum(u for u, _ in samples) / len(samples) if samples else None)
 
 
 def recovery(folder):
@@ -239,11 +267,14 @@ def main():
 
     stage, config_path, pin, out, side, science = sys.argv[1:]
     config = read_json(Path(config_path).read_bytes())
+    config["session"].setdefault("limit_seconds", 3600)
     require(hash_json(config) == pin and config["side"] == side and PARENT_STOP in os.environ
             and type(config["offline_demo"]) is bool, "unbound VM check")
     folder = Path(out)
     publish("setup", completed=0, total=1, unit="groups")
     result = check(stage, config | {"_science": science}, folder)
+    result["volume"] = hash_json(folder.stat().st_dev)
+    result["payload_bytes"] = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
     durable_json(folder / "status.json", dict(stage=stage, side=side, config_sha256=pin,
                                               evidence_class="qualification-only", result=result))
     return 0

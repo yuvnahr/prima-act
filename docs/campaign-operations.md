@@ -1,5 +1,7 @@
 # Qualification and campaign operations
 
+For the one-hour A/B target-host rehearsal, use [short VM qualification](vm-qualification.md) first. The bootstrap profile has separate roots and evidence. Its synthetic controls and callback timings cannot grant protected access or replace the measured production profiles.
+
 Use the pinned Windows controller from the [collaborator setup](windows-collaborator.md). Generate the ignored `operator.local.json` from the ready setup receipt at the same checkout. The generator verifies the locked controller wheelhouse and loads the target native DLL before writing. Paths may point to a separate volume and resolve relative to the operator config when they are not absolute.
 
 ```powershell

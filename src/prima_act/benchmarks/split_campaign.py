@@ -1247,7 +1247,15 @@ def dispatch(root, powershell, side, args, *, entered=None):
         from . import vm_qualification
 
         if args["Profile"] == vm_qualification.PROFILE:
-            return vm_qualification.dispatch(root, side, args, invocation_started)
+            try:
+                return vm_qualification.dispatch(root, side, args, invocation_started)
+            except KeyboardInterrupt:
+                return 130
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                failed = mode in {"Reconcile", "Verify", "Export"} and isinstance(error, ValueError)
+                emit(dict(state="FAILED" if failed else "BLOCKED", protected_authorized=False,
+                          reason=str(error) if isinstance(error, ValueError) else type(error).__name__))
+                return 1 if failed else 2
     require(not args.get("EnableVmQualification"), "select the separate vm-qualification-v1 profile")
     destination = args.get("Destination")
     if mode in {"CompileSplit", "BuildSplit"}:

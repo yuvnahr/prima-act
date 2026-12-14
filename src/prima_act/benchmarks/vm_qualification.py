@@ -15,6 +15,7 @@ STAGES = (("environment", 300), ("storage", 300), ("worker", 900), ("science", 6
 
 
 def plan(session, side):
+    session = {"limit_seconds": 3600} | session
     require(session.keys() == {"schema", "study", "start_utc", "limit_seconds", "skew_ms"}
             and type(session["schema"]) is int and session["schema"] == 1
             and re.fullmatch(r"vm-qualification-[a-zA-Z0-9_-]{1,80}", session["study"])
@@ -237,7 +238,13 @@ def run_stage(config_path, config, out, ledger, verified, timer, stop, spec, arg
 
 
 def status(spec, ledger, verified, state, *, reason=None):
+    command = f".\\Run-PrimaAct-{spec['side']}.ps1 @vm -Mode "
+    action = ("Verify" if state == "SEALED" else "Resume -EnableVmQualification"
+              if state == "INCOMPLETE" else "Status")
+    if action != "Status":
+        action += " -TrustedDigest " + ledger.head
     return dict(profile=PROFILE, side=spec["side"], session_sha256=spec["session_sha256"],
+                next_command=command + action,
                 head_sha256=ledger.head, state=state, sealed=len(verified), total=len(STAGES),
                 next_stage=STAGES[len(verified)][0] if len(verified) < len(STAGES) else None,
                 reason=reason, offline_demo=ledger.identity["offline_demo"], protected_authorized=False,
@@ -272,6 +279,13 @@ def operate(config_path, config, spec, args, entered):
     require(mode in {"Run", "Resume", "Verify", "Export"}, "unsupported VM qualification operation")
     if mode in {"Run", "Resume"}:
         require(args.get("EnableVmQualification") is True, "use -EnableVmQualification for a bounded rehearsal")
+        if not config["offline_demo"]:
+            missing = [key for key in ("worker_python", "models", "library", "sample")
+                       if not config.get(key) or not Path(config[key]).is_file()]
+            if missing or not config.get("sample_sha256"):
+                emit(dict(state="BLOCKED", missing=missing + ([] if config.get("sample_sha256") else ["sample_sha256"]),
+                          reason="stage authorized small sample and runtime before starting the shared window"))
+                return 2
     if mode == "Run":
         require(not out.exists() and not custody.exists(), "new qualification requires fresh private roots")
         timer = Window(config["session"], entered, provider_ns=utc_stop_ns(config["provider_stop_utc"]))
@@ -312,6 +326,7 @@ def dispatch(root, side, args, entered):
     from .split_campaign import emit
 
     config = read_json(Path(args["Config"]).read_bytes())
+    config["session"].setdefault("limit_seconds", 3600)
     session = config["session"]
     require(not any(args.get(key) for key in ("EnableFiveHour", "EnableFinalMeasurement", "Truth", "DownloadAssets")),
             "production switches and inputs cannot enter VM qualification")

@@ -1,0 +1,20 @@
+{
+  "side": "A",
+  "offline_demo": false,
+  "session": {
+    "schema": 1,
+    "study": "vm-qualification-example",
+    "start_utc": "2030-01-01T12:00:00Z",
+    "limit_seconds": 3600,
+    "skew_ms": 2000
+  },
+  "provider_stop_utc": "2030-01-01T13:00:00Z",
+  "run_root": "D:/Qualification/runs/vm-qualification-example",
+  "custody": "D:/Qualification/custody/vm-qualification-example",
+  "worker_python": "D:/Runtime/worker/Scripts/python.exe",
+  "models": "D:/Runtime/models/manifest.json",
+  "library": "D:/Runtime/build/libprima_act_native.dll",
+  "sample": "D:/Qualification/exposed.json",
+  "sample_sha256": null,
+  "minimum_free_bytes": 2147483648
+}

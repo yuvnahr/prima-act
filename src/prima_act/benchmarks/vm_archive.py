@@ -4,7 +4,6 @@ from tempfile import TemporaryDirectory
 
 from ..wire import read_json, require
 from . import vm_science
-from .data import file_hash
 from .paired_registration import installation_sha256
 from .quick_plan import callback_runtime
 from .research_archive import import_archive, write_archive
@@ -23,7 +22,8 @@ def validate(out, ledger, rows):
             "mixed demonstration and real evidence")
     if not demo:
         validate_device(host["hardware"])
-        require(host["installation"] == ledger.identity["host"] and callback_runtime(worker["runtime"], "cuda")
+        require(host["installation"] == ledger.identity["host"] and host["model_sha256"] == worker["model_sha256"]
+                and callback_runtime(worker["runtime"], "cuda")
                 and worker["runtime"]["python"].startswith("3.10.") and worker["runtime"]["gpu"] == "NVIDIA L4"
                 and [r["mode"] for r in worker["samples"]] == ["cold", "warm"]
                 and all(r["cuda_ns"] > 0 and r["peak_gpu_bytes"] > 0 and r["pairs"] == 2
@@ -33,8 +33,9 @@ def validate(out, ledger, rows):
     require(storage["available_bytes"] >= storage["required_bytes"] and storage["hard_links"]
             and storage["copied_bytes"] == 1048576 and storage["copy_and_verify_ns"] > 0, "storage checks incomplete")
     paired = out / rows["science"]["attempt"] / "paired"
-    require(data["science"] == vm_science.verify(paired, ledger.identity["side"]) | {
-        "controls": dict(unsafe=1, guard=0, equal=0, irrelevant_edits=8)}, "synthetic scientific control mismatch")
+    expected = vm_science.verify(paired, ledger.identity["side"]) | {
+        "controls": dict(unsafe=1, guard=0, equal=0, irrelevant_edits=8)}
+    require(all(data["science"][key] == value for key, value in expected.items()), "synthetic scientific control mismatch")
     recovery = data["recovery"]
     require(recovery["retries"] == 1 and recovery["retained_head"] != recovery["head_sha256"]
             and recovery["stall"]["remaining_job_processes"] == recovery["restart"]["remaining_job_processes"] == 0
@@ -98,6 +99,27 @@ def compare(returns):
                 "worker runtimes differ")
 
 
+def metrics(rows, snapshot, archive_bytes):
+    samples = rows["worker"]["result"]["samples"]
+    timings = sorted(row["elapsed_ns"] for row in samples)
+    by_volume = {}
+    for row in rows.values():
+        result = row["result"]
+        key = result["volume"]
+        by_volume[key] = by_volume.get(key, 0) + result["payload_bytes"]
+    elapsed = sum(row["elapsed_ns"] for row in rows.values())
+    cpu = sum(row["resources"]["process_tree_cpu_ns"] for row in rows.values())
+    memory = [row["resources"].get("peak_job_commit_bytes") for row in rows.values()]
+    return dict(callback_cycles=len(samples), cycle_p50_ns=timings[0] if timings else None,
+                cycle_p95_ns=timings[-1] if timings else None,
+                cycles_per_second=len(timings) * 1e9 / sum(timings) if timings else None,
+                peak_vram_bytes=max((row["peak_gpu_bytes"] for row in samples), default=None),
+                peak_job_commit_bytes=max(memory) if all(memory) else None, cpu_ns=cpu, active_ns=elapsed,
+                elapsed_through_seal_ns=snapshot["consumed_ns"], incremental_payload_bytes=by_volume,
+                archive_bytes=archive_bytes, queue_stall_ns=None,
+                unsupported=["paging", "working-set peak", "queue stall attribution", "provider billing"])
+
+
 def reconcile(config, args, entered):
     from .split_campaign import emit
 
@@ -125,13 +147,25 @@ def reconcile(config, args, entered):
         demo = returns["A"][0]["offline_demo"]
         independent = installation_sha256() not in {ret[0]["host"] for ret in returns.values()}
         result = vm_science.combine({side: row[3] for side, row in returns.items()}, scratch)
-    elapsed = timer.snapshot()["consumed_ns"]
-    passed = not demo and independent and timer.remaining() > 0
+    snapshot = timer.snapshot()
+    elapsed = snapshot["consumed_ns"]
+    skew_ns = session["skew_ms"] * 1_000_000
+    require(all(ret[2]["observed_utc_ns"] <= snapshot["observed_utc_ns"] + 2 * skew_ns
+                for ret in returns.values()), "verifier clock predates a side return")
+    left = min(timer.remaining(), *(ret[2]["cutoff_utc_ns"] - snapshot["observed_utc_ns"] - skew_ns
+                                    for ret in returns.values()))
+    passed = not demo and independent and left > 0
+    totals = {side: metrics(returns[side][1], returns[side][2], Path(path).stat().st_size)
+              for side, path in zip("AB", archives, strict=True)}
     state = "PASS" if passed else "INCOMPLETE"
     report = dict(profile=PROFILE, session_sha256=spec["session_sha256"], state=state, offline_demo=demo,
                   software_validation="PASS", vm_qualified=passed, independent_installation=independent,
                   protected_authorized=False, full_run_eligible=False, protected_readiness="pending", analysis=result,
-                  elapsed_ns=elapsed, remaining_ns=timer.remaining(), archive_sha256=pins, retained_heads=heads,
+                  elapsed_ns=elapsed, remaining_ns=max(0, left), archive_sha256=pins, retained_heads=heads,
+                  metrics=totals, summed_vm_hours_through_seal=sum(r["elapsed_through_seal_ns"] for r in totals.values()) / 3.6e12,
+                  reasons=(["offline demonstration has no real GPU evidence"] if demo else [])
+                  + ([] if independent else ["independent installation pending"])
+                  + ([] if left > 0 else ["shared or provider window expired"]),
                   hosts={side: row[1] for side, row in returns.items()})
     markdown = destination.with_suffix(".md")
     require(not markdown.exists() and not destination.exists() and destination.suffix == ".json", "new JSON report required")
@@ -143,6 +177,22 @@ def reconcile(config, args, entered):
         for name, _ in STAGES:
             a, b = (row[1][name]["elapsed_ns"] / 1e9 for row in returns.values())
             print(f"| {name} | {a:.3f} | {b:.3f} |", file=stream)
+        for side, values in totals.items():
+            host = returns[side][1]["environment"]["result"]
+            worker = returns[side][1]["worker"]["result"]
+            storage = returns[side][1]["storage"]["result"]
+            print(f"\n## VM {side}\n", file=stream)
+            print(f"Source `{host.get('source', 'simulation')}`  \nRuntime `{host['runtime_sha256']}`  \n"
+                  f"Archive `{report['archive_sha256'][int(side == 'B')]}` ({values['archive_bytes']} bytes)  \n"
+                  f"Required and available bytes {storage['required_bytes']} / {storage['available_bytes']}  \n"
+                  f"CPU seconds {values['cpu_ns'] / 1e9:.3f}. Peak committed bytes {values['peak_job_commit_bytes']}.", file=stream)
+            if not demo:
+                print(f"\n{worker['runtime']['gpu']} · {worker['gpu_samples']} utilization samples · "
+                      f"mean GPU percent {worker['mean_gpu_percent']} · peak reader VRAM {values['peak_vram_bytes']} bytes. "
+                      f"Cold and warm callbacks (n={values['callback_cycles']}) took "
+                      f"{values['cycle_p50_ns']/1e9:.3f} s p50 and {values['cycle_p95_ns']/1e9:.3f} s p95. "
+                      "Two samples cannot estimate tail performance.", file=stream)
+        print("\n" + ". ".join(report["reasons"]), file=stream)
         print("\nProtected readiness, operation approval and full-run eligibility remain pending.", file=stream)
     emit(report, destination)
     return 0 if passed else 3

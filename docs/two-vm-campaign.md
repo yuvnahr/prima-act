@@ -1,5 +1,7 @@
 # Two-VM campaign
 
+Start new hosts with [short VM qualification](vm-qualification.md) before preparing the production allocation.
+
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
 Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 9. Rebuild and independently approve earlier split plans before attempting to run them.

@@ -143,6 +143,9 @@ def test_offline_windows_rehearsal(tmp_path):
     assert reconcile(config, args, monotonic_ns()) == 3
     report = read_json(target.read_bytes())
     assert report["analysis"]["strict"] == 18 and not report["vm_qualified"]
+    assert report["metrics"]["A"]["callback_cycles"] == 0
+    assert report["metrics"]["B"]["archive_bytes"] == Path(archives[1]).stat().st_size
+    assert report["summed_vm_hours_through_seal"] > 0
     assert report["software_validation"] == "PASS" and target.with_suffix(".md").exists()
     with Path(archives[1]).open("ab") as stream:
         stream.write(b"changed")
