@@ -17,6 +17,18 @@ START = 1_800_000_000
 UTC = datetime.fromtimestamp(START, timezone.utc).isoformat()
 
 
+def test_disjoint_real_adapter_reconstruction(tmp_path):
+    from prima_act.benchmarks import vm_science
+
+    folders = {side: tmp_path / side for side in "AB"}
+    for side, folder in folders.items():
+        folder.mkdir()
+        assert vm_science.capture(folder, side, None)["strict"] == 9
+    assert vm_science.combine(folders, tmp_path)["strict"] == 18
+    with pytest.raises(ValueError, match="wrong synthetic"):
+        vm_science.combine(dict.fromkeys("AB", folders["A"]), tmp_path)
+
+
 def session(limit=3600):
     return dict(schema=1, study="vm-qualification-test", start_utc=UTC, limit_seconds=limit, skew_ms=0)
 
