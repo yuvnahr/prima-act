@@ -587,7 +587,12 @@ def execute(root, powershell, plan, side, key, unit, args, child, local, *, ente
                                                 plan_out, campaign.merge_identity(root))
         operation_sha = hash_json(admission)
         _, parsed = approved_campaign.operation_command(unit["phase"], unit["operation"], configured[unit["operation"]], plan_out)
-        scientific_pin = hash_json(protected_operation_binding(parsed, root))
+        from .split_sources import calibration_frame, frame_cells, named_input_pin
+
+        scientific_pin = named_input_pin(unit["operation"], protected_operation_binding(parsed, root))
+        if unit["operation"] == "protected-calibration" and unit.get("manifest", {}).get("schedule_sha256"):
+            require(unit["cells"] == frame_cells(unit, calibration_frame(parsed.prepared / "calibration.public.json")),
+                    "calibration inputs differ from the assigned schedule")
         require(seconds <= admission["wall_seconds"], "named operation exceeds approved wall reservation")
         profiles, _ = campaign.resource_evidence(settings)
         anchor = approved_campaign.operation_anchor(configured[unit["operation"]], plan_out)
@@ -776,6 +781,13 @@ def terminal_result(root, out, unit, code, child):
             verified = campaign.verify_qualification(root, out, evidence)
             row = next(row for row in verified["rows"] if row["route"] == unit["route"])
             if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
+                if child.get("execution_contract", EXECUTION_CONTRACT) >= 10 and unit.get("manifest", {}).get("schedule_sha256"):
+                    from .split_sources import executed_frame, frame_cells
+
+                    blocks = executed_frame(out, unit)
+                    if blocks is not None:
+                        require(unit["cells"] == frame_cells(unit, blocks),
+                                "executed controls or offers differ from the assigned schedule")
                 if (unit["route"] == "B02" and child.get("execution_contract", EXECUTION_CONTRACT) >= 8
                         and unit.get("manifest", {}).get("schedule_sha256")):
                     from .split_sources import pilot_cells, pilot_source
@@ -799,6 +811,16 @@ def terminal_result(root, out, unit, code, child):
         elif unit["operation"] and evidence and code in {0, 3}:
             terminal = approved_campaign.verify(out, unit["phase"], evidence, require_watchdog=True)
             if terminal["exit_code"] == 0 and terminal["operation"] == unit["operation"]:
+                if (unit["operation"] == "protected-calibration" and child.get("execution_contract", EXECUTION_CONTRACT) >= 10
+                        and unit.get("manifest", {}).get("schedule_sha256")):
+                    from .registration import calibration_report
+                    from .split_sources import calibration_frame, frame_cells
+
+                    folder = out / "evidence"
+                    report = calibration_report(folder)
+                    require(report["status"] == "complete/audited" and report["full_cohort"]
+                            and unit["cells"] == frame_cells(unit, calibration_frame(folder / "inputs/calibration.public.json")),
+                            "calibration receipt differs from the assigned schedule")
                 return "complete", evidence, elapsed
     except (OSError, ValueError, KeyError, StopIteration):
         return "failed", file_hash(watchdog), elapsed

@@ -4,7 +4,13 @@ Start new hosts with [short VM qualification](vm-qualification.md) before prepar
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 9. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 10. Rebuild and independently approve earlier split plans before attempting to run them.
+
+Use `split_sources.certificate_frame(grid)` for each public certificate grid and `calibration_frame(path)` for the protected custodian's public-only schedule. The latter requires 512 disjoint groups in seed 29 order. For wire parity use the three corpus names hashed in cap order, each with seed 17, order `["wire-batches-top100"]` and the three ordered query ID hashes from the wire protocol. For rehearsal use the single public block ID, seed 17, the registered shuffled order and one offer ID. The independent audit compares those projections to the restored grids.
+
+Review the compiler's `outside_command` omissions with the custodian. Put the exact reported axis-to-values map in the corresponding source entry only for approved exclusions. These remain visible in `uncovered`. A scoped estimate includes only the selected commands. It cannot establish full variant parity. B01 shares B00's fixture receipt. Its historical evaluation variants remain separate.
+
+For named operations compute the source pin with `split_sources.named_input_pin(name, binding)` from the public input commitments and parameters of `protected_operation_binding`. Omit pending pilot, calibration and race outputs for historical freeze and the resulting registration for historical primary. The separate confirmation decision for each step still requires the exact complete preflight hash once those bytes exist.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
 

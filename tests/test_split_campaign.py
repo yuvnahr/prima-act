@@ -418,6 +418,64 @@ def test_index_requires_correct_corpus_model_and_license():
     assert any("derived" in gap for gap in gaps) and any("dependency" in gap for gap in gaps)
 
 
+def test_future_confirmation_inputs_and_calibration_roster(tmp_path):
+    from prima_act.benchmarks.split_sources import calibration_frame, frame_cells, named_input_pin
+
+    early = dict(parameters={"count": 1024}, inputs={"models": hash_json("models")})
+    for name, key in (("historical-freeze", "calibration"), ("historical-primary", "registration")):
+        late = early | dict(inputs=early["inputs"] | {key: hash_json("result")})
+        assert named_input_pin(name, early) == named_input_pin(name, late)
+        assert hash_json(early) != hash_json(late)
+        assert named_input_pin(name, early) != named_input_pin(name, late | dict(parameters={"count": 1}))
+    path = tmp_path / "public.json"
+    write_json(path, dict(units=[dict(id=str(i), group=str(i)) for i in range(512)]))
+    frame = calibration_frame(path)
+    unit = dict(operation="protected-calibration", label="calibration", variants={})
+    assert len(frame_cells(unit, frame)) == 1024
+    with pytest.raises(ValueError, match="disjoint"):
+        frame_cells(unit, frame[:-1] + frame[:1])
+
+
+def test_protocol_frames_join_replayed_grid_and_reject_changed_controls(tmp_path):
+    from prima_act.benchmarks.certificate_panel import GATE_BLOCKS
+    from prima_act.benchmarks.quick_plan import SEED
+    from prima_act.benchmarks.split_sources import certificate_frame, executed_frame, frame_cells
+
+    units = inventory(project_root(), "schedule")[0]
+    gate = next(u for u in units.values() if campaign.CERTIFICATE_ROUTES.get(u["route"]) == "gate")
+    grid = [dict(block=name, seed=SEED, arm_name=arm, demands=[dict(id="offer", group="history")])
+            for name in GATE_BLOCKS for arm in (["C-metadata", "C-authority", "C-cert100"]
+                                                if name == "authority" else ["C-cert100"])]
+    blocks = certificate_frame(grid)
+    assert len(frame_cells(gate, blocks)) == 7
+    with pytest.raises(ValueError, match="order"):
+        frame_cells(gate, blocks[:-1] + [blocks[-1] | dict(order=["C-authority"])])
+    stress = units[f"qualification:{campaign.STRESS}:3"]
+    actual = [dict(block="03", seed=SEED + 3, arm_name=arm, demands=[dict(id=i, group=i) for i in range(3)])
+              for arm in reversed(stress["variants"]["arm"])]
+    folder = tmp_path / campaign.STRESS / "level-03"
+    folder.mkdir(parents=True)
+    write_json(folder / "grid.json", actual)
+    restored = frame_cells(stress, executed_frame(tmp_path, stress))
+    assert len(restored) == 4 and sum(len(c["offers"]) for c in restored) == 12
+    for cell in actual:
+        cell["demands"][0]["id"] = 4
+    assert restored != frame_cells(stress, certificate_frame(actual))
+    with pytest.raises(ValueError, match="order"):
+        frame_cells(stress, certificate_frame(actual[::-1]))
+    wire = units[f"qualification:{campaign.BEIR_WIRE}"]
+    blocks = [dict(group=hash_json(name), seed=17, order=["wire-batches-top100"],
+                   demands=[hash_json([name, n]) for n in range(3)]) for name in campaign.QUALIFICATION_WIRE_CAPS]
+    assert len(frame_cells(wire, blocks)) == 3
+    with pytest.raises(ValueError, match="wire"):
+        frame_cells(wire, blocks[:-1])
+    rehearsal = units[f"qualification:{campaign.PAIRED_REHEARSAL}"]
+    block = dict(group=hash_json("group"), seed=17, order=next(orders([{}], 17))[1], demands=[hash_json("offer")])
+    assert len(frame_cells(rehearsal, [block])) == 9
+    with pytest.raises(ValueError, match="nine-arm"):
+        frame_cells(rehearsal, [block | dict(order=block["order"][::-1])])
+
+
 def test_recompile_checks_frame_and_observations_after_rehash():
     from prima_act.benchmarks.split_sources import compile_inputs
 

@@ -14,7 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 9
+EXECUTION_CONTRACT = 10
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -292,7 +292,7 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
         detail = work.get(label, {})
         require(detail.keys() <= {"schedule_sha256", "dataset_sha256", "protocol_sha256", "measurement_sha256",
                                   "assets", "cells", "costs", "eligible", "earliest_ms", "covers", "disposition",
-                                  "reason_sha256", "operation_sha256"}, f"invalid work manifest for {label}")
+                                  "reason_sha256", "operation_sha256", "outside_command_sha256"}, f"invalid work manifest for {label}")
         for name, value in detail.items():
             if name.endswith("_sha256"):
                 require(pin(value), f"invalid {name} for {label}")
@@ -406,7 +406,8 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
                 continue
             if row["state"] != "scheduled":
                 gates.append(f"{label}: required work cannot be omitted")
-            if not row["alias"] and ("measurement_sha256" not in row["manifest"] or row["uncovered"]):
+            unpriced = row["uncovered"] and row["manifest"].get("outside_command_sha256") != hash_json(row["uncovered"])
+            if not row["alias"] and ("measurement_sha256" not in row["manifest"] or unpriced):
                 gates.append(f"{row['label']}: comparable measurements and complete variants")
             # Engineering checks, custody, replay and independent gates can have zero new offers.
             measured = row["scope"] in {"fresh-development", "protected-capture"}
