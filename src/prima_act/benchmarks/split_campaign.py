@@ -1244,6 +1244,10 @@ def dispatch(root, powershell, side, args, *, entered=None):
         args["Phase"] = args["Phase"].upper()
     if "Profile" in args:
         args["Profile"] = args["Profile"].lower()
+        from . import vm_qualification
+
+        if args["Profile"] == vm_qualification.PROFILE:
+            return vm_qualification.dispatch(root, side, args, invocation_started)
     destination = args.get("Destination")
     if mode in {"CompileSplit", "BuildSplit"}:
         require(args.get("SplitInputs") and destination, "provide redacted split inputs and a new destination")

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('Inventory', 'Plan', 'Run', 'Status', 'Stop', 'Verify', 'Resume',
         'InitializeAnchor', 'CloseAndScore', 'Export', 'Reproduce', 'Merge', 'Request',
         'CompileSplit', 'BuildSplit', 'Prepare', 'ApplyDecision', 'AuthorizeRetry', 'ResolveOrphan', 'SealSide', 'Reconcile')][string]$Mode,
-    [ValidateSet('qualification-v3', 'final-campaign-v1')][string]$Profile = 'qualification-v3',
+    [ValidateSet('qualification-v3', 'final-campaign-v1', 'vm-qualification-v1')][string]$Profile = 'qualification-v3',
     [string]$Config,
     [string]$RunPath,
     [ValidateSet('A','B','C','D','E','F','G','H')][string]$Phase,
