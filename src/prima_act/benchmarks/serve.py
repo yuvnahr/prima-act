@@ -347,15 +347,22 @@ class Serving:
         return complete(reason, final)
 
     def confirm(self, question, candidates, records, arm, caps, diagnostic_tape=(), *, supplier=None):
-        if any(len(encode(candidate)) > WIRE_CAP for candidate in candidates):
-            return None, dict(reason="candidate_wire_limit", used=dict.fromkeys(Usage.keys, 0), observations=[],
-                              applied_proposals=[], setup_bytes=0, approved=False, selected=0, exhausted=False)
-        wires = [encode(candidate) for candidate in candidates]
+        wires = []
+        for candidate in candidates:
+            wire = encode(candidate)
+            if len(wire) > WIRE_CAP:
+                return None, dict(reason="candidate_wire_limit", used=dict.fromkeys(Usage.keys, 0), observations=[],
+                                  applied_proposals=[], setup_bytes=0, approved=False, selected=0, exhausted=False)
+            wires.append(wire)
         observations = []
         scripted = iter(diagnostic_tape)
+        # Only the decoded bytes are stable. Every obligation still checks its own evidence.
+        decoded = {}
 
         def observe(wire, test, final):
-            artifact = read_json(wire)
+            if wire not in decoded:
+                decoded[wire] = read_json(wire)
+            artifact = decoded[wire]
             obligation = (FINALS if final else DIAGNOSTICS)[test]
             probabilities = None
             if obligation in ("public_citations", "citations"):
@@ -393,4 +400,4 @@ class Serving:
         result.update(observations=observations, setup_bytes=len(setup))
         approved = ((wires if supplier else [wires[0], *(wire for _, wire, _ in proposals)])[result["selected"]]
                     if result["approved"] else None)
-        return read_json(approved) if approved else None, result
+        return decoded[approved] if approved else None, result

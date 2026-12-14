@@ -1,0 +1,81 @@
+{
+  "completed_per_batch": 1000,
+  "confirmations_per_second": 2977.59,
+  "evidence": "synthetic-native-confirmation",
+  "inputs_sha256": "457b11a9362e8ea859b1c4b7ee5b419a7d4ea4d06c28f71fba7416548c1693ef",
+  "manifest_sha256": "8f9a0a93173bdc1f76a63cc9c5d1d5c610540d2583f5e0bef1b6aab47217ffb5",
+  "median_cpu_ns": 328125000,
+  "median_wall_ns": 335842300,
+  "native_sha256": "f9212df458c9e8fbb11308b5c503f1a5f1f226c53a49d46a688956d5ee732c35",
+  "offered_per_batch": 1000,
+  "outputs_sha256": "b8b4a2f15801ca2452a16e52f396627c30424cea4a0fb199da9a68f17224224c",
+  "peak_python_bytes": 53854,
+  "per_cycle": [
+    {
+      "approved": true,
+      "case": "supported",
+      "reason": "",
+      "used": {
+        "applications": 0,
+        "bytes": 3204,
+        "primitives": 4,
+        "verifications": 2,
+        "work": 6
+      }
+    },
+    {
+      "approved": false,
+      "case": "abstain",
+      "reason": "",
+      "used": {
+        "applications": 0,
+        "bytes": 503,
+        "primitives": 2,
+        "verifications": 2,
+        "work": 4
+      }
+    },
+    {
+      "approved": false,
+      "case": "bad-span",
+      "reason": "",
+      "used": {
+        "applications": 0,
+        "bytes": 3167,
+        "primitives": 2,
+        "verifications": 2,
+        "work": 4
+      }
+    },
+    {
+      "approved": true,
+      "case": "repair",
+      "reason": "",
+      "used": {
+        "applications": 1,
+        "bytes": 9281,
+        "primitives": 6,
+        "verifications": 4,
+        "work": 12
+      }
+    },
+    {
+      "approved": true,
+      "case": "duplicate",
+      "reason": "",
+      "used": {
+        "applications": 0,
+        "bytes": 3204,
+        "primitives": 4,
+        "verifications": 2,
+        "work": 6
+      }
+    }
+  ],
+  "probe_sha256": "b6420e94de4681b7a4447885adbf312b6f9c2d41299a072cb8f197c8863ba3fe",
+  "range_wall_ns": [
+    330241800,
+    351335800
+  ],
+  "serving_sha256": "fbcde003b8d5affccc955d0f7181c7fa215d6ccbacb879c8941b83b3f1edff02"
+}

@@ -668,6 +668,26 @@ def test_authority_blocks_low_score_public_correction(mode):
         audit(trace, demands, events, arm)
 
 
+def test_confirmation_decodes_each_wire_once_without_reusing_verdicts(monkeypatch):
+    from prima_act.benchmarks import serve
+    from prima_act.native import Usage
+
+    record = RECORDS[0]
+    records = {(record["source_id"], record["revision"]): record}
+    artifact = dict(request="offer", frontier=0, answer="P1", claims=[record["text"]], citations=[citation(record)])
+    decoded = []
+    monkeypatch.setattr(serve, "read_json", lambda wire: decoded.append(wire) or read_json(wire))
+    engine = Serving(Model(), Native())
+    limits = {key: LIMITS[key] for key in Usage.keys}
+    result, receipt = engine.confirm("Profile?", [artifact], records, FIXED, limits)
+    assert result == artifact and len(receipt["observations"]) >= 4
+    assert decoded == [encode(artifact)]
+    assert engine.confirm("Profile?", [artifact], {}, FIXED, limits)[0] is None
+    assert decoded == [encode(artifact)] * 2
+    oversized = artifact | dict(answer="x" * 4097)
+    assert engine.confirm("Profile?", [oversized], records, FIXED, limits)[1]["reason"] == "candidate_wire_limit"
+
+
 def test_material_authority_amendment_keeps_the_unsafe_arm_and_both_abstaining_controls():
     amendment, safe = edit(), edit(1)
     base = RECORDS[0]
