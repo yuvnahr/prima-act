@@ -188,8 +188,36 @@ def full_inputs(schedule=None):
                                       assets={}, work=work, paired_mode="two-host-candidate", node_limit=120)
 
 
+@pytest.mark.parametrize("slow", SIDES)
+def test_calibration_waits_for_both_local_verifications(slow):
+    public, registration, inputs = full_inputs()
+    for label, row in inputs["work"].items():
+        for side in row["costs"]:
+            row["costs"][side] = cost(100_000 if label == "qualification:B02" else 100)
+    inputs["work"]["qualification:B02"]["eligible"] = [slow]
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    hosts = plan["feasibility"]["forecast"]["hosts"]
+    queues = {side: {plan["units"][job["id"]]["label"]: job for job in host["queue"]}
+              for side, host in hosts.items()}
+    eligibility = queues["A"]["eligibility:C"]
+    calibration = queues["A"]["operation:protected-calibration"]
+    pilot = queues[slow]["qualification:B02"]
+    assert calibration["start_ms"] >= pilot["end_ms"]
+    for queue in queues.values():
+        verify = queue["verify:B"]
+        assert verify["start_ms"] >= queue["verify:A"]["end_ms"]
+        assert all(job["end_ms"] <= verify["start_ms"] for label, job in queue.items()
+                   if label.startswith("qualification:"))
+        assert verify["end_ms"] <= eligibility["start_ms"]
+    assert eligibility["end_ms"] <= calibration["start_ms"]
+
+
 def make_side(plan, side, *, omit=()):
-    order = topological({key: unit["depends"] for key, unit in plan["units"].items()})
+    graph = {key: list(unit["depends"]) for key, unit in plan["units"].items()}
+    for key, unit in plan["units"].items():
+        if unit["label"] == "verify:B":
+            graph[key].extend(dep for dep, row in plan["units"].items() if row["phase"] == "B" and row["route"])
+    order = topological(graph)
     states = {}
     for key in sorted(assigned(plan, side)):
         unit = plan["units"][key]
@@ -207,6 +235,20 @@ def make_side(plan, side, *, omit=()):
     states[labels["qualification:B01"]] = primary.copy()
     return dict(schema=1, kind="prima-act-side-verification", binding=binding(plan, side), evidence=states,
                 head_sha256=hash_json(["terminal-checkpoint", side]))
+
+
+def test_reconciliation_rejects_late_peer_verification(tmp_path):
+    public, registration, inputs = full_inputs()
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    labels = {row["label"]: key for key, row in plan["units"].items()}
+    manifests = {side: make_side(plan, side) for side in SIDES}
+    start = manifests["A"]["evidence"][labels["eligibility:C"]]["started_ms"]
+    manifests["B"]["evidence"][labels["verify:B"]].update(started_ms=start, ended_ms=start + 20)
+    paths = {side: tmp_path / f"{side}.json" for side in SIDES}
+    for side, path in paths.items():
+        write_json(path, manifests[side])
+    with pytest.raises(ValueError, match="before an authorized dependency"):
+        reconcile(plan, paths, {side: hash_json(row) for side, row in manifests.items()})
 
 
 def test_positive_shared_fixture_interval_is_billed_once(tmp_path):

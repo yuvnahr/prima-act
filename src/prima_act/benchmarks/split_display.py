@@ -9,7 +9,7 @@ from threading import Event, Thread
 from time import monotonic_ns
 
 from ..wire import read_json, require
-from .split_balance import ceil_div
+from .split_balance import ceil_div, prerequisites
 from .split_inventory import pin
 from .split_progress import replace
 from .split_receipts import assigned, binding, canonical_work
@@ -63,6 +63,7 @@ def timetable(plan, side, latest=None, active=None, *, now=None):
     canonical = canonical_work(plan)
     units = plan["units"]
     owners = plan["feasibility"]["assignments"]
+    schedule = {(owner, key) for key, sides in owners.items() for owner in sides}
     forecast = plan["feasibility"].get("forecast", {}).get("hosts", {}).get(side, {})
     if plan["gates"] and not plan["synthetic"]:
         forecast = {}
@@ -101,11 +102,14 @@ def timetable(plan, side, latest=None, active=None, *, now=None):
         if key == current_key:
             remaining = active["remaining_ms"]
         blockers = []
-        for dep in unit["depends"]:
+        dependencies = sorted(prerequisites(units, schedule, side, key,
+                                            legacy=plan.get("execution_contract", 1) < 3),
+                              key=lambda pair: pair[1]) if local else [(None, dep) for dep in unit["depends"]]
+        for owner, dep in dependencies:
             target = roots[dep]
-            if target == root or latest.get(target, {}).get("state") == "complete":
+            if target == root or (owner == side and latest.get(target, {}).get("state") == "complete"):
                 continue
-            location = "local" if side in owners.get(dep, ()) else "peer or independent"
+            location = "local" if owner == side else "peer or independent"
             blockers.append(f"{location}: {units[dep]['label']}")
         rows.append(dict(global_number=global_number, number=number, total=len(runnable) if number else None,
                          child_number=components.index(key) + 1 if key in components else None,
@@ -113,7 +117,7 @@ def timetable(plan, side, latest=None, active=None, *, now=None):
                          replicated=unit["replicated"], phase=unit["phase"], name=unit["label"],
                          variant=unit["coordinates"], state=state, planned_ms=duration,
                          elapsed_ms=active["elapsed_ms"] if key == current_key else item.get("elapsed_ms"),
-                         remaining_ms=remaining, finish=None, dependencies=unit["depends"], blockers=blockers))
+                         remaining_ms=remaining, finish=None, dependencies=[dep for _, dep in dependencies], blockers=blockers))
     jobs = sorted((row for row in rows if row["timed"]), key=lambda row: row["number"])
     counts = Counter(row["state"] for row in jobs)
     conditional = 0

@@ -65,7 +65,24 @@ def topological(graph):
     return result
 
 
-def accounting(units, assets, profiles, assignment, schedule):
+def prerequisites(units, schedule, side, key, *, legacy=False):
+    """Expand the two verification barriers after ownership is known."""
+    unit = units[key]
+    if not legacy and unit["label"] == "verify:B":
+        for owner, work in schedule:
+            row = units[work]
+            if owner == side and row.get("phase") == "B" and row.get("route"):
+                yield owner, work
+    for dep in unit["depends"]:
+        if (legacy or unit["label"] != "eligibility:C") and (side, dep) in schedule:
+            yield side, dep
+        else:
+            owners = [owner for owner in SIDES if (owner, dep) in schedule]
+            for owner in owners or [None]:
+                yield owner, dep
+
+
+def accounting(units, assets, profiles, schedule):
     """Count each content hash once per host; use an upper bound for disk coexistence."""
     sides = tuple(profiles)
     needs = {side: set(profiles[side]["common_assets"]) for side in sides}
@@ -97,8 +114,7 @@ def accounting(units, assets, profiles, assignment, schedule):
     for side, key in schedule:
         node = capture_of.get((side, key), (side, key))
         dependencies = graph[node]
-        for dep in units[key]["depends"]:
-            target = (side if (side, dep) in schedule else assignment[dep], dep)
+        for target in prerequisites(units, schedule, side, key):
             target = capture_of.get(target, target)
             if target != node:
                 dependencies.add(target)
@@ -244,7 +260,7 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
         assigned = placements(choice)
         schedule = {(side, key) for key, side in assigned.items()}
         schedule.update((side, key) for key in replicated for side in SIDES)
-        return accounting(units, assets, profiles, assigned, schedule)
+        return accounting(units, assets, profiles, schedule)
 
     def strata_ok(choice):
         delta = defaultdict(int)
@@ -402,7 +418,7 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
     relaxed = best_tolerated is not None
     baseline = None
     if all(integer_fields(row["costs"].get("A", {}), COST_FIELDS) for row in units.values()):
-        reference = accounting(units, assets, {"A": profiles["A"]}, dict.fromkeys(units, "A"),
+        reference = accounting(units, assets, {"A": profiles["A"]},
                                {("A", key) for key in units})
         if not reference["limits"]:
             baseline = reference

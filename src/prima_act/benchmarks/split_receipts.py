@@ -9,7 +9,7 @@ from uuid import uuid4
 from ..wire import digest, encode, read_json, require
 from .paired_inventory import durable_json, path_pair
 from .paired_study import study_lock
-from .split_balance import SIDES, uint
+from .split_balance import SIDES, prerequisites, uint
 from .split_inventory import SCHEMA, hash_json, pin
 
 
@@ -264,6 +264,7 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
     closed = pinned(closure, closure_sha256) if closure else None
     canonical = canonical_work(plan)
     states, paired_states, measurements, verification = Counter(), {}, {}, {}
+    schedule = {(side, key) for side in SIDES for key in assigned(plan, side)}
     starts, ends = [], []
     seen_attempts = {}
     for side, manifest in sides.items():
@@ -290,12 +291,12 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
                 states.update(state for cell in row["cells"].values() for state in cell.values())
                 if unit["phase"] == "D" and "component" in unit["coordinates"]:
                     paired_states.update({key: state for cell in row["cells"].values() for key, state in cell.items()})
-            for dependency in unit["depends"]:
+            dependencies = prerequisites(plan["units"], schedule, side, key,
+                                         legacy=plan.get("execution_contract", 1) < 3)
+            for owner, dependency in dependencies:
                 dep = canonical[dependency]
                 if dep == canonical[key]:
                     continue
-                owner = side if dep in manifest["evidence"] else next(
-                    name for name in SIDES if dep in sides[name]["evidence"])
                 prior = sides[owner]["evidence"][dep]
                 if row["attempt"] and row["state"] not in {"omitted", "unresolved"}:
                     chronological = prior["ended_ms"] <= row["started_ms"]
