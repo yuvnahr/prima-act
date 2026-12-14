@@ -19,6 +19,7 @@ param(
     [ValidateRange(1, 2147483647)][int]$BudgetSeconds = 18000,
     [switch]$EnableFiveHour,
     [switch]$EnableFinalMeasurement,
+    [switch]$EnableVmQualification,
     [string]$SplitPlan,
     [string]$SplitDigest,
     [string]$SideConfig,

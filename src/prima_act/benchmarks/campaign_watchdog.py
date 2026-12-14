@@ -47,7 +47,7 @@ def qualification_history(directory, head):
 
 
 def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qualification=None, run=None,
-              provider_stop=None):
+              provider_stop=None, cancelled=None):
     directory.mkdir(parents=True, exist_ok=True)
     tag = uuid4().hex[:12]
     log, receipt = (directory / (tag + suffix) for suffix in (".log", ".json"))
@@ -68,7 +68,8 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
         worker_end = deadline - reserve
         # Publish a conservative bound including the Job Object's maximum cleanup reserve.
         env = os.environ | {PARENT_STOP: str(worker_end - JOB_CLEANUP_NS)}
-        result = run_owned(command, worker_end, log, clock=clock, usage=usage, env=env)
+        result = run_owned(command, worker_end, log, clock=clock, usage=usage, env=env,
+                           **({"cancelled": cancelled} if cancelled else {}))
         if usage.get("remaining_job_processes") != 0:
             state = "cleanup-unverified"
         elif clock() >= deadline:

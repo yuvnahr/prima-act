@@ -37,7 +37,7 @@ EXTRA = {"CompileSplit", "BuildSplit", "Prepare", "ApplyDecision", "AuthorizeRet
 PATHS = {"Config", "RunPath", "Destination", "Bundle", "ControllerPython", "SplitPlan", "SideConfig",
          "PeerReceipt", "SplitInputs", "PublicSchedule", "Registration", "CaptureClosure", "SessionPath", "ObservationPath",
          "CaptureArchive", "VerificationArchive", "Truth", "RestrictedDestination"}
-SWITCHES = {"EnableFiveHour", "EnableFinalMeasurement", "DownloadAssets", "Watch", "FullTimetable"}
+SWITCHES = {"EnableFiveHour", "EnableFinalMeasurement", "DownloadAssets", "Watch", "FullTimetable", "EnableVmQualification"}
 ORIGINAL = {"Mode", "Profile", "Config", "RunPath", "Phase", "Destination", "Bundle", "TrustedDigest",
             "StorageBytes", "ControllerPython", "Route", "SessionPath", "SessionDigest", "Operation",
             "BudgetSeconds", "EnableFiveHour", "EnableFinalMeasurement"}
@@ -1248,6 +1248,7 @@ def dispatch(root, powershell, side, args, *, entered=None):
 
         if args["Profile"] == vm_qualification.PROFILE:
             return vm_qualification.dispatch(root, side, args, invocation_started)
+    require(not args.get("EnableVmQualification"), "select the separate vm-qualification-v1 profile")
     destination = args.get("Destination")
     if mode in {"CompileSplit", "BuildSplit"}:
         require(args.get("SplitInputs") and destination, "provide redacted split inputs and a new destination")

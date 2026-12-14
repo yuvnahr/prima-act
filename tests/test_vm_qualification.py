@@ -17,6 +17,121 @@ START = 1_800_000_000
 UTC = datetime.fromtimestamp(START, timezone.utc).isoformat()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process tree cleanup")
+def test_stall_and_restart(tmp_path):
+    from prima_act.benchmarks.vm_checks import recovery
+
+    result = recovery(tmp_path)
+    assert result["retries"] == 1 and result["retained_head"] != result["head_sha256"]
+    assert result["stall"]["remaining_job_processes"] == result["restart"]["remaining_job_processes"] == 0
+
+
+def test_incompatible_device_and_silent_fallback(tmp_path):
+    from types import SimpleNamespace
+    from prima_act.benchmarks.vm_checks import exercise, validate_device
+
+    info = dict(gpu=[dict(name="NVIDIA L4", total_mib=23034, driver="fixture")],
+                logical_processors=8, ram_total_bytes=32 * 1024**3)
+    validate_device(info)
+    for bad in ([], [dict(name="TPU")], info["gpu"] * 2):
+        with pytest.raises(ValueError, match="L4"):
+            validate_device(info | dict(gpu=bad))
+    with pytest.raises(ValueError, match="CUDA"):
+        exercise(SimpleNamespace(provenance=dict(runtime={"device": "cpu"})), {}, tmp_path)
+
+
+def test_cold_and_warm_gpu_evidence_and_reopen(tmp_path):
+    from prima_act.benchmarks.vm_checks import exercise
+
+    class LocalCallbacks:
+        provenance = dict(runtime=dict(python="3.10.11", torch="fixture", transformers="fixture",
+                                       cuda="fixture", gpu="NVIDIA L4", memory_bytes=24 * 1024**3))
+        start_seconds = 0.1
+        compute = {}
+        cuda_ns = 1
+
+        def call(self, name, **kw):
+            return dict(dense_index_profile={"dimension": 4}, index=2, rank=[[0, 1], [1, 0]],
+                        retain=0, dump_index_vectors="vector", restore_index_vectors=2)[name]
+
+        def rerank(self, question, texts):
+            return [1, 0]
+
+        def generate(self, prompt, limit):
+            return dict(cuda_stream_ns=self.cuda_ns, peak_gpu_bytes=5, output_tokens=1, text="sample")
+
+        def entailment(self, premise, claims):
+            return [0.5]
+
+    worker = LocalCallbacks()
+    data = dict(question="synthetic", texts=["first", "second"])
+    result = exercise(worker, data, tmp_path)
+    assert [row["mode"] for row in result["samples"]] == ["cold", "warm"]
+    worker.cuda_ns = 0
+    folder = tmp_path / "cpu"
+    folder.mkdir()
+    with pytest.raises(ValueError, match="GPU callback"):
+        exercise(worker, data, folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows rehearsal watchdog")
+def test_offline_windows_rehearsal(tmp_path):
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc) - timedelta(seconds=5)
+    common = session() | dict(start_utc=now.isoformat())
+    name = common["study"]
+    archives, pins, heads = [], [], []
+    for side in "AB":
+        base = tmp_path / f"host {side} Δ"
+        base.mkdir()
+        config = dict(side=side, offline_demo=True, session=common, run_root=str(base / "runs" / name),
+                      custody=str(base / "anchors" / name), minimum_free_bytes=64 * 1024**2,
+                      provider_stop_utc=(now + timedelta(hours=1)).isoformat())
+        path = base / "bootstrap.json"
+        write_json(path, config)
+        command = [shutil.which("powershell"), "-NoProfile", "-File", str(ROOT / f"Run-PrimaAct-{side}.ps1"),
+                   "-ControllerPython", sys.executable, "-Profile", vm.PROFILE, "-Config", str(path),
+                   "-ProgressMode", "Plain", "-SplitDigest", vm.hash_json(config)]
+
+        def invoke(*args, code=0):
+            result = subprocess.run([*command, *args], capture_output=True, timeout=100)
+            folder = Path(config["run_root"])
+            assert result.returncode == code, (result.stderr[-900:], result.stdout[-500:],
+                [log.read_bytes()[-800:] for log in folder.glob("*/watchdog/*.log")])
+            return read_json(result.stdout) if result.stdout else None
+
+        invoke("-Mode", "Run", code=2)
+        assert not Path(config["run_root"]).exists()
+        result = invoke("-Mode", "Run", "-EnableVmQualification")
+        assert result["state"] == "SEALED" and result["sealed"] == 7
+        assert result["vm_qualified"] is False and result["offline_demo"]
+        assert invoke("-Mode", "Status", "-Watch")["head_sha256"] == result["head_sha256"]
+        head = result["head_sha256"]
+        archive = base / "return.zip"
+        assert invoke("-Mode", "Verify", "-TrustedDigest", head)["state"] == "VERIFIED"
+        proof = invoke("-Mode", "Export", "-TrustedDigest", head, "-RestrictedDestination", str(archive))
+        archives.append(str(archive))
+        pins.append(proof["archive_sha256"])
+        heads.append(head)
+    from prima_act.benchmarks.vm_archive import reconcile
+    from time import monotonic_ns
+
+    target = tmp_path / "verdict.json"
+    args = dict(SessionPath=archives, SessionDigest=pins, SideHeadDigest=heads,
+                SplitDigest=vm.hash_json(common), Destination=str(target))
+    assert reconcile(config, args | dict(SessionPath=archives[:1]), monotonic_ns()) == 3
+    assert not target.exists()
+    assert reconcile(config, args, monotonic_ns()) == 3
+    report = read_json(target.read_bytes())
+    assert report["analysis"]["strict"] == 18 and not report["vm_qualified"]
+    assert report["software_validation"] == "PASS" and target.with_suffix(".md").exists()
+    with Path(archives[1]).open("ab") as stream:
+        stream.write(b"changed")
+    with pytest.raises(ValueError, match="SHA-256"):
+        reconcile(config, args, monotonic_ns())
+
+
 def test_disjoint_real_adapter_reconstruction(tmp_path):
     from prima_act.benchmarks import vm_science
 
