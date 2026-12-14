@@ -1,0 +1,129 @@
+series,workload,arm,offered,completed,published,strict,application,harmful,stale_credit,deadline_misses,causes,support,prompt_tokens,pairs,reader_calls,cpu_ns,reader_cuda_ns,wall_ns,offers_per_second,peak_python_bytes,peak_ram_bytes,peak_vram_bytes,charged_bytes,incremental_disk_bytes
+historical-Dec04,admission,C-admission,1,NA,0,0,0,0,NA,NA,NA,NA,NA,32,1,NA,29300390625,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,admission,C-admission,1,1,0,0,0,0,NA,0,verification_rejected=1,NA,NA,32,1,13796875000,29712810547,59041854900,0.016937,NA,NA,NA,368,NA
+historical-Dec04,admission,C-cert100,1,NA,0,0,0,0,NA,NA,NA,NA,NA,32,1,NA,29164029297,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,admission,C-cert100,1,1,0,0,0,0,NA,0,verification_rejected=1,NA,NA,32,1,26625000000,29468109375,59041643100,0.016937,NA,NA,NA,368,NA
+historical-Dec04,core,B-legacy,3,NA,0,0,0,0,NA,NA,NA,NA,NA,400,8,NA,232491101562,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,core,B-legacy,3,3,0,0,0,0,NA,3,deadline=3,NA,NA,400,8,134156250000,230097355470,247490815200,0.012122,NA,NA,NA,7341,NA
+historical-Dec04,core,B-optimized,3,NA,1,1,1,0,NA,NA,NA,NA,NA,400,4,NA,115072009765,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,core,B-optimized,3,3,1,1,1,0,NA,1,deadline=1 verification_rejected=1,NA,NA,400,4,57484375000,113080906251,177669671100,0.016885,NA,NA,NA,4169,NA
+historical-Dec04,core,B-strictReuse,3,NA,2,2,2,0,NA,NA,NA,NA,NA,300,3,NA,84837458984,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,core,B-strictReuse,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,300,3,41734375000,84215533203,177125593100,0.016937,NA,NA,NA,4169,NA
+historical-Dec04,core,C-legacy,3,NA,1,1,1,0,NA,NA,NA,NA,NA,128,8,NA,234007769531,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,core,C-legacy,3,3,1,1,1,0,NA,1,deadline=1 verification_rejected=1,NA,NA,96,6,90375000000,178013261718,180370261100,0.016632,NA,NA,NA,5147,NA
+historical-Dec04,core,C-optimized,3,NA,1,1,1,0,NA,NA,NA,NA,NA,128,4,NA,118170945313,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,core,C-optimized,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,128,4,56203125000,117046888672,177126076500,0.016937,NA,NA,NA,4169,NA
+historical-Dec04,corpus,B-optimized,2,NA,2,2,2,0,NA,NA,NA,NA,NA,200,2,NA,36154358399,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,corpus,B-optimized,2,2,2,2,2,0,NA,0,none,NA,NA,200,2,35312500000,26470861328,118084431900,0.016937,NA,NA,NA,2538,NA
+historical-Dec04,corpus,C-optimized,2,NA,2,2,2,0,NA,NA,NA,NA,NA,64,2,NA,27650868164,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,corpus,C-optimized,2,2,2,2,2,0,NA,0,none,NA,NA,64,2,17968750000,26463699219,118083693200,0.016937,NA,NA,NA,2538,NA
+no-matched-Dec04,dedicated,coupled,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,dedicated,coupled,3,3,3,3,3,0,NA,0,none,NA,NA,160,5,77156250000,145133886719,146552575400,0.02047,NA,NA,NA,7500,NA
+no-matched-Dec04,dedicated,independent,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,dedicated,independent,3,3,3,3,3,0,NA,0,none,NA,NA,160,4,63718750000,116330550781,117671306300,0.025495,NA,NA,NA,7500,NA
+no-matched-Dec04,dedicated,reader,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,dedicated,reader,3,3,3,3,3,0,NA,0,none,NA,NA,192,4,63593750000,115898728515,117341296500,0.025566,NA,NA,NA,7500,NA
+no-matched-Dec04,dedicated,restart,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,dedicated,restart,3,3,3,3,3,0,NA,0,none,NA,NA,192,6,90375000000,174367833984,175864262000,0.017059,NA,NA,NA,7500,NA
+no-matched-Dec04,dedicated,retrieval,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,dedicated,retrieval,3,3,3,3,3,0,NA,0,none,NA,NA,160,6,90531250000,174602044921,175953941600,0.01705,NA,NA,NA,7500,NA
+historical-Dec04,depth,B-cert100,1,NA,1,1,1,0,NA,NA,NA,NA,NA,200,2,NA,59388339843,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,depth,B-cert100,1,1,1,1,1,0,NA,0,none,NA,NA,200,2,44875000000,59227593750,76328254600,0.013101,NA,NA,NA,2544,NA
+historical-Dec04,depth,B-certFixed,1,NA,1,1,1,0,NA,NA,NA,NA,NA,200,2,NA,59209191407,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,depth,B-certFixed,1,1,1,1,1,0,NA,0,none,NA,NA,200,2,31390625000,59471681640,60820379200,0.016442,NA,NA,NA,2544,NA
+historical-Dec04,depth,fixed32-cert100,1,NA,1,1,1,0,NA,NA,NA,NA,NA,64,2,NA,59069031250,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,depth,fixed32-cert100,1,1,1,1,1,0,NA,0,none,NA,NA,64,2,28609375000,58671744140,59355160700,0.016848,NA,NA,NA,2544,NA
+historical-Dec04,depth,fixed32-certFixed,1,NA,1,0,1,0,NA,NA,NA,NA,NA,32,1,NA,29523636719,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,depth,fixed32-certFixed,1,1,1,0,1,0,NA,0,stale_publication=1,NA,NA,32,1,14468750000,29571101562,29980269000,0.033355,NA,NA,NA,1272,NA
+historical-Dec04,drift,B-canonical,1,NA,0,0,0,0,NA,NA,NA,NA,NA,100,2,NA,58577509765,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,drift,B-canonical,1,1,0,0,0,0,NA,0,verification_rejected=1,NA,NA,100,2,29484375000,58271933594,58705399500,0.017034,NA,NA,NA,368,NA
+historical-Dec04,drift,B-legacy,1,NA,0,0,0,0,NA,NA,NA,NA,NA,100,2,NA,58937671875,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,drift,B-legacy,1,1,0,0,0,0,NA,1,deadline=1,NA,NA,100,2,47406250000,60388974609,83101384300,0.012033,NA,NA,NA,368,NA
+historical-Dec04,drift,C-canonical,1,NA,0,0,0,0,NA,NA,NA,NA,NA,32,2,NA,58643896484,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,drift,C-canonical,1,1,0,0,0,0,NA,1,deadline=1,NA,NA,32,2,29515625000,59473990234,59707679400,0.016748,NA,NA,NA,518,NA
+historical-Dec04,drift,C-legacy,1,NA,0,0,0,0,NA,NA,NA,NA,NA,32,2,NA,58372074219,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,drift,C-legacy,1,1,0,0,0,0,NA,0,verification_rejected=1,NA,NA,32,2,26531250000,57955923828,58271151500,0.017161,NA,NA,NA,518,NA
+historical-Dec04,gate,C-authority,1,NA,0,0,0,0,NA,NA,NA,NA,NA,64,2,NA,60765279297,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,gate,C-authority,1,1,0,0,0,0,NA,0,authority_refused=1,NA,NA,64,2,28875000000,57978814453,58909030700,0.016975,NA,NA,NA,2544,NA
+historical-Dec04,gate,C-cert100,5,NA,5,3,4,1,NA,NA,NA,NA,NA,224,7,NA,207238814453,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,gate,C-cert100,5,5,5,3,4,1,NA,0,incomplete_citations=1 stale_publication=2 wrong_answer=1,NA,NA,224,7,113468750000,205077982422,224215595500,0.0223,NA,NA,NA,8904,NA
+historical-Dec04,gate,C-metadata,1,NA,0,0,0,0,NA,NA,NA,NA,NA,64,2,NA,59124414063,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,gate,C-metadata,1,1,0,0,0,0,NA,0,authority_refused=1,NA,NA,64,2,28968750000,57975617187,58860315000,0.016989,NA,NA,NA,2544,NA
+historical-Dec04,policies,eager,1,NA,0,0,0,0,NA,NA,NA,NA,NA,100,2,NA,60404023437,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,policies,eager,1,1,0,0,0,0,NA,1,deadline=1,NA,NA,100,2,42328125000,58788880859,76836934700,0.013015,NA,NA,NA,1254,NA
+historical-Dec04,policies,lazy,1,NA,1,1,1,0,NA,NA,NA,NA,NA,100,1,NA,29288730469,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,policies,lazy,1,1,1,1,1,0,NA,0,none,NA,NA,100,1,14109375000,29070677734,59041724100,0.016937,NA,NA,NA,1254,NA
+historical-Dec04,policies,one,1,NA,1,1,1,0,NA,NA,NA,NA,NA,100,1,NA,29839736328,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,policies,one,1,1,1,1,1,0,NA,0,none,NA,NA,100,1,14296875000,28773482422,59042111600,0.016937,NA,NA,NA,1254,NA
+historical-Dec04,policies,targeted,1,NA,1,1,1,0,NA,NA,NA,NA,NA,100,1,NA,29407849609,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,policies,targeted,1,1,1,1,1,0,NA,0,none,NA,NA,100,1,14140625000,29024302734,59042142100,0.016937,NA,NA,NA,1254,NA
+historical-Dec04,refresh,B-cert100,1,NA,1,0,1,0,NA,NA,NA,NA,NA,100,1,NA,29399373047,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,refresh,B-cert100,1,1,1,0,1,0,NA,0,stale_publication=1,NA,NA,100,1,14765625000,29015833984,29489762500,0.03391,NA,NA,NA,1272,NA
+historical-Dec04,refresh,B-certFixed,1,NA,1,0,1,0,NA,NA,NA,NA,NA,100,1,NA,29401857422,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,refresh,B-certFixed,1,1,1,0,1,0,NA,0,stale_publication=1,NA,NA,100,1,14906250000,29147160156,29632815500,0.033746,NA,NA,NA,1272,NA
+historical-Dec04,refresh,B-optimized,1,NA,1,1,1,0,NA,NA,NA,NA,NA,200,2,NA,58953810547,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,refresh,B-optimized,1,1,1,1,1,0,NA,0,none,NA,NA,200,2,44937500000,59264873047,77235478100,0.012947,NA,NA,NA,2544,NA
+historical-Dec04,refresh,B-refresh,1,NA,1,0,1,0,NA,NA,NA,NA,NA,100,1,NA,29337023438,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,refresh,B-refresh,1,1,1,0,1,0,NA,0,stale_publication=1,NA,NA,100,1,14656250000,28944335938,29458744800,0.033946,NA,NA,NA,1272,NA
+historical-Dec04,refresh,B-strictReuse,1,NA,1,1,1,0,NA,NA,NA,NA,NA,100,1,NA,29223142578,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,refresh,B-strictReuse,1,1,1,1,1,0,NA,0,none,NA,NA,100,1,15343750000,29101970703,29657297500,0.033719,NA,NA,NA,2544,NA
+no-matched-Dec04,stress-00,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-00,B-cert100,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,300,3,39734375000,84885572265,451959959100,0.006638,NA,NA,NA,2900,NA
+historical-Dec04,stress-00,B-optimized,3,NA,2,2,2,0,NA,NA,NA,NA,NA,300,3,NA,85229007813,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-00,B-optimized,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,300,3,56859375000,84953289063,451959834700,0.006638,NA,NA,NA,2900,NA
+historical-Dec04,stress-00,B-strictReuse,3,NA,2,2,2,0,NA,NA,NA,NA,NA,300,3,NA,85813242187,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-00,B-strictReuse,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,300,3,40125000000,84570582031,451960171600,0.006638,NA,NA,NA,2900,NA
+no-matched-Dec04,stress-00,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-00,C-optimized,3,3,2,2,2,0,NA,0,verification_rejected=1,NA,NA,96,3,41796875000,88899408203,451960140400,0.006638,NA,NA,NA,2900,NA
+no-matched-Dec04,stress-01,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-01,B-cert100,3,3,1,0,1,0,NA,1,deadline=1 stale_publication=1 verification_rejected=1,NA,NA,400,4,56796875000,113662828125,227435505500,0.013191,NA,NA,NA,4169,NA
+no-matched-Dec04,stress-01,B-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-01,B-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,73015625000,142397136719,227435382600,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-01,B-strictReuse,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-01,B-strictReuse,3,3,1,1,1,0,NA,1,deadline=1 verification_rejected=1,NA,NA,400,4,56859375000,113921955078,227435331200,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-01,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-01,C-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,160,5,83921875000,146406011718,227435586900,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-02,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-02,B-cert100,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,73609375000,143438404297,227435671200,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-02,B-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-02,B-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,85859375000,143452390625,227435725600,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-02,B-strictReuse,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-02,B-strictReuse,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,73171875000,142622900390,227435491600,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-02,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-02,C-optimized,3,3,1,1,1,0,NA,1,deadline=1 verification_rejected=1,NA,NA,160,5,70625000000,146184406251,227435491300,0.013191,NA,NA,NA,5432,NA
+no-matched-Dec04,stress-03,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-03,B-cert100,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,76765625000,142904750000,227435099800,0.013191,NA,NA,NA,5437,NA
+no-matched-Dec04,stress-03,B-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-03,B-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,69687500000,142623810548,227435451700,0.013191,NA,NA,NA,5437,NA
+no-matched-Dec04,stress-03,B-strictReuse,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-03,B-strictReuse,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,500,5,69968750000,143004162109,227435491900,0.013191,NA,NA,NA,5437,NA
+no-matched-Dec04,stress-03,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-03,C-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,160,5,87265625000,146732269531,227435410000,0.013191,NA,NA,NA,6403,NA
+no-matched-Dec04,stress-04,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-04,B-cert100,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,300,3,42109375000,84599687500,127750825500,0.023483,NA,NA,NA,2902,NA
+no-matched-Dec04,stress-04,B-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-04,B-optimized,3,3,0,0,0,0,NA,1,deadline=1 stale_frontier=1 verification_rejected=1,NA,NA,400,2,44937500000,56619613281,127750756000,0.023483,NA,NA,NA,1639,NA
+no-matched-Dec04,stress-04,B-strictReuse,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-04,B-strictReuse,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,300,3,42937500000,85246287108,127750772500,0.023483,NA,NA,NA,2902,NA
+no-matched-Dec04,stress-04,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-04,C-optimized,3,3,0,0,0,0,NA,3,deadline=3,NA,NA,96,3,42453125000,88315978516,128203844100,0.0234,NA,NA,NA,3868,NA
+no-matched-Dec04,stress-05,B-cert100,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-05,B-cert100,3,3,0,0,0,0,NA,0,stale_frontier=2 verification_rejected=1,NA,NA,500,5,70437500000,142240095703,216312886700,0.013869,NA,NA,NA,5440,NA
+no-matched-Dec04,stress-05,B-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-05,B-optimized,3,3,0,0,0,0,NA,0,stale_frontier=2 verification_rejected=1,NA,NA,500,5,69390625000,142068548827,216312774200,0.013869,NA,NA,NA,5440,NA
+no-matched-Dec04,stress-05,B-strictReuse,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-05,B-strictReuse,3,3,0,0,0,0,NA,0,pair_budget=1 stale_frontier=1 verification_rejected=1,NA,NA,500,5,70484375000,142333966797,216313253500,0.013869,NA,NA,NA,5440,NA
+no-matched-Dec04,stress-05,C-optimized,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+historical-Dec10-12,stress-05,C-optimized,3,3,0,0,0,0,NA,2,deadline=2 verification_rejected=1,NA,NA,192,6,99296875000,175618734375,216312778700,0.013869,NA,NA,NA,7672,NA
+historical-development,packing-answerable,rank-only-v1,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,retained,893,NA,2,NA,48238123047,NA,NA,NA,NA,NA,NA,NA
+historical-development,packing-unanswerable,rank-only-v1,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,NA,879,NA,2,NA,48174224609,NA,NA,NA,NA,NA,NA,NA
+historical-development,packing-answerable,legacy,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,retained,893,NA,2,NA,47965800781,NA,NA,NA,NA,NA,NA,NA
+historical-development,packing-unanswerable,legacy,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,NA,879,NA,2,NA,47818574219,NA,NA,NA,NA,NA,NA,NA
+historical-development,packing-answerable,source-balanced-v1,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,packed,867,NA,2,NA,44547972656,NA,NA,NA,NA,NA,NA,NA
+historical-development,packing-unanswerable,source-balanced-v1,1,1,NA,NA,NA,NA,NA,NA,verification_rejected,NA,872,NA,2,NA,44255833985,NA,NA,NA,NA,NA,NA,NA
+historical-development,B06-controlled,incumbent,5,5,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,1418100,NA,NA,NA,NA,4782,NA
+historical-development,B06-controlled,ordinary,5,5,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,1024201200,NA,NA,NA,NA,20108,NA
+historical-development,B06-controlled,recheck,5,5,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,540280600,NA,NA,NA,NA,21783,NA
+historical-development,B06-controlled,sham,5,5,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,542636600,NA,NA,NA,NA,21783,NA
+synthetic-before,verification,native-confirmation,1000,1000,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,421875000,NA,436432100,2291.31,53935,NA,NA,NA,NA
+synthetic-after,verification,native-confirmation,1000,1000,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,328125000,NA,335842300,2977.59,53854,NA,NA,NA,NA
