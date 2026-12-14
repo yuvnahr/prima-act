@@ -197,7 +197,7 @@ class Stream:
                 accepted, applied = len(self.events), self.applied
                 verdict = None
                 if self.authority and approval and tick < demand["deadline"]:
-                    verdict = self.authority.verdict(request, snapshot, self.events, attempt["approved"])
+                    verdict = self.authority.verdict(request, snapshot, self.events, attempt["approved"], tick)
                 ordinary = tick >= demand["deadline"] or approval is None or snapshot == accepted or verdict in DENIED
                 across = bool(check and not ordinary and applied == snapshot and check.covered == accepted and not check.stop)
                 reason = None

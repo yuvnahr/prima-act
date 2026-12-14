@@ -112,7 +112,8 @@ def audit_trace(trace, demands, events, arm, caps, *, records=None):
         spent = Counter()
         for order, key, number, sample in checked:
             attempt = rows[key]["attempts"][number - 1]
-            expected = (guard.verdict(key, sample["snapshot"], ordered[:sample["accepted"]], attempt["approved"])
+            expected = (guard.verdict(key, sample["snapshot"], ordered[:sample["accepted"]], attempt["approved"],
+                                      sample["time"])
                         if guard and attempt["approved"] and sample["time"] < offers[key]["deadline"] else None)
             require(sample.get("authority") == attempt.get("authority") == expected, "authority disposition did not replay")
             if scorer.attempt(attempt, offers[key], sample, slices[key, number], ordered, spent[key]):
