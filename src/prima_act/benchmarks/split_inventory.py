@@ -14,7 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 8
+EXECUTION_CONTRACT = 9
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -26,6 +26,7 @@ SOURCE_FILES = (
     "Run-PrimaAct.ps1", "Run-Benchmarks.ps1", "Run-QuickBenchmarks.ps1", "tools/configure_campaign.py",
     "Run-PrimaAct-A.ps1", "Run-PrimaAct-B.ps1", "src/prima_act/benchmarks/split_display.py",
     "src/prima_act/benchmarks/split_progress.py", "src/prima_act/benchmarks/split_side_evidence.py",
+    "src/prima_act/benchmarks/split_sources.py",
     "src/prima_act/benchmarks/campaign.py", "src/prima_act/benchmarks/campaign_watchdog.py",
     "src/prima_act/benchmarks/approved_campaign.py", "src/prima_act/benchmarks/paired_study.py",
     "src/prima_act/benchmarks/paired_registration.py", "src/prima_act/benchmarks/split_inventory.py",
@@ -205,7 +206,8 @@ def asset_closure(assets):
     return closed
 
 
-def build(root, inputs, *, public=None, registration=None, configured=None, trusted_inputs=None):
+def build(root, inputs, *, public=None, registration=None, configured=None, trusted_inputs=None,
+          sources=None, trusted_sources=None):
     require(inputs.keys() <= {"schema", "study", "profiles", "assets", "work", "node_limit", "tolerance_ppm",
                               "stratum_limits", "paired_mode", "same_owner", "approval_references", "synthetic", "pilot_source"}
             and type(inputs.get("schema")) is int and inputs["schema"] == SCHEMA
@@ -352,8 +354,18 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
             active[key]["ownership_id"] = owner_key
     paired_keys = [key for key, row in active.items() if "component" in row["coordinates"]]
     gates = []
-    priced = active.copy()
     if not synthetic:
+        from .split_sources import asset_gaps, compile_work
+
+        if sources is None or trusted_sources != hash_json(sources):
+            gates.append("independently retained redacted source manifest")
+        if sources is not None:
+            gates.extend(asset_gaps(active, assets, closed, sources.get("assets", {})))
+            expected_work, missing = compile_work(raw_units, inputs | {"sources": sources})
+            gates.extend(missing)
+            for label in sorted(work.keys() | expected_work.keys()):
+                if hash_json(work.get(label)) != hash_json(expected_work.get(label)):
+                    gates.append(f"{label}: supplied work differs from the approved source schedule or observations")
         for key, row in active.items():
             if row["route"] == "B02":
                 from .split_sources import pilot_cells
@@ -364,19 +376,14 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
                                   or row["manifest"].get("schedule_sha256") != hash_json(row["cells"])
                                   or source["public_sha256"] not in (row["assets"] or [])):
                     gates.append("qualification:B02: pinned public histories, asset and complete seeded pilot schedule")
-                    priced[key] = row | dict(cell_count=None)
             if row["route"] != campaign.BEIR_SWEEP:
                 continue
             expected = sweep_cells(row["coordinates"])
             if row["cells"] != expected or row["manifest"].get("schedule_sha256") != hash_json(expected):
                 gates.append(f"{row['label']}: expected 18 projections and nine timed queries across the registered arms")
-                priced[key] = row | dict(cell_count=None)
             kinds = {assets[asset]["kind"] for asset in row["assets"] or ()}
             for kind in sorted({"public-data", "model", "index"} - kinds):
                 gates.append(f"{row['label']}: missing {kind} asset")
-                priced[key] = priced[key] | dict(assets=None)
-    result = solve(priced, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
-                   stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else ())
     if synthetic:
         gates.append("synthetic evidence")
     if paired is None:
@@ -385,8 +392,6 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
         gates.append("whole-study registration requires its eligible pinned installation")
     if paired_mode == "two-host-candidate" and synthetic:
         gates.append("independent two-host execution authorization and verified side capture")
-    if paired_mode == "two-host-candidate" and (len(paired_keys) < 2 or result["status"] == "NO_CAPACITY"):
-        gates.append("two nonempty legal capture views required; consider the eligible whole-study route")
     for side, profile in profiles.items():
         for key in ("profile_sha256", "campaign_host_sha256", "authorization_sha256", "identity_sha256",
                     "runtime_sha256", "start_utc", "stop_utc"):
@@ -423,6 +428,11 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
             if (row["route"] or row["operation"] or "component" in row["coordinates"]) and not row["alias"] and any(
                     row["costs"].get(side, {}).get("reservation_ms") == 0 for side in row["eligible"]):
                 gates.append(f"{label}: positive measured reservation required")
+    result = solve(active, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
+                   stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else (),
+                   missing_inputs=() if synthetic else gates)
+    if paired_mode == "two-host-candidate" and (len(paired_keys) < 2 or result["status"] == "NO_CAPACITY"):
+        gates.append("two nonempty legal capture views required; consider the eligible whole-study route")
     if result["status"] != "EXACT_ESTIMATE" and not result.get("within_tolerance"):
         gates.append("exact feasibility or approved explicit tolerance")
     source = source_state(root)
@@ -431,6 +441,7 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
                 inventory=roster, units=units, ownership_links=link_ids, assets=assets, profiles=normalized_profiles,
                 profile_fingerprints={side: hash_json(profile) for side, profile in profiles.items()},
                 input_sha256=hash_json(inputs), input_pin_verified=trusted_inputs == hash_json(inputs),
+                sources_sha256=hash_json(sources) if sources is not None else None,
                 assets_sha256=hash_json(assets), cost_sha256=hash_json(work),
                 paired=paired, paired_mode=paired_mode, approval_references=approvals,
                 optimizer=dict(version=2, node_limit=node_limit, tolerance_ppm=tolerance, stratum_limits=strata),

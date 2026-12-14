@@ -395,6 +395,76 @@ def test_correct_digest_cannot_approve_invented_beir_work():
     assert sum("missing index asset" in gate for gate in plan["gates"]) == 6
 
 
+def test_index_requires_correct_corpus_model_and_license():
+    from prima_act.benchmarks.datasets import sources
+    from prima_act.benchmarks.split_inventory import asset_closure
+    from prima_act.benchmarks.split_sources import asset_gaps
+
+    name = "beir/scifact.zip"
+    _, method, upstream, provenance = sources()[name]
+    release, model, index = map(hash_json, ["release", "model", "index"])
+    assets = {release: asset(100) | dict(source_sha256=hash_json([name, method, upstream, provenance])),
+              model: asset(200) | dict(kind="model"),
+              index: asset(0) | dict(kind="index", index_bytes=400, depends=[release, model])}
+    approved = {key: dict(declaration_sha256=hash_json(value), license_sha256=hash_json(provenance["license"]),
+                          measurement_sha256=hash_json(["observed", key])) for key, value in assets.items()}
+    units = {"key": dict(route=campaign.BEIR_SWEEP, label="timing", assets=list(assets), variants={"corpus": ["scifact"]})}
+    assert not asset_gaps(units, assets, asset_closure(assets), approved)
+    approved[release]["license_sha256"] = hash_json("other terms")
+    assert any("catalog" in gap for gap in asset_gaps(units, assets, asset_closure(assets), approved))
+    approved[release]["license_sha256"] = hash_json(provenance["license"])
+    assets[index]["depends"].remove(model)
+    gaps = asset_gaps(units, assets, asset_closure(assets), approved)
+    assert any("derived" in gap for gap in gaps) and any("dependency" in gap for gap in gaps)
+
+
+def test_recompile_checks_frame_and_observations_after_rehash():
+    from prima_act.benchmarks.split_sources import compile_inputs
+
+    root = project_root()
+    public, registration, template = full_inputs()
+    template.pop("work")
+    template.pop("synthetic")
+    label = "operation:B05"
+    key = hash_json("development slice")
+    template["assets"][key] = asset(10)
+    profiles = template["profiles"]
+    for side in SIDES:
+        profiles[side]["profile_sha256"] = hash_json(["profile", side])
+    sources = {label: dict(exposure="protected-capture", assets=[key], operation_sha256=hash_json("command"),
+                           observations={side: dict(profile_sha256=profiles[side]["profile_sha256"],
+                                                    receipt_sha256=hash_json(["receipt", side]), costs=cost(10))
+                                         for side in SIDES},
+                           frame=[dict(group=hash_json("group"), order=["baseline", "paired"], seed=17,
+                                       demands=[hash_json("item")] * 2)])}
+    inputs, missing = compile_inputs(root, template, sources, public, registration)
+    assert not any(reason.startswith(label + ":") for reason in missing)
+    detail = inputs["work"][label]
+    assert [[offer["occurrence"] for offer in cell["offers"]] for cell in detail["cells"]] == [[0, 1], [0, 1]]
+    for mutate in ("order", "seed", "occurrence", "substitution", "omission", "coverage", "cost"):
+        changed = deepcopy(inputs)
+        row = changed["work"][label]
+        first = row["cells"][0]
+        if mutate == "order":
+            row["cells"].reverse()
+        elif mutate == "seed":
+            first["seed"] += 1
+        elif mutate == "occurrence":
+            first["offers"][1]["occurrence"] = 0
+        elif mutate == "substitution":
+            first["offers"][1]["id"] = hash_json("other")
+        elif mutate == "omission":
+            first["offers"].pop()
+        elif mutate == "coverage":
+            row["assets"] = []
+        else:
+            row["costs"]["A"]["work_ms"] = 1
+        row["schedule_sha256"] = hash_json(row["cells"])
+        plan = build(root, changed, public=public, registration=registration, trusted_inputs=hash_json(changed),
+                     sources=sources, trusted_sources=hash_json(sources))
+        assert any(reason.startswith(label + ": supplied work differs") for reason in plan["gates"])
+
+
 def test_pilot_compiler_matches_worker_order_and_redacts_public_inputs(tmp_path):
     from prima_act.benchmarks.pilot import pilot_trace, select_units
     from prima_act.benchmarks.split_sources import pilot_cells, pilot_source
@@ -970,9 +1040,18 @@ def test_both_wrappers_build_identically_and_fail_closed_with_unicode_paths(tmp_
     powershell = shutil.which("powershell")
     assert powershell
     plans = []
+    template = folder / "template.json"
+    write_json(template, dict(schema=1, study="example", profiles={"A": {}, "B": {}}, assets={}))
     for side in SIDES:
         destination = folder / f"{side} plan.json"
         wrapper = [powershell, "-NoProfile", "-File", str(root / f"Run-PrimaAct-{side}.ps1"), "-ControllerPython", sys.executable]
+        compiled = folder / f"{side} compiled.json"
+        result = subprocess.run([*wrapper, "-Mode", "CompileSplit", "-SplitInputs", str(template),
+                                 "-Destination", str(compiled)], cwd=folder, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        report = read_json(result.stdout)
+        assert report["missing"] and report["input_sha256"] == file_hash(compiled)
+        assert "qualification:B02" in read_json(compiled.read_bytes())["work"]
         argv = [*wrapper, "-Mode", "BuildSplit", "-Destination", str(destination)]
         for name, path in paths.items():
             argv.extend([f"-{name}", str(path)])

@@ -217,7 +217,7 @@ def ratios(account):
     return tuple(Fraction(abs(left[key] - right[key]), left[key] + right[key] or 1) for key in METRICS)
 
 
-def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limits, both_sides=()):
+def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limits, both_sides=(), missing_inputs=()):
     topological({key: row["depends"] for key, row in units.items()})
     groups = components(units, links)
     replicated = {key for key, row in units.items() if row["eligible"] == list(SIDES) and row["replicated"]}
@@ -229,7 +229,7 @@ def solve(units, assets, profiles, links, *, node_limit, tolerance, stratum_limi
         allowed[group] = sorted(set.intersection(*(set(units[key]["eligible"]) for key in keys)))
         require(allowed[group], f"contradictory host pins in ownership group {group}")
 
-    missing = []
+    missing = list(missing_inputs)
     for side, host in profiles.items():
         for field in HOST_FIELDS:
             if not uint(host.get(field)) or field.endswith("_per_second") and not host[field]:

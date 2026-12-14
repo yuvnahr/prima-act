@@ -2,7 +2,7 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 8. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 9. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
 
@@ -51,7 +51,33 @@ For each VM collect the controller and native build receipts as described in the
     --release benchmark-readiness/20261205-final-engineering --out $assetBill
 ```
 
-Use the independently frozen Phase D public schedule and registration. Build with identical bytes on both sides before any scientific exposures. Keep reviewed schedules that contain identities or prompts in restricted storage. The shared plan contains digests and opaque occurrence identifiers.
+### Compile the roster
+
+Start with the provisional JSON above and remove the `work` field. Supply the measured profiles and asset declarations in that template. Keep the redacted source manifest separately under independent custody. The following command writes a new private input file and prints any missing evidence. A successful compile can still have missing evidence.
+
+```powershell
+$frozenRedactedInputs = Join-Path $private 'compiled-inputs.json'
+$sources = Join-Path $private 'reviewed-sources.json'
+$compile = @{
+    ControllerPython = $controller
+    Mode = 'CompileSplit'
+    SplitInputs = Join-Path $private 'template.json'
+    Bundle = $sources
+    ObservationDigest = $retainedSourceDigest
+    PublicSchedule = $pairedPublic
+    Registration = $pairedRegistration
+    Destination = $frozenRedactedInputs
+}
+.\Run-PrimaAct-A.ps1 @compile
+```
+
+Use canonical JSON digests from `split_inventory.hash_json`. The source manifest's `assets` map binds each content hash to `declaration_sha256` over the entire asset row, `license_sha256` and `measurement_sha256`. For each BEIR zip, hash the catalog license string and use the source digest over the ordered list of catalog name, method, upstream checksum and provenance. The priced index depends on the corresponding release and model.
+
+Other source keys are inventory labels. Each value records `exposure` equal to the reviewed scope, `assets` as content hashes, optional `eligible` owners and `observations` keyed by eligible side. Every observation carries its measured `profile_sha256`, `receipt_sha256` and integer `costs` from `split_balance.COST_FIELDS`. Keep the original measurement receipts for independent comparison. Include the reviewed `operation_sha256` for nonreplicated routes and named operations.
+
+For scheduled comparisons supply `frame` as ordered blocks with a group digest, integer seed, arm names in `order` and the ordered list of demand digests in `demands`. Preserve repetitions. Each arm receives the intact block. The compiler derives the registered paired grid and both BEIR timing protocols directly. For B02 put the result of `split_sources.pilot_source` on the baseline `development.public.json` path in the template's `pilot_source` field. Include that public file's digest among B02 assets. The last two blocks retain the pilot's measured fixed-policy selection rule.
+
+Review the generated inputs independently and retain their canonical digest. Use the frozen Phase D public schedule and registration. Build with identical bytes on both sides before any scientific exposures. Keep schedules containing identities or prompts in restricted storage.
 
 ```powershell
 $planA = Join-Path $private 'split-a.json'
@@ -60,6 +86,8 @@ $frozen = @{
     ControllerPython = $controller
     Mode = 'BuildSplit'
     SplitInputs = $frozenRedactedInputs
+    Bundle = $sources
+    ObservationDigest = $retainedSourceDigest
     PublicSchedule = $pairedPublic
     Registration = $pairedRegistration
     TrustedDigest = $independentlyRetainedCanonicalInputDigest

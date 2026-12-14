@@ -33,7 +33,7 @@ from .split_receipts import (Reservations, allocation, assigned, binding, canoni
 
 LEGACY = {"Inventory", "Plan", "Request", "InitializeAnchor", "Run", "Status", "Stop", "Verify", "Resume",
           "CloseAndScore", "Export", "Reproduce", "Merge"}
-EXTRA = {"BuildSplit", "Prepare", "ApplyDecision", "AuthorizeRetry", "ResolveOrphan", "SealSide", "Reconcile"}
+EXTRA = {"CompileSplit", "BuildSplit", "Prepare", "ApplyDecision", "AuthorizeRetry", "ResolveOrphan", "SealSide", "Reconcile"}
 PATHS = {"Config", "RunPath", "Destination", "Bundle", "ControllerPython", "SplitPlan", "SideConfig",
          "PeerReceipt", "SplitInputs", "PublicSchedule", "Registration", "CaptureClosure", "SessionPath", "ObservationPath",
          "CaptureArchive", "VerificationArchive", "Truth", "RestrictedDestination"}
@@ -1245,8 +1245,8 @@ def dispatch(root, powershell, side, args, *, entered=None):
     if "Profile" in args:
         args["Profile"] = args["Profile"].lower()
     destination = args.get("Destination")
-    if mode == "BuildSplit":
-        require(args.get("SplitInputs") and destination, "BuildSplit requires frozen split inputs and a new destination")
+    if mode in {"CompileSplit", "BuildSplit"}:
+        require(args.get("SplitInputs") and destination, "provide redacted split inputs and a new destination")
         path = Path(args["SplitInputs"])
         public, registration = (read_json(Path(args[key]).read_bytes()) if args.get(key) else None
                                 for key in ("PublicSchedule", "Registration"))
@@ -1255,7 +1255,22 @@ def dispatch(root, powershell, side, args, *, entered=None):
         trusted_inputs = args.get("TrustedDigest")
         require(trusted_inputs is None or trusted_inputs == hash_json(inputs),
                 "workload input bytes differ from the independently retained canonical digest")
-        result = build(root, inputs, public=public, registration=registration, trusted_inputs=trusted_inputs)
+        sources = read_json(Path(args["Bundle"]).read_bytes()) if args.get("Bundle") else None
+        pins = args.get("ObservationDigest", [])
+        require(not pins or sources is not None and pins == [hash_json(sources)],
+                "source manifest differs from the retained observation digest")
+        if mode == "CompileSplit":
+            from .split_sources import compile_inputs
+
+            require("work" not in inputs and not inputs.get("synthetic"), "compile a fresh redacted input template")
+            compiled, missing = compile_inputs(root, inputs, sources or {}, public, registration)
+            report = build(root, compiled, public=public, registration=registration, sources=sources,
+                           trusted_sources=pins[0] if pins else None, trusted_inputs=hash_json(compiled))
+            write_json(destination, compiled)
+            return emit(dict(input_sha256=hash_json(compiled), sources_sha256=hash_json(sources or {}),
+                             missing=sorted(set(missing + report["gates"] + report["feasibility"].get("missing", [])))))
+        result = build(root, inputs, public=public, registration=registration, trusted_inputs=trusted_inputs,
+                       sources=sources, trusted_sources=pins[0] if pins else None)
         return emit(result, destination)
     require(args.get("SplitPlan") and args.get("SplitDigest"), "provide the frozen -SplitPlan and independently retained -SplitDigest")
     plan = load_plan(args["SplitPlan"], args["SplitDigest"])
