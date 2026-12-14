@@ -347,6 +347,13 @@ def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=
         require(settings.get("beir_wire_corpora", unit["variants"]["corpus"]) == unit["variants"]["corpus"],
                 "wire parity must retain the registered all-corpus workload")
     preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"], inspect_host=dispatch)
+    if dispatch and unit["route"] == "B02" and unit.get("manifest", {}).get("schedule_sha256"):
+        from .quick_work import verify_partition
+        from .split_sources import pilot_cells, pilot_source
+
+        base = verify_partition(settings["development_samples"]["development"], "baseline", public_only=True)
+        require(unit["cells"] == pilot_cells(pilot_source(base / "development.public.json")),
+                "actual development inputs differ from the split pilot roster")
     row = next(item for item in preview["rows"] if item["route"] == unit["route"])
     work_ns = preview["presently_executable_seconds"] * NS
     if timing and row.get("command"):
@@ -769,6 +776,12 @@ def terminal_result(root, out, unit, code, child):
             verified = campaign.verify_qualification(root, out, evidence)
             row = next(row for row in verified["rows"] if row["route"] == unit["route"])
             if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
+                if (unit["route"] == "B02" and child.get("execution_contract", EXECUTION_CONTRACT) >= 8
+                        and unit.get("manifest", {}).get("schedule_sha256")):
+                    from .split_sources import pilot_cells, pilot_source
+
+                    require(unit["cells"] == pilot_cells(pilot_source(out / "B02/inputs/development.public.json")),
+                            "verified pilot differs from the assigned histories")
                 if unit["route"] == campaign.BEIR_SWEEP and child.get("execution_contract", EXECUTION_CONTRACT) >= 7:
                     from .split_inventory import sweep_cells
 

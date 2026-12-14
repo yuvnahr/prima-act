@@ -14,7 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 7
+EXECUTION_CONTRACT = 8
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -207,7 +207,7 @@ def asset_closure(assets):
 
 def build(root, inputs, *, public=None, registration=None, configured=None, trusted_inputs=None):
     require(inputs.keys() <= {"schema", "study", "profiles", "assets", "work", "node_limit", "tolerance_ppm",
-                              "stratum_limits", "paired_mode", "same_owner", "approval_references", "synthetic"}
+                              "stratum_limits", "paired_mode", "same_owner", "approval_references", "synthetic", "pilot_source"}
             and type(inputs.get("schema")) is int and inputs["schema"] == SCHEMA
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", inputs["study"]), "invalid split inputs")
     synthetic = inputs.get("synthetic", False)
@@ -355,6 +355,16 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
     priced = active.copy()
     if not synthetic:
         for key, row in active.items():
+            if row["route"] == "B02":
+                from .split_sources import pilot_cells
+
+                source = inputs.get("pilot_source")
+                if not source or (row["cells"] != pilot_cells(source)
+                                  or row["manifest"].get("dataset_sha256") != source["public_sha256"]
+                                  or row["manifest"].get("schedule_sha256") != hash_json(row["cells"])
+                                  or source["public_sha256"] not in (row["assets"] or [])):
+                    gates.append("qualification:B02: pinned public histories, asset and complete seeded pilot schedule")
+                    priced[key] = row | dict(cell_count=None)
             if row["route"] != campaign.BEIR_SWEEP:
                 continue
             expected = sweep_cells(row["coordinates"])

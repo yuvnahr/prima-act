@@ -395,6 +395,30 @@ def test_correct_digest_cannot_approve_invented_beir_work():
     assert sum("missing index asset" in gate for gate in plan["gates"]) == 6
 
 
+def test_pilot_compiler_matches_worker_order_and_redacts_public_inputs(tmp_path):
+    from prima_act.benchmarks.pilot import pilot_trace, select_units
+    from prima_act.benchmarks.split_sources import pilot_cells, pilot_source
+
+    public = dict(units=[dict(id=str(i), group=str(i // 2), question="example question",
+                              initial=dict(text="statement" * i), edit={}) for i in range(8)])
+    path = tmp_path / "development.public.json"
+    write_json(path, public)
+    source = pilot_source(path)
+    assert b"statement" not in encode(source) and b"question" not in encode(source)
+    cells = pilot_cells(source)
+    assert len(cells) == 21 and len({offer["id"] for row in cells for offer in row["offers"]}) == 63
+    assert [row["arm"] for row in cells[-2:]] == ["selected-fixed"] * 2
+    selected = select_units(public, 3)
+    for index, cell in enumerate(cells):
+        items = sorted(selected, key=lambda row: len(row["initial"]["text"])) if index in (0, 19) else selected
+        _, demands = pilot_trace({}, items, cell["seed"], 1)
+        assert cell["offers"] == [dict(id=hash_json([cell["id"], hash_json(item["id"]), hash_json(item["group"]), n]),
+                                       stratum=item["stratum"], occurrence=index) for n, item in enumerate(demands)]
+    source["histories"][0]["group"] = source["histories"][1]["group"]
+    with pytest.raises(ValueError, match="cohort"):
+        pilot_cells(source)
+
+
 def test_sweep_rosters_bind_all_arms_and_disjoint_protocols():
     from prima_act.benchmarks.components import beir_arms, beir_timing_order
     from prima_act.benchmarks.split_inventory import sweep_cells
