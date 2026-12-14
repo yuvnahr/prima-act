@@ -26,13 +26,13 @@ from .split_display import AttemptDisplay, Display, active_snapshot, display_fol
 from .split_inventory import EXECUTION_CONTRACT, build, hash_json, load_plan, pin, source_state
 from .split_paired import CONTEXT, capture_key, capture_terms
 from .split_progress import CHANNEL, replace
-from .split_receipts import (Reservations, allocation, assigned, binding, canonical_work, initialize_reservations, pinned,
+from .split_receipts import (Reservations, allocation, assigned, binding, canonical_work, decision_scope, initialize_reservations, pinned,
                              reconcile, side_receipt)
 
 
 LEGACY = {"Inventory", "Plan", "Request", "InitializeAnchor", "Run", "Status", "Stop", "Verify", "Resume",
           "CloseAndScore", "Export", "Reproduce", "Merge"}
-EXTRA = {"BuildSplit", "Prepare", "ResolveOrphan", "SealSide", "Reconcile"}
+EXTRA = {"BuildSplit", "Prepare", "ApplyDecision", "ResolveOrphan", "SealSide", "Reconcile"}
 PATHS = {"Config", "RunPath", "Destination", "Bundle", "ControllerPython", "SplitPlan", "SideConfig",
          "PeerReceipt", "SplitInputs", "PublicSchedule", "Registration", "CaptureClosure", "SessionPath", "ObservationPath",
          "CaptureArchive", "VerificationArchive", "Truth", "RestrictedDestination"}
@@ -254,6 +254,12 @@ def approval_path(local, plan, side):
     out, custody = path_pair(local_path(local, "run_root"), local_path(local, "custody"))
     require(terms["output_path_sha256"] == path_pin(out) and terms["custody_path_sha256"] == path_pin(custody),
             "side root or independent custody path differs from the approved allocation")
+    if plan.get("execution_contract", 1) >= 4 and (custody / "000000000.json").exists():
+        identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+        ledger = Reservations(custody, identity, local["head_sha256"], observe=True)
+        scope = decision_scope(plan, ledger, terms["operations"], retained_head=local["head_sha256"])
+        local["_scope"] = scope
+        return out, custody, scope["operations"], scope["eligibility"]
     return out, custody, terms["operations"], eligibility_pin
 
 
@@ -372,6 +378,63 @@ def phase_evidence(local, plan, side, phase, *, references=None):
     return receipt["sha256"]
 
 
+def verify_report_sessions(plan, local, side, ledger):
+    for phase, ref in local["phase_receipts"].items():
+        report = pinned(local["_base"] / ref["path"], ref["sha256"])
+        summary = report if phase == "A" else report["qualification"]
+        sessions = {row["status_sha256"] for row in summary["sessions"]}
+        for protocol in summary.get("beir_protocols", {}).values():
+            require(hash_json(protocol["verification"]) == protocol["verification_sha256"],
+                    "changed BEIR verification")
+            sessions.update(row["status_sha256"] for row in protocol["verification"]["sessions"])
+        for key in assigned(plan, side):
+            unit = plan["units"][key]
+            if unit["route"] and unit["phase"] == phase and not unit["alias"]:
+                terminal = ledger.latest.get(key, {})
+                require(terminal.get("state") == "complete" and terminal["evidence_sha256"] in sessions,
+                        "phase report omits the committed local session")
+
+
+def verified_reports(plan, local, side):
+    peer = "B" if side == "A" else "A"
+    other = local.get("availability", {}).get("peer_phases")
+    require(other and local.get("phase_receipts") and all(ref.keys() == {"A", "B"} for ref in
+            (other, local["phase_receipts"])), "waiting for the peer's independently retained Phase A and B reports")
+    return {name: {"A": refs["A"]["sha256"], "B": phase_evidence(local, plan, name, "B", references=refs)}
+            for name, refs in ((side, local["phase_receipts"]), (peer, other))}
+
+
+def apply_decision(plan, side, local, args):
+    require(plan.get("execution_contract") == EXECUTION_CONTRACT and not plan["gates"]
+            and args.get("Bundle") and args.get("TrustedDigest") and len(args.get("SideHeadDigest", [])) == 2,
+            "decision needs a current executable plan, pinned decision and both retained heads")
+    decision = pinned(args["Bundle"], args["TrustedDigest"])
+    require(hash_json(decision) == args["TrustedDigest"] and decision["heads"] == dict(zip(SIDES, args["SideHeadDigest"])),
+            "decision uses stale independently retained heads")
+    _, custody, _, _ = approval_path(local, plan, side)
+    initial, _ = allocation(plan, local_path(local, "allocation"), local["allocation_sha256"], side)
+    identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+    with study_lock(custody):
+        ledger = Reservations(custody, identity, local["head_sha256"])
+        scope = decision_scope(plan, ledger, initial["operations"], decision)
+        if scope["reports"]:
+            require(verified_reports(plan, local, side) == scope["reports"], "decision substitutes A/B reports")
+            verify_report_sessions(plan, local, side, ledger)
+        if decision["kind"] == "calibration":
+            key, = [key for key, row in plan["units"].items() if row["operation"] == "protected-calibration"]
+            if key not in assigned(plan, side):
+                peer = "B" if side == "A" else "A"
+                report = side_receipt(plan, peer, args["PeerReceipt"], local["peer_sha256"])
+                row = report["evidence"][key]
+                require(report["head_sha256"] == decision["heads"][peer]
+                        and report["allocation_sha256"] == local["allocation_sha256"]
+                        and report["decisions"] == scope["decisions"][:-1] and row["state"] == "complete"
+                        and row["verification_sha256"] == scope["calibration"], "peer calibration evidence differs")
+        ledger.append("decision", decision=decision)
+        return emit(dict(state="decision-retained", head_sha256=ledger.head, decision_sha256=args["TrustedDigest"]),
+                    args.get("Destination"))
+
+
 def require_dependencies(plan, local, side, unit, ledger, peer_path):
     peer = "B" if side == "A" else "A"
     canonical = canonical_work(plan)
@@ -392,17 +455,17 @@ def require_dependencies(plan, local, side, unit, ledger, peer_path):
             if peer_receipt is None:
                 peer_receipt = side_receipt(plan, peer, peer_path, local["peer_sha256"])
                 require(peer_receipt["schema"] == 2 or plan["synthetic"], "peer prerequisite needs a verified side archive")
+                if plan.get("execution_contract", 1) >= 4:
+                    require(peer_receipt["allocation_sha256"] == local["allocation_sha256"]
+                            and local["_scope"]["decisions"][:len(peer_receipt["decisions"])] == peer_receipt["decisions"],
+                            "peer receipt has a different allocation or decision history")
             record = peer_receipt["evidence"].get(key, {})
             require(peer_receipt["binding"] == binding(plan, peer) and key in assigned(plan, peer)
                     and record.get("state") == "complete" and pin(record.get("verification_sha256")),
                     f"peer receipt does not verify the allocated prerequisite {info['label']}")
             verified_pin = record["verification_sha256"]
         if info["operation"] == "protected-calibration":
-            ref = local.get("availability", {}).get("calibration_decision")
-            require(ref and ref.keys() == {"path", "sha256"}, "waiting for an independently pinned calibration decision")
-            require(pinned(local["_base"] / ref["path"], ref["sha256"]) == dict(
-                schema=1, kind="protected-calibration-accepted", plan=plan["digest"],
-                calibration_sha256=verified_pin, registration_sha256=plan["paired"]["registration_sha256"]),
+            require(local["_scope"]["calibration"] == verified_pin,
                 "calibration decision differs from the verified result or frozen registration")
         verified[key] = verified_pin
     return verified
@@ -453,7 +516,9 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
             "requested budget or private config differs from the independent allocation")
     executing_host = verify_host(root, plan, side, local, child["Config"])
     settings = campaign.config(Path(child["Config"]))
-    check_time(plan["profiles"][side], settings, seconds)
+    require("_scope" in local, "initialize the independently pinned side custody before execution")
+    profile = local["_scope"]["profile"]
+    check_time(profile, settings, seconds)
     require(prepare(plan, side, local, download=False, seconds=seconds, work=key)["ready"], "assigned assets are missing or differ")
     stop = provider_deadline(settings["provider_stop_utc"], monotonic_ns)
     deadline = parent_deadline(min(entered + seconds * NS, stop))
@@ -466,17 +531,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         phase_pin = phase_evidence(local, plan, side, "A")
     if child["Profile"] == campaign.FINAL:
         require(child.get("EnableFinalMeasurement"), "provide explicit -EnableFinalMeasurement after independent approval")
-        local_b = phase_evidence(local, plan, side, "B")
-        peer = "B" if side == "A" else "A"
-        availability = local.get("availability", {})
-        require(availability.get("peer_phases"), "waiting for the peer's independently retained Phase A and B reports")
-        peer_b = phase_evidence(local, plan, peer, "B", references=availability["peer_phases"])
-        receipt = availability.get("eligibility")
-        require(receipt, "waiting for the independently issued eligibility decision")
-        decision = pinned(local["_base"] / receipt, eligibility_pin)
-        require(decision == dict(schema=2, kind="eligibility-accepted", plan=plan["digest"],
-                                 phase_b_sha256={side: local_b, peer: peer_b},
-                                 registration_sha256=plan["paired"]["registration_sha256"]),
+        require(eligibility_pin and verified_reports(plan, local, side) == local["_scope"]["reports"],
                 "independent eligibility decision differs from the split design")
     elif seconds > 900:
         require(child.get("EnableFiveHour"), "provide explicit -EnableFiveHour after owner approval")
@@ -569,7 +624,6 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
             elif label == "eligibility:C" and child["Profile"] == campaign.FINAL:
                 prerequisites[dep] = eligibility_pin
         spent = sum(record.get("charged_ms", record["budget_ms"]) for record in ledger.attempts.values())
-        profile = plan["profiles"][side]
         require(spent + 1000 * seconds <= profile["reservation_ms"], "external cumulative reservation is exhausted")
         billed = max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(profile["start_utc"])).total_seconds() * 1000))
         billed += 1000 * seconds + profile["shutdown_ms"]
@@ -585,7 +639,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         if context and resume:
             paired_attempts(plan_out, settings["paired"]["execution_anchor"], ledger, key)
             require(prior.get("inner_head") == checkpoint, "resume changes the last verified paired checkpoint")
-        start = ledger.start(key, seconds, resume, prerequisites=prerequisites, checkpoint=checkpoint)
+        start = ledger.start(key, seconds, resume, prerequisites=prerequisites, checkpoint=checkpoint, scope=terms)
         observer = None
         result = "unresolved"
         try:
@@ -1117,11 +1171,13 @@ def dispatch(root, powershell, side, args):
             require(not plan["gates"] and args.get("Config"), "network staging needs a launchable independently authorized side")
             approval_path(local, plan, side)
             verify_host(root, plan, side, local, args["Config"])
-            check_time(plan["profiles"][side], campaign.config(Path(args["Config"])), seconds)
+            check_time(local.get("_scope", {}).get("profile", plan["profiles"][side]), campaign.config(Path(args["Config"])), seconds)
             with gpu_lock(plan["profiles"][side]["identity_sha256"]):
                 return emit(prepare(plan, side, local, download=True, seconds=seconds), destination)
         return emit(prepare(plan, side, local, download=download, seconds=seconds), destination)
     local = local_config(args.get("SideConfig"), plan, side)
+    if mode == "ApplyDecision":
+        return apply_decision(plan, side, local, args)
     if mode == "ResolveOrphan":
         require(key, "select the exact orphaned -WorkId")
         return resolve_orphan(root, plan, side, key, local, args)
@@ -1157,6 +1213,8 @@ def dispatch(root, powershell, side, args):
         if mode in {"Run", "Resume"}:
             return run_queue(root, powershell, side, args, plan, local, invocation_started)
         if mode == "InitializeAnchor":
+            require(plan.get("execution_contract") == EXECUTION_CONTRACT and not plan["gates"],
+                    "initial allocation requires an executable current split")
             out, custody, _, _ = approval_path(local, plan, side)
             identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
             return emit(initialize_reservations(custody, out, identity, local["head_sha256"]))

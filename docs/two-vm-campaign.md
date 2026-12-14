@@ -2,7 +2,7 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 3. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 4. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
 
@@ -102,7 +102,7 @@ $plan.units.PSObject.Properties | ForEach-Object {
 | `assets` | Keys are SHA-256 of staged bytes. Each value has the source/license commitment, kind, other content hashes it needs, cold and warm preparation ms, and download, expanded, index, runtime and temporary bytes. Cache entries require actual SHA-256 verification. Use private copies for restricted inputs and evaluation data. |
 | `work` | Keys are the plan's labels. Supply dataset, protocol, schedule and measurement digests, the assets, complete opaque cell and offer occurrences, admitted variants, any independently justified host pin and comparable per-side costs. Include startup, useful work, inference, audit, cleanup, export, reservation, retry, trace, log, checkpoint, archive and backup costs. Keep B01 as the B00 receipt alias. Supply the full study files for actual D components. |
 | Private side config | Supply `schema`, `binding`, `run_root`, `custody`, `head_sha256`, `allocation`, `allocation_sha256`, `profile_path`, `assets`, available `phase_receipts`, and any independently retained peer pin. Paths resolve relative to this config. The example contains no approval or credentials. |
-| Custodian allocation | Pin the exact plan digest, assignments, installation IDs, independent approver ID, eligibility digest and tolerance. For each side pin its separate output and custody path and each allowed operation's `config_sha256`, `operation_sha256`, and `max_seconds`. Obtain the hashes from scoped plans and approved operation requests. The operator config digest excludes the moving paired execution head. No plan or forecast is an authorization. |
+| Custodian allocation | Pin a single schema 2 `custodian-split-allocation` containing `plan`, `owners`, `hosts`, `approver`, `tolerance_ppm` and `per_side`. For A and B each entry binds `output_path_sha256`, `custody_path_sha256` and `operations` keyed by qualification work ID. Each grant has `config_sha256`, `operation_sha256` and `max_seconds`. Exclude aliases and future approvals. The operator config digest excludes the moving paired execution head. |
 
 The solver minimizes the maximum and sum of the five imbalances as exact fractions, followed by makespan, duplicate download bytes and global ownership IDs. Capacity uses integer bytes and ms, upward rounding of transfer and billed micros and the 50% storage margin once for generated and extra traces. The baseline uses A as the reference and identifies B-only cost inputs using the approved corresponding measurement. Forecasts assume serial preparation per VM and one active queue on each side. An external approval with unknown wait time needs its own new bounded execution window.
 
@@ -140,6 +140,31 @@ $common = @{
 & $launcher @common -Mode Status -WorkId $workId -RunPath $allocatedRunPath
 & $launcher @common -Mode Verify -WorkId $workId -RunPath $allocatedRunPath -TrustedDigest $statusDigest
 ```
+
+### Independent decisions on the retained allocation
+
+Keep the same allocation bytes and digest on both VMs. Initialize each side with its independently retained genesis digest. After local A and B verification, put each report's `path` and `sha256` under the phase key in `phase_receipts`. Supply the other side's corresponding references in `availability.peer_phases`. Exchange both independently retained reservation heads before issuing each decision.
+
+The independent custodian supplies a canonical schema 1 decision with the exact `plan`, `allocation_sha256`, `hosts`, `approver`, `registration_sha256`, `kind`, `heads`, `prior`, `reports` and `operations`. The last three maps other than `prior` use VM keys A and B. Each report map uses phase keys A and B with digest values. Each operations map uses the allocation grant format and may be empty. Use null for the first `prior`, then the preceding decision digest. Keep the original pre-decision pair of heads for both applications, even when one VM finishes first.
+
+| Decision kind | Permitted change |
+| --- | --- |
+| `eligibility` | Bind all four reports and optionally authorize the calibration operation. |
+| `calibration-scope` | Add the exact calibration grant if the attestation arrived after eligibility. |
+| `calibration` | Add `calibration_sha256` for the independently accepted result. The peer needs the owner's sealed manifest and independently retained `peer_sha256`. May add D, E and F grants. |
+| `downstream` | Add D, E and F grants as their operation attestations become available. |
+| `confirmation` | Add separately approved G work on a plan that includes confirmation. |
+| `renewal` | Add `limits` for A and B with cumulative `stop_utc`, `wall_ms`, `reservation_ms` and `budget_micros`. The original start, consumed time, charges and ownership remain. Use null `reports` before eligibility. Updated grants must preserve operation identity. |
+
+On each VM, use the exact scoped Plan hashes after installing the applicable attestation. Apply each independently supplied decision once. Add `-PeerReceipt $ownerManifest` when accepting calibration on the other VM.
+
+```powershell
+& $launcher @common -Mode ApplyDecision -Bundle $decisionFile -TrustedDigest $decisionDigest `
+    -SideHeadDigest @($priorHeadA, $priorHeadB) -Destination $newDecisionReceipt
+if ($LASTEXITCODE -ne 0) { throw 'Decision was not retained. Check custody before proceeding.' }
+```
+
+Independently retain each returned `head_sha256` and refresh the side config. Reconciliation requires the same allocation and ordered decisions in both archives. Never replace an earlier reservation or approval to align the sides.
 
 `Prepare` hashes assigned local files and lists missing assets. `-DownloadAssets -Config $operatorConfig` requires the independent side authorization and the approved UTC window. It can fetch pinned ordinary public source documents and releases in the setup allowlist. Stage trained model and index bytes, restricted materials and datasets containing evaluation queries or truth through the repository acquisition and review procedures. Read the data terms for each project. [Acquisition runbook](acquisition-runbook.md)
 

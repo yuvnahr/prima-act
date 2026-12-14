@@ -1,6 +1,7 @@
 """Independently pinned allocation, side custody, and offline reconciliation."""
 
 from collections import Counter
+from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from time import time_ns
@@ -45,27 +46,132 @@ def canonical_work(plan):
     return canonical
 
 
-def allocation(plan, path, trusted, side):
-    record = pinned(path, trusted)
-    require(record.keys() == {"schema", "kind", "plan", "owners", "hosts", "approver", "per_side",
-                              "tolerance_ppm", "eligibility_sha256"}
-            and record["schema"] == SCHEMA and record["kind"] == "custodian-split-allocation"
-            and record["plan"] == plan["digest"] and record["owners"] == plan["feasibility"]["assignments"]
-            and record["hosts"] == {name: plan["profiles"][name]["identity_sha256"] for name in SIDES}
-            and pin(record["approver"]) and record["approver"] not in record["hosts"].values()
-            and pin(record["eligibility_sha256"])
-            and record["tolerance_ppm"] == plan["optimizer"]["tolerance_ppm"]
-            and record["per_side"].keys() == set(SIDES), "allocation differs from the approved split or identities")
-    terms = record["per_side"][side]
-    require(terms.keys() == {"custody_path_sha256", "output_path_sha256", "operations"} and
-            pin(terms["custody_path_sha256"]) and pin(terms["output_path_sha256"])
-            and terms["operations"].keys() <= assigned(plan, side), "allocation contains unowned work or invalid path pins")
-    for unit, approval in terms["operations"].items():
+def check_operations(plan, side, operations):
+    require(type(operations) is dict and operations.keys() <= assigned(plan, side),
+            "allocation contains unowned work")
+    for unit, approval in operations.items():
         require(approval.keys() == {"config_sha256", "operation_sha256", "max_seconds"}
                 and pin(approval["config_sha256"]) and pin(approval["operation_sha256"])
                 and uint(approval["max_seconds"]) and approval["max_seconds"] > 0,
                 f"invalid execution allocation for {unit}")
-    return terms, record["eligibility_sha256"]
+
+
+def allocation(plan, path, trusted, side):
+    record = pinned(path, trusted)
+    staged = plan.get("execution_contract", 1) >= 4
+    fields = {"schema", "kind", "plan", "owners", "hosts", "approver", "per_side", "tolerance_ppm"}
+    if not staged:
+        fields.add("eligibility_sha256")
+    require(record.keys() == fields and record["schema"] == (2 if staged else SCHEMA)
+            and record["kind"] == "custodian-split-allocation"
+            and record["plan"] == plan["digest"] and record["owners"] == plan["feasibility"]["assignments"]
+            and record["hosts"] == {name: plan["profiles"][name]["identity_sha256"] for name in SIDES}
+            and pin(record["approver"]) and record["approver"] not in record["hosts"].values()
+            and (staged or pin(record["eligibility_sha256"]))
+            and record["tolerance_ppm"] == plan["optimizer"]["tolerance_ppm"]
+            and record["per_side"].keys() == set(SIDES), "allocation differs from the approved split or identities")
+    for owner in SIDES if staged else (side,):
+        terms = record["per_side"][owner]
+        require(terms.keys() == {"custody_path_sha256", "output_path_sha256", "operations"} and
+                pin(terms["custody_path_sha256"]) and pin(terms["output_path_sha256"]), "invalid allocation path pins")
+        check_operations(plan, owner, terms["operations"])
+        if staged:
+            require(all(plan["units"][key]["route"] and not plan["units"][key]["alias"]
+                        for key in terms["operations"]), "initial allocation permits only qualification work")
+    return record["per_side"][side], record.get("eligibility_sha256")
+
+
+def decision_scope(plan, ledger, initial, candidate=None, *, retained_head=None):
+    """Replay authorizations at their original positions, never against a future head."""
+    side = ledger.identity["side"]
+    operations = initial.copy()
+    profile = plan["profiles"][side].copy()
+    decisions = []
+    eligibility = calibration = reports = None
+    completed = {}
+    history = ledger.history
+    if candidate is not None:
+        history = [*history, dict(kind="decision", prior=ledger.head, decision=candidate)]
+    for event in history:
+        if retained_head is not None and event["prior"] == retained_head:
+            break
+        if event["kind"] == "start":
+            terms = operations.get(event["work"])
+            require(terms and event["budget_ms"] <= terms["max_seconds"] * 1000
+                    and event.get("scope_sha256") == hash_json(terms),
+                    "reservation outside the approved operation scope")
+        elif event["kind"] == "terminal" and event["state"] == "complete":
+            completed[event["work"]] = event["evidence_sha256"]
+        elif event["kind"] == "decision":
+            row = event["decision"]
+            stage = row["kind"]
+            fields = {"schema", "kind", "plan", "allocation_sha256", "hosts", "approver", "prior", "heads",
+                      "registration_sha256", "reports", "operations"}
+            if stage == "calibration":
+                fields.add("calibration_sha256")
+            if stage == "renewal":
+                fields.add("limits")
+            hosts = {name: binding(plan, name)["host"] for name in SIDES}
+            require(row.keys() == fields and row["schema"] == 1 and row["plan"] == plan["digest"]
+                    and row["allocation_sha256"] == ledger.identity["allocation_sha256"]
+                    and row["hosts"] == hosts and pin(row["approver"]) and row["approver"] not in hosts.values()
+                    and row["prior"] == (decisions[-1] if decisions else None)
+                    and row["heads"].keys() == set(SIDES) and all(map(pin, row["heads"].values()))
+                    and row["heads"][side] == event["prior"] and row["operations"].keys() == set(SIDES)
+                    and row["registration_sha256"] == plan["paired"]["registration_sha256"],
+                    "decision differs from the approved plan, allocation, hosts or retained heads")
+            if stage == "eligibility":
+                require(eligibility is None and row["reports"].keys() == set(SIDES)
+                        and all(ref.keys() == {"A", "B"} and all(map(pin, ref.values())) for ref in row["reports"].values())
+                        and len({value for ref in row["reports"].values() for value in ref.values()}) == 4
+                        and all(key in completed for key in assigned(plan, side)
+                                if plan["units"][key]["route"] and not plan["units"][key]["alias"]),
+                        "eligibility needs both verified reports and completed local qualification")
+                eligibility, reports = hash_json(row), row["reports"]
+            elif stage == "calibration-scope":
+                require(eligibility and not calibration, "calibration scope requires prior eligibility")
+            elif stage == "calibration":
+                require(eligibility and not calibration and pin(row["calibration_sha256"])
+                        and any(unit["operation"] == "protected-calibration" for unit in plan["units"].values()),
+                        "calibration requires prior eligibility and a fresh result")
+                calibration = row["calibration_sha256"]
+                for key in assigned(plan, side):
+                    if plan["units"][key]["operation"] == "protected-calibration":
+                        require(completed.get(key) == calibration, "decision changes the verified calibration result")
+            elif stage == "renewal":
+                require(row["limits"].keys() == set(SIDES), "renewal needs both cumulative windows")
+                limits = row["limits"][side]
+                require(limits.keys() == {"stop_utc", "wall_ms", "budget_micros", "reservation_ms"}
+                        and all(uint(limits[k]) and limits[k] >= profile[k] for k in limits if k != "stop_utc"),
+                        "renewal cannot erase prior time or spend")
+                stop = datetime.fromisoformat(limits["stop_utc"])
+                require(stop.utcoffset() == timedelta(0) and stop >= datetime.fromisoformat(profile["stop_utc"])
+                        and stop - datetime.fromisoformat(profile["start_utc"]) >= timedelta(milliseconds=limits["wall_ms"]),
+                        "invalid renewed UTC window")
+                profile.update(limits)
+            else:
+                require(stage in {"downstream", "confirmation"} and calibration, "unapproved downstream scope")
+            require(row["reports"] == reports, "decision changes verified phase reports")
+            for owner, additions in row["operations"].items():
+                check_operations(plan, owner, additions)
+                for key in additions:
+                    unit = plan["units"][key]
+                    require(not unit["alias"] and (
+                        stage == "renewal" and (owner != side or key in operations and key not in completed)
+                        or stage in {"eligibility", "calibration-scope"} and unit["operation"] == "protected-calibration"
+                        or stage in {"calibration", "downstream"} and unit["phase"] in {"D", "E", "F"}
+                        and (unit["operation"] or "component" in unit["coordinates"])
+                        or stage == "confirmation" and unit["phase"] == "G" and unit["operation"]
+                        and plan["approval_references"].get("confirmation")),
+                        "operation outside the approved decision phase")
+                    if owner == side:
+                        require(key not in operations or stage == "renewal"
+                                and operations[key]["operation_sha256"] == additions[key]["operation_sha256"],
+                                "decision replays or changes an approved operation")
+                        operations[key] = additions[key]
+            decisions.append(hash_json(row))
+    return dict(operations=operations, profile=profile, eligibility=eligibility, calibration=calibration,
+                reports=reports, decisions=decisions)
 
 
 class Reservations:
@@ -112,6 +218,10 @@ class Reservations:
                 and event["identity"] == self.identity, "reservation chain has a fork or a different plan or host")
         if not self.length:
             require(event == self.genesis(self.identity), "invalid reservation genesis")
+        elif event["kind"] == "decision":
+            require(event.keys() == {"schema", "sequence", "prior", "identity", "kind", "decision"}
+                    and not any(row["kind"] == "start" for row in self.latest.values()),
+                    "cannot change scope during an active reservation")
         else:
             kind, key, attempt = (event[field] for field in ("kind", "work", "attempt"))
             require(kind in {"start", "terminal"} and pin(key) and isinstance(attempt, str)
@@ -145,13 +255,15 @@ class Reservations:
         event = dict(schema=SCHEMA, sequence=self.length, prior=self.head, identity=self.identity, kind=kind, **fields)
         path = self.folder / f"{self.length:09d}.json"
         require(not path.exists(), "external reservation sequence already exists")
-        prior = self.latest.get(event["work"])
+        prior = self.latest.get(event.get("work"))
         self.apply(event)
         try:
             durable_json(path, event)
         except OSError:
             self.history.pop()
             self.head, self.length = event["prior"], event["sequence"]
+            if kind == "decision":
+                raise
             if prior is None:
                 del self.latest[event["work"]]
                 del self.attempts[event["attempt"]]
@@ -164,13 +276,18 @@ class Reservations:
             raise
         return event
 
-    def start(self, key, seconds, resume, *, prerequisites=None, checkpoint=None):
+    def start(self, key, seconds, resume, *, prerequisites=None, checkpoint=None, scope=None):
         prior = self.latest.get(key)
         require(not resume or prior and prior["kind"] == "terminal" and prior["state"] == "interrupted",
                 "resume needs a verified interrupted reservation")
+        extra = {}
+        if scope is not None:
+            extra["scope_sha256"] = hash_json(scope)
+        if checkpoint is not None:
+            extra["checkpoint"] = checkpoint
         return self.append("start", work=key, attempt=uuid4().hex, budget_ms=1000 * seconds,
                            resume_from=prior["attempt"] if resume else None, started_ms=time_ns() // 1_000_000,
-                           prerequisites=prerequisites or {}, **({"checkpoint": checkpoint} if checkpoint else {}))
+                           prerequisites=prerequisites or {}, **extra)
 
 
 def initialize_reservations(folder, out, identity, trusted_genesis):
@@ -190,6 +307,10 @@ def side_receipt(plan, side, path, trusted):
     fields = {"schema", "kind", "binding", "evidence", "head_sha256"}
     if modern:
         fields |= {"archive_sha256", "allocation_sha256", "attempts", "history_sha256"}
+        if plan.get("execution_contract", 1) >= 4:
+            fields.add("decisions")
+            require(type(manifest["decisions"]) is list and all(map(pin, manifest["decisions"]))
+                    and len(set(manifest["decisions"])) == len(manifest["decisions"]), "invalid decision history")
         if plan.get("execution_contract", 1) >= 3:
             fields.add("attempt_timings")
             timings = manifest["attempt_timings"]
@@ -270,6 +391,11 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
     require(manifests.keys() == trusted.keys() == set(SIDES), "two independently pinned side verifications are required")
     sides = {side: side_receipt(plan, side, manifests[side], trusted[side]) for side in SIDES}
     require(plan["synthetic"] or verified == sides, "live reconciliation needs both independently reconstructed side archives")
+    if plan.get("execution_contract", 1) >= 4 and not plan["synthetic"]:
+        require(all(row["schema"] == 2 for row in sides.values())
+                and sides["A"]["allocation_sha256"] == sides["B"]["allocation_sha256"]
+                and sides["A"]["decisions"] == sides["B"]["decisions"],
+                "side archives have incompatible allocation or decision histories")
     assigned_work = set.union(*(assigned(plan, side) for side in SIDES))
     require(assigned_work == {key for key, row in plan["units"].items() if row["state"] == "scheduled"},
             "the plan lacks complete scientific ownership")

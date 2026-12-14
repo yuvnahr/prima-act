@@ -9,7 +9,7 @@ from .data import file_hash
 from .paired_study import study_lock
 from .research_archive import import_archive, write_archive
 from .split_inventory import hash_json, pin
-from .split_receipts import Reservations, assigned, binding, canonical_work, pinned
+from .split_receipts import Reservations, assigned, binding, canonical_work, decision_scope, pinned
 
 
 SCHEMA = 2
@@ -123,7 +123,7 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
 
 
 def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, storage_bytes, scratch):
-    from .split_campaign import phase_evidence
+    from .split_campaign import phase_evidence, verify_report_sessions
     from .split_receipts import allocation
 
     identity = binding(plan, side) | {"allocation_sha256": allocation_sha}
@@ -138,7 +138,18 @@ def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, st
         require(phase_refs.keys() <= {"A", "B"} and all(
             ref["path"] == f"phase-{name}.json" for name, ref in phase_refs.items()), "invalid packaged phase references")
         phases.update({f"verify:{name}": phase_evidence(local, plan, side, name, references=phase_refs) for name in phase_refs})
-    if "eligibility" in declarations:
+    extra = {}
+    if plan.get("execution_contract", 1) >= 4:
+        scope = decision_scope(plan, ledger, side_terms["operations"])
+        side_terms["operations"] = scope["operations"]
+        extra["decisions"] = scope["decisions"]
+        require("eligibility" not in declarations, "legacy eligibility cannot authorize a staged allocation")
+        if scope["eligibility"]:
+            require(scope["reports"][side] == {name: phases.get(f"verify:{name}") for name in ("A", "B")},
+                    "archived phase reports differ from approved eligibility")
+            verify_report_sessions(plan, local | {"phase_receipts": phase_refs}, side, ledger)
+            phases["eligibility:C"] = scope["eligibility"]
+    elif "eligibility" in declarations:
         eligibility = pinned(package / "eligibility.json", eligibility_pin)
         require(eligibility["schema"] == 2 and eligibility["kind"] == "eligibility-accepted"
                 and eligibility["plan"] == plan["digest"] and eligibility["phase_b_sha256"][side] == phases.get("verify:B")
@@ -161,7 +172,7 @@ def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, st
         counts[key] = sum(path.stat().st_size for folder in (runs / key, runs / f"{key}.watchdog")
                           if folder.is_dir() for path in folder.rglob("*") if path.is_file())
     return project(root, plan, side, runs, ledger, side_terms["operations"], phases,
-                   captured=captured, byte_counts=counts) | {"archive_sha256": archive_sha}
+                   captured=captured, byte_counts=counts) | {"archive_sha256": archive_sha, **extra}
 
 
 def seal_side(root, plan, side, local, out, custody, archive, capture, storage_bytes):

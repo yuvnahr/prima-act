@@ -618,11 +618,11 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
     registration["host"] = {"source_revision": source_state(root)["revision"]}
     _, _, inputs = full_inputs((public, registration))
     frozen = build(root, inputs, public=public, registration=registration)
-    # The production archive format is exercised with a fixture-only Phase D roster and authority.
+    # Preserve read-only replay of the contract 3 archive with its original single-scope allocation.
     units = {key: row | {"depends": []} for key, row in frozen["units"].items() if "component" in row["coordinates"]}
     owners = {key: frozen["feasibility"]["assignments"][key] for key in units}
     plan = {key: value for key, value in frozen.items() if key != "digest"} | dict(
-        synthetic=False, units=units, feasibility=dict(assignments=owners))
+        synthetic=False, execution_contract=3, units=units, feasibility=dict(assignments=owners))
     plan["digest"] = hash_json(plan)
     public_path, registration_path, truth_path = (tmp_path / name for name in ("public.json", "registered.json", "truth.json"))
     for path, value in ((public_path, public), (registration_path, registration), (truth_path, truth)):

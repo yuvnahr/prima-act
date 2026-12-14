@@ -107,16 +107,16 @@ def test_resolve_orphan_requires_exact_cleanup_and_preserves_unknown_exposure(tm
     write_json(catalog, plan)
     terms = dict(output_path_sha256=path_pin(out), custody_path_sha256=path_pin(custody), operations={
         WORK: dict(config_sha256=split_campaign.config_digest(settings), operation_sha256=hash_json(COMMAND), max_seconds=60)})
-    allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"], owners={WORK: ["A", "B"]},
+    allocation = dict(schema=2, kind="custodian-split-allocation", plan=plan["digest"], owners={WORK: ["A", "B"]},
                       hosts={name: profile["identity_sha256"] for name, profile in plan["profiles"].items()},
-                      approver=hash_json("fixture custodian"), tolerance_ppm=None, eligibility_sha256=hash_json("fixture"),
+                      approver=hash_json("fixture custodian"), tolerance_ppm=None,
                       per_side={"A": terms, "B": terms})
     write_json(allocation_path, allocation)
     identity = binding(plan, side) | {"allocation_sha256": hash_json(allocation)}
     genesis = hash_json(Reservations.genesis(identity))
     initialize_reservations(custody, out, identity, genesis)
     chain = Reservations(custody, identity, genesis)
-    started = chain.start(WORK, 60, False)
+    started = chain.start(WORK, 60, False, scope=terms["operations"][WORK])
     write_json(side_config, dict(schema=1, binding=binding(plan, side), run_root=str(out), custody=str(custody),
                                 allocation=str(allocation_path), allocation_sha256=hash_json(allocation), head_sha256=chain.head))
     watchdog_dir = out / f"{WORK}.watchdog"
@@ -258,11 +258,13 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
             WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND),
                        max_seconds=1200 if side == "A" else 60)})
         other = "A" if side == "B" else "B"
-        allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"],
+        peer = tmp_path / f"Isolated host {other} {'東京' if other == 'B' else 'é'}"
+        peer_terms = dict(output_path_sha256=path_pin(peer / "job runs"), custody_path_sha256=path_pin(peer / "custody"),
+                          operations={WORK: terms["operations"][WORK] | {"max_seconds": 1200 if other == "A" else 60}})
+        allocation = dict(schema=2, kind="custodian-split-allocation", plan=plan["digest"],
                           owners={WORK: ["A", "B"]}, hosts={name: row["identity_sha256"] for name, row in plan["profiles"].items()},
-                          approver=hash_json("simulated custodian"), tolerance_ppm=None, eligibility_sha256=hash_json("synthetic"),
-                          per_side={side: terms, other: dict(output_path_sha256=hash_json(other),
-                                                             custody_path_sha256=hash_json(["custody", other]), operations={})})
+                          approver=hash_json("simulated custodian"), tolerance_ppm=None,
+                          per_side={side: terms, other: peer_terms})
         write_json(allocation_path, allocation)
         local = dict(schema=1, binding=binding(plan, side), run_root=run_root.name, custody=custody.name,
                      allocation=allocation_path.name, allocation_sha256=hash_json(allocation))
