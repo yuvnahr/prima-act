@@ -44,6 +44,26 @@ def small_plan(now, installation_group=None):
     return plan | dict(digest=hash_json(plan))
 
 
+def test_progress_survives_a_transient_windows_reader(tmp_path, monkeypatch):
+    path = tmp_path / "progress.json"
+    replace(path, {"completed": 6})
+    original = Path.replace
+    calls = []
+
+    def collide(source, target):
+        calls.append(target)
+        if len(calls) == 1:
+            error = PermissionError("status reader")
+            error.winerror = 32
+            raise error
+        return original(source, target)
+
+    monkeypatch.setattr(Path, "replace", collide)
+    replace(path, {"completed": 8})
+    assert read_json(path.read_bytes()) == {"completed": 8}
+    assert calls == [path, path] and list(tmp_path.iterdir()) == [path]
+
+
 def test_display_tracks_sealed_units_resume_staleness_and_audit_failure(tmp_path, capsys):
     now = [1_000_000_000]
     plan = small_plan(datetime.now(timezone.utc))

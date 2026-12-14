@@ -9,6 +9,7 @@ from time import monotonic_ns
 from uuid import uuid4
 
 from ..wire import encode
+from .quick_process import replace_pending
 
 
 CHANNEL = "PRIMA_SPLIT_PROGRESS"
@@ -20,7 +21,7 @@ def replace(path, value):
     temporary = path.with_name(f".{uuid4().hex}.tmp")
     try:
         temporary.write_bytes(encode(value))
-        temporary.replace(path)
+        replace_pending(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 
