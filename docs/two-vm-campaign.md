@@ -171,6 +171,10 @@ Add `-EnableFiveHour` only for an explicitly authorized qualification allowance 
 
 Resume Phase D only after an interrupted terminal. Use its `watchdog_sha256` for `$watchdogPin` and its `inner_head` for `paired.execution_anchor_sha256`. Retain every prior watchdog file, session and anchor event. Verification matches each pair by reservation digest and checks the checkpoint order, cleanup and timing. A missing inner terminal or unverified cleanup leaves the attempt unresolved. Keep the reservation and investigate before any further execution. Combined host totals include earlier attempts. Check `unknown_timings` before interpreting active time.
 
+Measure each `paired-study/<block>` on the executing installation. Bind its full host profile, exact ordered block, registration digest and mounted output, temporary and custody volumes. Include cold startup separately. A worker that reaches a verified block boundary without enough time or storage records the shortfall in `executions/<session>.deferred`. Preserve the completed blocks when resuming.
+
+The archive cap covers uncompressed member bytes. When the default 2 GiB is insufficient, use the reported `-StorageBytes` value only within approved capacity. The capture return gives the compressed file size in `archive_bytes` and the extracted payload in `restore_bytes`. Budget both if they coexist, plus separate backup and filesystem headroom.
+
 ## Independent custodian
 
 Use `SealSide` to derive a side manifest and its verification archive from the independently retained reservation head and original artifacts. Pass `-Destination $sideManifest -Bundle $sideVerificationArchive` and, on each participating Phase D host, `-CaptureArchive $restrictedSideArchive`. Retain the manifest, archive and head digests independently. The closure also pins the parent grid and each participating capture archive, approval and inner checkpoint. Use terminal partial closure only with independent authorization. Keep all artifacts and protected truth in restricted storage.

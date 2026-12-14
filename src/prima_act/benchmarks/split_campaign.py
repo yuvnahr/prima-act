@@ -197,6 +197,7 @@ def verify_host(root, plan, side, local, config):
     require(actual == observed["host"], "current interpreter, native library, model or hardware differs from the measured profile")
     runtime = {key: actual[key] for key in ("assets", "controller", "worker", "device", "runtime_environment", "tokenizer_sha256")}
     require(hash_json(runtime) == profile["runtime_sha256"], "runtime differs from the shared equivalent profile")
+    return actual
 
 
 def prepare(plan, side, local, *, download, seconds, work=None):
@@ -450,7 +451,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     seconds = child.get("BudgetSeconds", campaign.FIVE_HOURS)
     require(seconds <= terms["max_seconds"] and config_digest(child["Config"]) == terms["config_sha256"],
             "requested budget or private config differs from the independent allocation")
-    verify_host(root, plan, side, local, child["Config"])
+    executing_host = verify_host(root, plan, side, local, child["Config"])
     settings = campaign.config(Path(child["Config"]))
     check_time(plan["profiles"][side], settings, seconds)
     require(prepare(plan, side, local, download=False, seconds=seconds, work=key)["ready"], "assigned assets are missing or differ")
@@ -534,10 +535,10 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         for block in dict.fromkeys(spec["block"] for spec in pending):
             specs = [spec for spec in pending if spec["block"] == block]
             resources = (*resources, observed_resources(
-                profiles, f"paired-study/{block}", identity=registration["host"], workload=specs,
+                profiles, f"paired-study/{block}", identity=executing_host, workload=specs,
                 inputs=dict(registration_sha256=hash_json(registration)),
                 paths=destinations(plan_out, (), custody=settings["paired"]["execution_anchor"]),
-                cap_ns=seconds * NS - reserve, safety_floor_ns=block_allowance_ns(specs)))
+                cap_ns=registration["execution"]["wall_seconds"] * NS - reserve, safety_floor_ns=block_allowance_ns(specs)))
         startup = CALLBACK_SECONDS * NS
         first = resources[0]
         require(first.get("predicted_work_after_startup_ns") is not None,
@@ -698,7 +699,8 @@ def paired_attempts(out, anchor, ledger, key, code=None):
                 "paired worker, checkpoint, cleanup or watchdog differs from reservation")
         parent = file_hash(last)
         details = dict(watchdog_sha256=watchdog, inner_head=parent, session=session)
-        state = "interrupted" if status == 124 else "complete" if status == 0 else "failed"
+        stopped = status == 124 or status == 3 and worker["reason"] in {"deferred-before-block", "deferred-before-dispatch"}
+        state = "interrupted" if stopped else "complete" if status == 0 else "failed"
         evidence = file_hash(out / "measurement.json") if state == "complete" else watchdog
         if state == "complete":
             require(read_json((out / "measurement.json").read_bytes())["session"] == session,

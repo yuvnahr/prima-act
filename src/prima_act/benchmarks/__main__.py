@@ -583,7 +583,7 @@ def main(*, paired_session=None, paired_anchor_head=None):
                 native_probe(args.library, project_root())
                 result = supervise_study(public, registration, args.out, args.wall_seconds,
                                          approval, sys.argv[1:], anchor=anchor, trusted_head=head, campaign_clock=args.campaign_clock,
-                                         split=split)
+                                         split=split, executing_host=getattr(args, "executing_host", None))
         elif args.command == "beir":
             protected_scope = inference_scope(args, transfer_binding, f"BEIR {args.name}")
             inputs = beir_inputs(args.dataset, args.name, defer_qrels=True, selected_ids=schedule,

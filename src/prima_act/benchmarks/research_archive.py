@@ -43,10 +43,10 @@ def checked_members(zipped, storage_bytes):
         require(stat.S_IFMT(member.external_attr >> 16) in (0, stat.S_IFREG) and member.file_size == pin["bytes"],
                 "raw archive member type or size differs")
         total += member.file_size
-        require(total <= storage_bytes, "raw archive exceeds the storage budget")
         path = PurePosixPath(name)
         paths.add(path)
         directories.update(path.parents)
+    require(total <= storage_bytes, f"raw archive exceeds the storage budget. Restore requires -StorageBytes {total}")
     all_paths = paths | directories
     require(len({str(path).casefold() for path in all_paths}) == len(all_paths) and paths.isdisjoint(directories),
             "case-colliding or overlapping raw archive members")
@@ -66,7 +66,8 @@ def write_archive(destination, identity, paths, storage_bytes, *, expected_pins=
     pins = {name: dict(bytes=source.stat().st_size, sha256=file_hash(source)) for name, source in paths.items()}
     require(all(name in pins and pins[name]["sha256"] == value for name, value in (expected_pins or {}).items()),
             "private archive input differs from the trusted original inventory")
-    require(sum(pin["bytes"] for pin in pins.values()) <= storage_bytes, "private raw inventory exceeds its storage cap")
+    total = sum(pin["bytes"] for pin in pins.values())
+    require(total <= storage_bytes, f"private raw inventory exceeds its storage cap. Export requires -StorageBytes {total}")
     with TemporaryDirectory(prefix=".private-replay-", dir=destination.parent.resolve()) as scratch:
         pending = Path(scratch) / destination.name
         with ZipFile(pending, "x", compression=ZIP_DEFLATED, compresslevel=6) as zipped:
@@ -114,7 +115,8 @@ def extract_archive(zipped, out, storage_bytes):
             require(path.resolve().is_relative_to(target) and not path.is_symlink() and file_hash(path) == pin["sha256"],
                     "existing raw archive import differs")
     else:
-        require(shutil.disk_usage(out).free >= total, "insufficient disk for raw archive import")
+        free = shutil.disk_usage(out).free
+        require(free >= total, f"insufficient disk for raw archive import. Need {total} bytes, available {free}")
         with TemporaryDirectory(prefix=".verified-", dir=out) as scratch:
             stage = Path(scratch).resolve() / run
             require(stage.is_relative_to(out) and target.is_relative_to(out), "archive publication escapes its destination")

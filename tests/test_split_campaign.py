@@ -493,6 +493,9 @@ def test_failed_terminal_write_keeps_the_start_unresolved(tmp_path, monkeypatch)
 
 @pytest.mark.skipif(os.name != "nt", reason="paired supervisor supports Windows")
 def test_side_capture_occurrences_use_real_anchor_verifier_and_global_storage_indices(tmp_path, monkeypatch):
+    import json
+    from prima_act.benchmarks.resource_profile import destinations, profile_subject
+
     public, registration, inputs = full_inputs()
     plan = build(project_root(), inputs, public=public, registration=registration)
     monkeypatch.setattr(paired_study, "materialize_cell", lambda path, spec, *_: (
@@ -505,19 +508,57 @@ def test_side_capture_occurrences_use_real_anchor_verifier_and_global_storage_in
         split = (view, terms)
         initial = paired_study.initialize_execution(public, registration, out, approval, anchor, split=split)["head_sha256"]
 
-        def fake_worker(_argv, _deadline, _log, *, usage, **_kwargs):
-            session_file, = (out / "executions").glob("*.json")
+        def fake_worker(_argv, _deadline, _log, *, usage, env, **_kwargs):
+            session_file = out / "executions" / f"{_log.stem}.json"
             session = read_json(session_file.read_bytes())["session"]
             head = file_hash(sorted(anchor.glob("*.json"))[-1])
             paired_study.verify_execution(public, registration, out, approval, anchor, head, active_session=session, split=split)
             serving = SimpleNamespace(worker=SimpleNamespace(provenance=registration["model"]), output_cap=48)
-            paired_study.run_study(public, registration, out, serving, session, split=split)
             usage["remaining_job_processes"] = 0
+            with monkeypatch.context() as worker:
+                for name in (paired_study.PARENT_STOP, paired_study.PARTITION_STORAGE, "PRIMA_PAIRED_BLOCK_UPPER_NS"):
+                    worker.setenv(name, env[name])
+                if side == "B" and not list(out.glob("b/*/complete.json")):
+                    # The shared mount has exactly six bytes, then loses one after the first seal.
+                    worker.setattr(local_preflight, "disk_usage", lambda _: SimpleNamespace(
+                        free=5 if list(out.glob("b/*/complete.json")) else 6))
+                try:
+                    paired_study.run_study(public, registration, out, serving, session, split=split)
+                except SystemExit as error:
+                    return error.code
             return 0
 
         monkeypatch.setattr(paired_study, "run_owned", fake_worker)
-        result = paired_study.supervise_study(public, registration, out, 90, approval, [], anchor=anchor, trusted_head=initial,
-                                              split=split)
+        profile_path = tmp_path / f"profile-{side}.json"
+        host = {"installation_sha256": terms["host"]}
+        paths = destinations(out, (), custody=anchor)
+        work = {}
+        for i, block in enumerate(dict.fromkeys(spec["block"] for spec in view)):
+            workload = [spec for spec in view if spec["block"] == block]
+            subject = profile_subject(host, workload, dict(registration_sha256=hash_json(registration)), paths)
+            work[f"paired-study/{block}"] = dict(subject_sha256=subject, status="complete/audited",
+                start_basis="cold-uncached", coverage="complete_unit", imported_units=0, evidence_sha256=hash_json(block),
+                startup_ns=1_000_000_000, duration_ns=(85 if i and side == "A" else 3) * 1_000_000_000,
+                storage=dict(output=dict(trace=1, checkpoint=1, logs=1), custody=dict(checkpoint=1),
+                             temporary=dict(temporary=1)))
+        write_json(profile_path, dict(schema=1, work=work))
+        monkeypatch.setenv("PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE", json.dumps([str(profile_path), file_hash(profile_path)]))
+        with pytest.raises(SystemExit) as stale:
+            paired_study.supervise_study(public, registration, out, 90, approval, [], anchor=anchor, trusted_head=initial,
+                                         startup_ns=0, split=split)
+        assert stale.value.code == 3 and len(list(anchor.glob("*.json"))) == 1
+        with pytest.raises(SystemExit) as slow:
+            paired_study.supervise_study(public, registration, out, 90, approval, [], anchor=anchor, trusted_head=initial,
+                                         startup_ns=0, split=split, executing_host=host)
+        assert slow.value.code == 3 and len(list(paired_study.completed_cells(out, view))) == 9
+        marker, = (out / "executions").glob("*.deferred")
+        reason = read_json(marker.read_bytes())
+        assert reason["additional_free_bytes"] == (1 if side == "B" else 0)
+        assert (reason["minimum_additional_seconds"] > 0) == (side == "A")
+        assert read_json((anchor / "000000002.json").read_bytes())["receipt"]["reason"] == "deferred-before-block"
+        head = file_hash(anchor / "000000002.json")
+        result = paired_study.supervise_study(public, registration, out, 150, approval, [], anchor=anchor, trusted_head=head,
+                                              startup_ns=0, split=split, executing_host=host)
         verified = paired_study.verify_execution(public, registration, out, approval, anchor, result["head_sha256"], split=split)
         assert verified["status"] == "complete" and verified["audited_cells"] == 18
         with pytest.raises(ValueError, match="identity changed"):
@@ -525,6 +566,26 @@ def test_side_capture_occurrences_use_real_anchor_verifier_and_global_storage_in
         merged_positions.extend(tuple(cell["storage"]) for cell in view)
     grid = study_grid(public, registration)
     assert sorted(merged_positions) == sorted(tuple(cell["storage"]) for cell in grid)
+
+
+def test_archive_reports_exact_uncompressed_allowance(tmp_path):
+    from prima_act.benchmarks.research_archive import import_archive, write_archive
+
+    archive = tmp_path / "sample.zip"
+    paths = {name: tmp_path / name for name in ("one", "two")}
+    for path in paths.values():
+        path.write_bytes(b"12345")
+    args = (archive, "20000101-000000-01234567", paths)
+    with pytest.raises(ValueError, match="-StorageBytes 10"):
+        write_archive(*args, 9)
+    assert not archive.exists()
+    checksum, count = write_archive(*args, 10)
+    assert count == 2
+    with pytest.raises(ValueError, match="-StorageBytes 10"):
+        import_archive(archive, checksum, tmp_path / "restore", 9)
+    for cap in (10, 11):
+        restored, _ = import_archive(archive, checksum, tmp_path / str(cap), cap)
+        assert all(file_hash(restored / name) == file_hash(path) for name, path in paths.items())
 
 
 @pytest.mark.skipif(os.name != "nt", reason="paired supervisor supports Windows")
@@ -688,6 +749,7 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
             execution_anchor_sha256=inner_head, study_attestation=attestation, exposure_registry=frame,
             development_use_journal=journal, public=public_path, registration=registration_path,
             archive_storage_bytes=2**25), public, registration, split)
+        assert bundle["archive_bytes"] == capture.stat().st_size and bundle["restore_bytes"] > 0
         captures[side] = dict(archive_sha256=bundle["archive_sha256"], approval_sha256=approval, head_sha256=inner_head)
         raw = host / "side verification.zip"
         local = dict(_base=host, allocation="allocation.json", allocation_sha256=allocation_sha, head_sha256=ledger.head,

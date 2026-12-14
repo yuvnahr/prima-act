@@ -45,7 +45,9 @@ def export_capture(args, public, registration, split, *, whole=False):
         paths[metadata.name] = metadata
         archive_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8]
         checksum, count = write_archive(destination, archive_id, paths, args.archive_storage_bytes)
-    return dict(status="restricted-side-capture-created", archive_sha256=checksum, members=count, execution=verified)
+        restore_bytes = sum(path.stat().st_size for path in paths.values())
+    return dict(status="restricted-side-capture-created", archive_sha256=checksum, members=count, execution=verified,
+                archive_bytes=destination.stat().st_size, restore_bytes=restore_bytes)
 
 
 def verify_capture(plan, side, package, pins, grid, view, public, registration):

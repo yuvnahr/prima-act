@@ -89,6 +89,7 @@ def authorize_capture(args, action, public, registration):
                 and active["budget_ms"] == 1000 * args.wall_seconds
                 and key in operations and args.wall_seconds <= operations[key]["max_seconds"],
                 "phase D side capture has no active global allocation reservation")
+        args.executing_host = actual
     return grid, terms
 
 

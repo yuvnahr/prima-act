@@ -353,7 +353,8 @@ def recover_execution(out, grid, inventory):
     receipt = f"executions/{session}.json"
     for relative in files.keys() - inventory.files.keys():
         if relative in ("measurement.json", receipt, f"executions/{session}.log", f"executions/{session}.measurement.json",
-                        f"executions/{session}.worker.log", f"executions/{session}.resources.jsonl"):
+                        f"executions/{session}.worker.log", f"executions/{session}.resources.jsonl",
+                        f"executions/{session}.deferred"):
             continue
         parts = relative.split("/", 3)
         key = "/".join(parts[:2])
@@ -408,7 +409,7 @@ def paired_admission(specs, *, now_ns, authorized_stop_ns, stop_ns, reserve_ns, 
 
 
 def supervise_study(public, registration, out, seconds, approval_sha256, argv, *, anchor=None, trusted_head=None,
-                    owned_command=None, campaign_clock=None, startup_ns=None, split=None):
+                    owned_command=None, campaign_clock=None, startup_ns=None, split=None, executing_host=None):
     require(os.name == "nt", "the paired-study process watchdog requires Windows")
 
     start = perf_counter_ns()
@@ -484,15 +485,18 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         locations = []
         if guarded_dispatch:
             startup = CALLBACK_SECONDS * NS if startup_ns is None else startup_ns
-            if split is None and inventory and pending and "PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE" in os.environ:
+            if inventory and pending and "PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE" in os.environ:
                 binding = json.loads(os.environ["PRIMA_CAMPAIGN_PAIRED_RESOURCE_PROFILE"])
                 try:
                     profiles = load_profiles(Path(binding[0]), binding[1]) if binding else {}
+                    identity = executing_host
+                    if identity is None and split is None:
+                        identity = registration.get("host")
                     blocks = dict.fromkeys(spec["block"] for spec in pending)
                     for block in blocks:
                         specs = [spec for spec in pending if spec["block"] == block]
                         estimated = observed_resources(
-                            profiles, f"paired-study/{block}", identity=registration.get("host"),
+                            profiles, f"paired-study/{block}", identity=identity,
                             workload=specs, inputs=dict(registration_sha256=digest(encode(registration))),
                             paths=destinations(out, (), custody=anchor), cap_ns=maximum * NS - reserve,
                             safety_floor_ns=block_allowance_ns(specs))
@@ -564,6 +568,15 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
                 require(usage.get("remaining_job_processes") == 0, "paired watchdog could not verify process cleanup")
             reason = "operator-stop" if anchored and stop_requested() else (
                 "deadline" if status is None else "deferred-before-dispatch" if usage.get("worker_dispatched") is False else "exited")
+            marker = sessions / f"{session}.deferred"
+            if status == 3 and resources and marker.is_file():
+                deferred = read_json(marker.read_bytes())
+                sealed = {spec["block"] for spec, _ in completed_cells(out, grid)}
+                next_block = next((spec["block"] for spec in pending if spec["block"] not in sealed), None)
+                require(next_block and deferred["block"] == next_block and deferred["session"] == session
+                        and (deferred["minimum_additional_seconds"] > 0 or deferred["additional_free_bytes"] > 0),
+                        "worker deferral differs from next unsealed block")
+                reason = "deferred-before-block"
         finally:
             files = output_inventory(out) if inventory else None
             if inventory and (reason == "launch-or-verification-failed" or clock() >= deadline):
@@ -674,17 +687,23 @@ def run_study(public, registration, out, serving, session, *, split=None):
             continue
         if PARENT_STOP in os.environ:
             block_id = specs[0]["block"]
-            upper = json.loads(os.environ.get("PRIMA_PAIRED_BLOCK_UPPER_NS", "{}")).get(block_id, 0)
-            extra_bytes = partition_storage(out, block_id) if "PRIMA_PAIRED_BLOCK_UPPER_NS" in os.environ else 0
+            upper = extra_bytes = 0
+            if "PRIMA_PAIRED_BLOCK_UPPER_NS" in os.environ:
+                upper = json.loads(os.environ["PRIMA_PAIRED_BLOCK_UPPER_NS"])[block_id]
+                require(type(upper) is int and upper > 0 and PARTITION_STORAGE in os.environ,
+                        "missing paired block timing or volume requirements")
+                extra_bytes = partition_storage(out, block_id)
+            extra_bytes = max(extra_bytes, registration["execution"]["minimum_output_free_bytes"] - disk_usage(out).free)
             now = perf_counter_ns()
             required = now + max(block_allowance_ns(specs), upper)
             extra = shortfall_seconds(required, parent_deadline(required))
             if extra or extra_bytes:
-                print(json.dumps(dict(status="whole-block-deferred", block=specs[0]["block"],
-                                      minimum_additional_seconds=extra, additional_free_bytes=extra_bytes)), flush=True)
+                deferred = dict(status="whole-block-deferred", block=block_id, session=session,
+                                minimum_additional_seconds=extra, additional_free_bytes=extra_bytes)
+                if "PRIMA_PAIRED_BLOCK_UPPER_NS" in os.environ:
+                    durable_json(out / "executions" / f"{session}.deferred", deferred)
+                print(json.dumps(deferred), flush=True)
                 raise SystemExit(3)
-            require(disk_usage(out).free >= registration["execution"]["minimum_output_free_bytes"],
-                    "paired study output volume fell below its approved headroom before the next block")
         block, _ = block_and_cell(out, specs[0])
         cells = {}
         for spec in specs:
