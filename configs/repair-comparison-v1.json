@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "baseline": "7894d15f037e1d9488a129bd45c9be58f893c121",
+  "retained_manifest_sha256": "5fcc77b704899d2d7c48ddf9a9acf7be8e7cfbdfa152072d9ec0345bf0745b00",
+  "cases": [
+    "supported",
+    "abstain",
+    "bad-span",
+    "repair",
+    "duplicate"
+  ],
+  "approved": [
+    true,
+    false,
+    false,
+    true,
+    true
+  ],
+  "caps": {
+    "work": 100,
+    "applications": 12,
+    "verifications": 30,
+    "primitives": 50,
+    "bytes": 120000
+  },
+  "batches": 9,
+  "cycles": 200,
+  "protocol": "One untimed warmup then nine fixed-order batches. Single-threaded native recheck with deterministic string containment, no inference. One separate tracemalloc cycle. Require identical inputs, library, probe, output and charges. Report median and range. Reject any speedup with changed output.",
+  "retained": "Keep all original cells, stress levels 0 through 5, controls, seeds, models, precision, caps, schedules, deadlines, scoring rules and denominators. Historical only. No new outcome credited from synthetic checks.",
+  "regression": "Run test_certificate, test_packing_candidates and test_benchmarks against the original controls. Preserve the unsafe authority comparison. Require zero unsupported guarded releases and positive safe cases. Deadline equality is late."
+}
