@@ -99,6 +99,7 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
                         require(hash_json(run_plan) == grant["operation_sha256"],
                                 "named operation differs from the approved operation")
                     result, actual, timing = terminal_result(root, work_dir, unit, terminal["returncode"], {
+                        "execution_contract": plan.get("execution_contract", 1),
                         "TrustedDigest": ledger.attempts.get(starts[attempt]["resume_from"], {}).get("evidence_sha256")
                     })
                     require((result, actual, timing) == ("complete", receipt, elapsed),

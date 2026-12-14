@@ -365,6 +365,57 @@ def test_plausible_manifests_cannot_replace_scientific_work(omit_pilot):
     assert any(gate.startswith("qualification:B02:") for gate in plan["gates"])
 
 
+def test_correct_digest_cannot_approve_invented_beir_work():
+    public, registration, inputs = full_inputs()
+    inputs["synthetic"] = False
+    for side, host in inputs["profiles"].items():
+        host.update(start_utc="2030-01-01T00:00:00+00:00", stop_utc="2031-01-01T00:00:00+00:00",
+                    **{f"{field}_sha256": hash_json([side, field])
+                       for field in ("profile", "campaign_host", "authorization")})
+    units, _, _ = inventory(project_root(), inputs["study"], paired_contract(public, registration), split_paired=True)
+    paired_owners = iter(SIDES)
+    for label, detail in inputs["work"].items():
+        if not units[label]["replicated"]:
+            detail["eligible"] = [next(paired_owners) if "component" in units[label]["coordinates"] else "A"]
+        detail.update({field + "_sha256": hash_json([label, field])
+                       for field in ("measurement", "dataset", "protocol", "schedule", "operation")})
+        for measured in detail["costs"].values():
+            measured["reservation_ms"] = 100
+        if label == "qualification:B02" or label.startswith(
+                (f"qualification:{campaign.STRESS}:", f"qualification:{campaign.PAIRED_REHEARSAL}")):
+            arms = range(21) if label == "qualification:B02" else detail["covers"]["arm"]
+            count = 1 if campaign.PAIRED_REHEARSAL in label else 3
+            detail["cells"] = [dict(id=hash_json([label, arm]), arm=str(arm), offers=[
+                dict(id=hash_json([label, arm, n]), occurrence=n, stratum="fixture") for n in range(count)])
+                for arm in arms]
+    plan = build(project_root(), inputs, public=public, registration=registration, trusted_inputs=hash_json(inputs))
+    assert plan["input_pin_verified"]
+    assert plan["feasibility"]["status"] == "MISSING_INPUTS", plan["gates"]
+    assert sum("18 projections" in gate for gate in plan["gates"]) == 6
+    assert sum("missing index asset" in gate for gate in plan["gates"]) == 6
+
+
+def test_sweep_rosters_bind_all_arms_and_disjoint_protocols():
+    from prima_act.benchmarks.components import beir_arms, beir_timing_order
+    from prima_act.benchmarks.split_inventory import sweep_cells
+
+    seen = set()
+    arms = beir_arms("counterbalanced-v2")
+    for protocol in campaign.BEIR_SWEEP_CAPS:
+        for corpus in campaign.BEIR_SWEEP_OFFERS:
+            cells = sweep_cells(dict(corpus=corpus, timing_protocol=protocol))
+            assert len(cells) == 27 * len(arms)
+            for index in range(18):
+                selected = [cell for cell in cells if cell["index"] == index]
+                order = beir_timing_order(arms, index // 2, "counterbalanced-v2") if index % 2 == 0 else []
+                assert [cell["arm"] for cell in selected] == list(arms) + order
+                for cell in selected:
+                    assert cell["seed"] == arms[cell["arm"]][1]
+                    offer, = cell["offers"]
+                    assert offer["id"] not in seen
+                    seen.add(offer["id"])
+
+
 def test_phase_b_checks_actual_local_a_pin_and_assigned_route_results(tmp_path):
     public, registration, inputs = full_inputs()
     plan = build(project_root(), inputs, public=public, registration=registration)

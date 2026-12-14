@@ -2,7 +2,7 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 6. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 7. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
 

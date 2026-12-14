@@ -14,7 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 6
+EXECUTION_CONTRACT = 7
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -168,6 +168,29 @@ def inventory(root, study, paired=None, *, split_paired=False, configured=None):
                                   for row in coverage],
                               phases=finals["phases"], operations=finals["protected_operations"],
                               paired_missing_fields=finals["paired_operation"]["missing_fields"])
+
+
+def sweep_cells(coordinates):
+    """A query is identified by its ordinal within the independently pinned sorted train roster."""
+    from .components import beir_arms, beir_timing_order
+
+    corpus, protocol = coordinates["corpus"], coordinates["timing_protocol"]
+    roster = campaign.BEIR_SWEEP_OFFERS[corpus]
+    profile = "counterbalanced-v2"
+    arms = beir_arms(profile)
+    require(corpus in campaign.BEIR_SWEEP_CAPS[protocol] and roster["projected"] == 2 * roster["timed"] == 18,
+            "unreviewed timing protocol")
+    cells = []
+    for index in range(roster["projected"]):
+        query = hash_json([corpus, roster["roster_sha256"], index])
+        live = beir_timing_order(arms, index // 2, profile) if index % 2 == 0 else []
+        for stage, order in (("projection", list(arms)), ("timed", live)):
+            for position, arm in enumerate(order):
+                seed = arms[arm][1]
+                identity = hash_json([campaign.BEIR_SWEEP, protocol, query, stage, arm, seed, position])
+                cells.append(dict(id=identity, index=index, arm=arm, seed=seed, order=position,
+                                  offers=[dict(id=hash_json([identity, query]), occurrence=0, stratum=stage)]))
+    return cells
 
 
 def asset_closure(assets):
@@ -328,9 +351,22 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
         for key in keys:
             active[key]["ownership_id"] = owner_key
     paired_keys = [key for key, row in active.items() if "component" in row["coordinates"]]
-    result = solve(active, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
-                   stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else ())
     gates = []
+    priced = active.copy()
+    if not synthetic:
+        for key, row in active.items():
+            if row["route"] != campaign.BEIR_SWEEP:
+                continue
+            expected = sweep_cells(row["coordinates"])
+            if row["cells"] != expected or row["manifest"].get("schedule_sha256") != hash_json(expected):
+                gates.append(f"{row['label']}: expected 18 projections and nine timed queries across the registered arms")
+                priced[key] = row | dict(cell_count=None)
+            kinds = {assets[asset]["kind"] for asset in row["assets"] or ()}
+            for kind in sorted({"public-data", "model", "index"} - kinds):
+                gates.append(f"{row['label']}: missing {kind} asset")
+                priced[key] = priced[key] | dict(assets=None)
+    result = solve(priced, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
+                   stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else ())
     if synthetic:
         gates.append("synthetic evidence")
     if paired is None:

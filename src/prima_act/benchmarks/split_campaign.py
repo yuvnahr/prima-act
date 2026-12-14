@@ -769,6 +769,13 @@ def terminal_result(root, out, unit, code, child):
             verified = campaign.verify_qualification(root, out, evidence)
             row = next(row for row in verified["rows"] if row["route"] == unit["route"])
             if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
+                if unit["route"] == campaign.BEIR_SWEEP and child.get("execution_contract", EXECUTION_CONTRACT) >= 7:
+                    from .split_inventory import sweep_cells
+
+                    coords, variant = unit["coordinates"], row["tested_variant"]
+                    require(variant["corpora"] == [coords["corpus"]] and variant["protocol"] == coords["timing_protocol"]
+                            and variant["projected"] == 18 and variant["timed"] == 9
+                            and unit["cells"] == sweep_cells(coords), "verified sweep differs from the assigned roster")
                 return "complete", evidence, elapsed
             if (code == 3 and previous is None and record.get("qualification") and verified["state"] == "incomplete"
                     and row["status"] in {"BLOCKED", "NOT_RUN", "OMITTED_BUDGET"}
