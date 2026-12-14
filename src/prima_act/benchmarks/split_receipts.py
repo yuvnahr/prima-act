@@ -89,19 +89,43 @@ def decision_scope(plan, ledger, initial, candidate=None, *, retained_head=None)
     decisions = []
     eligibility = calibration = reports = None
     completed = {}
+    directories = {}
+    runs = {}
+    spent = 0
+    pending = {}
     history = ledger.history
     if candidate is not None:
-        history = [*history, dict(kind="decision", prior=ledger.head, decision=candidate)]
+        event = (dict(kind="retry", approval=candidate) if candidate["kind"] == "split-retry"
+                 else dict(kind="decision", decision=candidate))
+        history = [*history, event | dict(prior=ledger.head)]
     for event in history:
         if retained_head is not None and event["prior"] == retained_head:
             break
         if event["kind"] == "start":
             terms = operations.get(event["work"])
+            retry = pending.pop(event["work"], None)
             require(terms and event["budget_ms"] <= terms["max_seconds"] * 1000
+                    and event.get("retry_from") == retry
                     and event.get("scope_sha256") == hash_json(terms),
                     "reservation outside the approved operation scope")
-        elif event["kind"] == "terminal" and event["state"] == "complete":
-            completed[event["work"]] = event["evidence_sha256"]
+            runs[event["attempt"]] = (directories.get(event["work"], event["work"]), terms)
+        elif event["kind"] == "terminal":
+            spent += event["charged_ms"]
+            if event["state"] == "complete":
+                completed[event["work"]] = event["evidence_sha256"]
+        elif event["kind"] == "retry":
+            approval = event["approval"]
+            key = approval["work"]
+            grant = approval["grant"]
+            check_operations(plan, side, {key: grant})
+            require(plan.get("execution_contract", 1) >= 5
+                    and approval["approver"] not in {binding(plan, name)["host"] for name in SIDES}
+                    and plan["units"][key]["route"] and key in operations and key not in pending
+                    and approval["remaining_ms"] == profile["reservation_ms"] - spent >= grant["max_seconds"] * 1000,
+                    "retry changes ownership or exceeds remaining cumulative reservation")
+            operations[key] = grant
+            pending[key] = approval["attempt"]
+            directories[key] = retry_directory(key, approval["attempt"])
         elif event["kind"] == "decision":
             row = event["decision"]
             stage = row["kind"]
@@ -165,13 +189,19 @@ def decision_scope(plan, ledger, initial, candidate=None, *, retained_head=None)
                         and plan["approval_references"].get("confirmation")),
                         "operation outside the approved decision phase")
                     if owner == side:
-                        require(key not in operations or stage == "renewal"
+                        require(key not in operations or stage == "renewal" and key not in pending
                                 and operations[key]["operation_sha256"] == additions[key]["operation_sha256"],
                                 "decision replays or changes an approved operation")
                         operations[key] = additions[key]
             decisions.append(hash_json(row))
     return dict(operations=operations, profile=profile, eligibility=eligibility, calibration=calibration,
-                reports=reports, decisions=decisions)
+                reports=reports, decisions=decisions, directories=directories, pending=pending, runs=runs)
+
+
+def retry_directory(key, attempt):
+    require(pin(key) and len(attempt) == 32 and all(char in "0123456789abcdef" for char in attempt),
+            "invalid retry directory binding")
+    return f"{key}.retry-{attempt}"
 
 
 class Reservations:
@@ -218,10 +248,23 @@ class Reservations:
                 and event["identity"] == self.identity, "reservation chain has a fork or a different plan or host")
         if not self.length:
             require(event == self.genesis(self.identity), "invalid reservation genesis")
-        elif event["kind"] == "decision":
-            require(event.keys() == {"schema", "sequence", "prior", "identity", "kind", "decision"}
+        elif event["kind"] in {"decision", "retry"}:
+            field = "decision" if event["kind"] == "decision" else "approval"
+            require(event.keys() == {"schema", "sequence", "prior", "identity", "kind", field}
                     and not any(row["kind"] == "start" for row in self.latest.values()),
                     "cannot change scope during an active reservation")
+            if field == "approval":
+                approval = event[field]
+                prior = self.latest.get(approval["work"])
+                require(approval.keys() == {"schema", "kind", "identity", "head_sha256", "work", "attempt",
+                                            "evidence_sha256", "remaining_ms", "grant", "approver"}
+                        and approval["schema"] == 1 and approval["kind"] == "split-retry"
+                        and approval["identity"] == self.identity and approval["head_sha256"] == self.head
+                        and pin(approval["approver"]) and approval["approver"] != self.identity["host"]
+                        and prior and prior["state"] == "deferred" and prior["returncode"] == 3
+                        and pin(prior["evidence_sha256"]) and prior["evidence_sha256"] == approval["evidence_sha256"]
+                        and prior["attempt"] == approval["attempt"] and uint(approval["remaining_ms"])
+                        and not self.retry_pending(approval["work"]), "stale or invalid deferred retry approval")
         else:
             kind, key, attempt = (event[field] for field in ("kind", "work", "attempt"))
             require(kind in {"start", "terminal"} and pin(key) and isinstance(attempt, str)
@@ -231,8 +274,10 @@ class Reservations:
                 require(attempt not in self.attempts and not any(row["kind"] == "start" for row in self.latest.values())
                         and uint(event["budget_ms"]) and event["budget_ms"] > 0
                         and all(pin(dep) and pin(proof) for dep, proof in event.get("prerequisites", {}).items())
-                        and (prior is None and event["resume_from"] is None or prior is not None
-                             and prior["state"] == "interrupted" and event["resume_from"] == prior["attempt"]),
+                        and (prior is None and event["resume_from"] is None or prior is not None and (
+                             prior["state"] == "interrupted" and event["resume_from"] == prior["attempt"]
+                             or prior["state"] == "deferred" and event["resume_from"] is None
+                             and event.get("retry_from") == prior["attempt"] and self.retry_pending(key))),
                         "duplicate reservation, overlapping work, or unauthorized restart")
             else:
                 start = self.latest.get(key)
@@ -262,7 +307,7 @@ class Reservations:
         except OSError:
             self.history.pop()
             self.head, self.length = event["prior"], event["sequence"]
-            if kind == "decision":
+            if kind in {"decision", "retry"}:
                 raise
             if prior is None:
                 del self.latest[event["work"]]
@@ -276,11 +321,17 @@ class Reservations:
             raise
         return event
 
+    def retry_pending(self, key):
+        return next((row["kind"] == "retry" for row in reversed(self.history)
+                     if row.get("work") == key or row.get("approval", {}).get("work") == key), False)
+
     def start(self, key, seconds, resume, *, prerequisites=None, checkpoint=None, scope=None):
         prior = self.latest.get(key)
         require(not resume or prior and prior["kind"] == "terminal" and prior["state"] == "interrupted",
                 "resume needs a verified interrupted reservation")
         extra = {}
+        if self.retry_pending(key):
+            extra["retry_from"] = prior["attempt"]
         if scope is not None:
             extra["scope_sha256"] = hash_json(scope)
         if checkpoint is not None:

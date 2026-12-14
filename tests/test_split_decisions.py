@@ -1,8 +1,11 @@
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
 
 import pytest
 
-from prima_act.benchmarks import campaign, split_campaign
+from prima_act.benchmarks import campaign, campaign_watchdog, split_campaign
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.named_custody import path_pin
 from prima_act.benchmarks.split_inventory import hash_json
@@ -14,9 +17,16 @@ from test_split_display import small_plan, WORK
 
 
 @pytest.mark.parametrize("order", ["AB", "BA"])
-def test_staged_allocation_keeps_both_histories(tmp_path, order):
+def test_staged_allocation_keeps_both_histories(tmp_path, order, monkeypatch):
     root = project_root()
     now = datetime.now(timezone.utc)
+    settings = tmp_path / "updated.json"
+    write_json(settings, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat()))
+    monkeypatch.setattr(split_campaign, "verify_host", lambda *_: None)
+    if os.name != "nt":
+        monkeypatch.setattr(split_campaign, "gpu_lock", lambda *_: nullcontext())
+    ticks = iter(range(0, 1000, 80))
+    monkeypatch.setattr("prima_act.benchmarks.split_receipts.time_ns", lambda: next(ticks) * campaign.NS)
     plan = small_plan(now)
     pilot = plan["units"][WORK]
     pilot.update(route="B03", label="qualification:B03")
@@ -32,8 +42,12 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order):
     plan.update(paired={"registration_sha256": hash_json("registration")}, inventory={"roster_sha256": hash_json("roster")})
     for side, profile in plan["profiles"].items():
         profile["campaign_host_sha256"] = hash_json(["installation", side])
+        plan["feasibility"]["forecast"]["hosts"][side]["queue"].append(
+            dict(id=calibration if side == "A" else capture, start_ms=9000, end_ms=10000))
     plan.pop("digest")
     plan["digest"] = hash_json(plan)
+    catalog = tmp_path / "split.json"
+    write_json(catalog, plan)
     hosts = {side: binding(plan, side)["host"] for side in "AB"}
     allocation = dict(schema=2, kind="custodian-split-allocation", plan=plan["digest"], hosts=hosts,
                       owners=plan["feasibility"]["assignments"], approver=hash_json("custodian"),
@@ -61,33 +75,23 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order):
         assert pin is None
         initialize_reservations(custody, out, identities[side], genesis)
 
-    def execute(side, key, named=None, peer=None):
+    def execute(side, key, named, peer=None):
         local = locals_by_side[side]
         base, custody, operations, accepted = split_campaign.approval_path(local, plan, side)
         ledger = Reservations(custody, identities[side], local["head_sha256"])
         unit = plan["units"][key]
         deps = split_campaign.require_dependencies(plan, local, side, unit, ledger, peer)
-        if named:
-            deps[eligibility] = accepted
+        deps[eligibility] = accepted
         start = ledger.start(key, 90, False, prerequisites=deps, scope=operations[key])
-        run = base / key
-        if named:
-            run.mkdir(parents=True)
-            write_json(run / "plan.json", named)
-            write_json(run / "status.json", named | dict(plan_sha256=hash_json(named), exit_code=0, elapsed_ns=1,
-                       state="measured-awaiting-independent-audit", resources={"remaining_job_processes": 0},
-                       budget_seconds=90, evidence={}))
-            code = 0
-        else:
-            def race(*args, usage, **kwargs):
-                (run / "B03").mkdir()
-                write_json(run / "B03/receipt.json", dict(matrix_conditions=270, controls=9, stress={"offered": 2048}))
-                usage["remaining_job_processes"] = 0
-                return 0
-
-            code = campaign.qualify(0, root, run, {}, 90, routes=["B03"], clock=lambda: 0, launch=race)
+        run = base / local["_scope"]["directories"].get(key, key)
+        run.mkdir(parents=True)
+        write_json(run / "plan.json", named)
+        write_json(run / "status.json", named | dict(plan_sha256=hash_json(named), exit_code=0, elapsed_ns=1,
+                   state="measured-awaiting-independent-audit", resources={"remaining_job_processes": 0},
+                   budget_seconds=90, evidence={}))
+        code = 0
         status = file_hash(run / "status.json")
-        folder = base / f"{key}.watchdog"
+        folder = run.with_name(run.name + ".watchdog")
         folder.mkdir()
         write_json(folder / "fixture.json", dict(status_sha256=status, state="exited", exit_code=code, budget_seconds=90,
                    elapsed_ns=1_000_000, process_tree={"remaining_job_processes": 0}))
@@ -98,7 +102,95 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order):
         return status
 
     for side in order:
-        status = execute(side, WORK)
+        local = locals_by_side[side]
+        out, custody, operations, _ = split_campaign.approval_path(local, plan, side)
+        ledger = Reservations(custody, identities[side], local["head_sha256"])
+        prior = ledger.start(WORK, 90, False, scope=operations[WORK])
+        run = out / WORK
+        code = campaign.qualify(0, root, run, {}, 90, routes=["B03"], clock=lambda: 70 * campaign.NS,
+                                launch=lambda *_a, **_kw: pytest.fail("deferred unit exposed work"))
+        proof = dict(status_sha256=file_hash(run / "status.json"), state="exited", exit_code=code, budget_seconds=90,
+                     elapsed_ns=70 * campaign.NS, process_tree={"remaining_job_processes": 0},
+                     qualification=dict(previous_sha256=None, prior_elapsed_ns=0, original_budget_seconds=90))
+        watchdog = out / f"{WORK}.watchdog"
+        watchdog.mkdir()
+        write_json(watchdog / "fixture.json", proof)
+        deferred = split_campaign.terminal_result(root, run, pilot, code, {})
+        assert deferred == ("deferred", proof["status_sha256"], 70000)
+        ledger.append("terminal", work=WORK, attempt=prior["attempt"], state="deferred", budget_ms=90000,
+                      charged_ms=70000, elapsed_ms=70000, returncode=code, evidence_sha256=deferred[1])
+        local["head_sha256"] = ledger.head
+        with pytest.raises(ValueError, match="unauthorized restart"):
+            ledger.start(WORK, 90, False)
+        fresh = out / f"{WORK}.retry-{prior['attempt']}"
+        preview = campaign.qualification_plan(root, fresh, {}, 90, ["B03"])
+        command = next(row["command"] for row in preview["rows"] if row["route"] == "B03")
+        retry = dict(schema=1, kind="split-retry", identity=identities[side], head_sha256=ledger.head,
+                     work=WORK, attempt=prior["attempt"], evidence_sha256=deferred[1],
+                     remaining_ms=230000, grant=grant(command) | {"config_sha256": split_campaign.config_digest(settings)},
+                     approver=hash_json("custodian"))
+
+        def authorize(record):
+            path = tmp_path / f"retry-{hash_json(record)}.json"
+            if not path.exists():
+                write_json(path, record)
+            result = tmp_path / f"retry-output-{side}.json"
+            split_campaign.authorize_retry(root, plan, side, WORK, local,
+                                           dict(Bundle=path, TrustedDigest=file_hash(path), Destination=result))
+            local["head_sha256"] = read_json(result.read_bytes())["head_sha256"]
+
+        with pytest.raises(ValueError, match="remaining cumulative"):
+            authorize(retry | dict(remaining_ms=300000))
+        with pytest.raises(ValueError, match="stale"):
+            authorize(retry | dict(head_sha256=hash_json("stale head")))
+        with pytest.raises(ValueError, match="remaining cumulative"):
+            authorize(retry | dict(grant=retry["grant"] | dict(max_seconds=231)))
+        (run / "unexpected-exposure").touch()
+        with pytest.raises(ValueError, match="zero-exposure"):
+            authorize(retry)
+        (run / "unexpected-exposure").unlink()
+        side_config = tmp_path / f"{side}-config.json"
+
+        def queue(label):
+            config = {name: value for name, value in local.items() if not name.startswith("_")}
+            split_campaign.replace(side_config, config | dict(schema=1, binding=binding(plan, side)))
+            destination = tmp_path / f"{side}-{label}.json"
+            args = dict(Mode="Run", Config=str(settings), BudgetSeconds=100, ProgressMode="Off",
+                        SplitPlan=str(catalog), SplitDigest=plan["digest"], SideConfig=str(side_config),
+                        Destination=str(destination))
+            assert split_campaign.dispatch(root, None, side, args) == 3
+            return read_json(destination.read_bytes())
+
+        assert "AuthorizeRetry" in queue("waiting")["next_command"]
+        authorize(retry)
+        with pytest.raises(ValueError, match="remaining cumulative|stale"):
+            authorize(retry)
+
+        def race(*args, usage, **kwargs):
+            (fresh / "B03").mkdir()
+            write_json(fresh / "B03/receipt.json", dict(matrix_conditions=270, controls=9, stress={"offered": 2048}))
+            usage["remaining_job_processes"] = 0
+            return 0
+
+        def controller(argv, *_args, usage, **_kwargs):
+            usage["remaining_job_processes"] = 0
+            return campaign.qualify(0, root, fresh, {}, 90, routes=["B03"], clock=lambda: 0, launch=race,
+                                    watchdog=read_json(Path(argv[-1]).read_bytes()))
+
+        def launcher(_root, _shell, child, *_args, **_kwargs):
+            assert child["Mode"] == "Run" and child["Route"] == ["B03"]
+            return campaign_watchdog.supervise_qualification([], fresh, 0, 90, clock=lambda: 1_000_000)
+
+        monkeypatch.setattr(campaign_watchdog, "run_owned", controller)
+        monkeypatch.setattr(split_campaign, "original", launcher)
+        next_job = queue("retried")
+        assert next_job["next_work"] == (calibration if side == "A" else capture)
+        assert "independently retain" in next_job["waiting"][0]
+        ledger = Reservations(custody, identities[side], local["head_sha256"], observe=True)
+        local["head_sha256"] = ledger.head
+        assert ledger.latest[WORK]["state"] == "complete"
+        status = ledger.latest[WORK]["evidence_sha256"]
+        assert file_hash(run / "status.json") == deferred[1] and file_hash(fresh / "status.json") == status
         identity = plan["source"] | dict(host_sha256=plan["profiles"][side]["campaign_host_sha256"])
         a = dict(phase="A", state="local-build-reproduced", compact_release_sha256=campaign.RELEASE_PIN,
                  native_library_sha256=hash_json("library"), requirements_dev_sha256=hash_json("requirements"),
@@ -196,7 +288,7 @@ def test_staged_allocation_keeps_both_histories(tmp_path, order):
         assert manifests[side]["allocation_sha256"] == original and len(manifests[side]["decisions"]) == 4
     pins = {name: file_hash(path) for name, path in paths.items()}
     combined = reconcile(plan, paths, pins, verified=manifests)
-    assert all(row["charged_ms"] == 2 for row in combined["actual_hosts"].values())
+    assert all(row["charged_ms"] == 70002 for row in combined["actual_hosts"].values())
     with pytest.raises(ValueError, match="incompatible"):
         reconcile(plan, paths | {"A": peer_path}, pins | {"A": file_hash(peer_path)},
                   verified=manifests | {"A": read_json(peer_path.read_bytes())})

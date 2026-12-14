@@ -27,12 +27,12 @@ from .split_inventory import EXECUTION_CONTRACT, build, hash_json, load_plan, pi
 from .split_paired import CONTEXT, capture_key, capture_terms
 from .split_progress import CHANNEL, replace
 from .split_receipts import (Reservations, allocation, assigned, binding, canonical_work, decision_scope, initialize_reservations, pinned,
-                             reconcile, side_receipt)
+                             reconcile, retry_directory, side_receipt)
 
 
 LEGACY = {"Inventory", "Plan", "Request", "InitializeAnchor", "Run", "Status", "Stop", "Verify", "Resume",
           "CloseAndScore", "Export", "Reproduce", "Merge"}
-EXTRA = {"BuildSplit", "Prepare", "ApplyDecision", "ResolveOrphan", "SealSide", "Reconcile"}
+EXTRA = {"BuildSplit", "Prepare", "ApplyDecision", "AuthorizeRetry", "ResolveOrphan", "SealSide", "Reconcile"}
 PATHS = {"Config", "RunPath", "Destination", "Bundle", "ControllerPython", "SplitPlan", "SideConfig",
          "PeerReceipt", "SplitInputs", "PublicSchedule", "Registration", "CaptureClosure", "SessionPath", "ObservationPath",
          "CaptureArchive", "VerificationArchive", "Truth", "RestrictedDestination"}
@@ -409,6 +409,7 @@ def apply_decision(plan, side, local, args):
             and args.get("Bundle") and args.get("TrustedDigest") and len(args.get("SideHeadDigest", [])) == 2,
             "decision needs a current executable plan, pinned decision and both retained heads")
     decision = pinned(args["Bundle"], args["TrustedDigest"])
+    require(decision.get("kind") != "split-retry", "use AuthorizeRetry for a deferred attempt")
     require(hash_json(decision) == args["TrustedDigest"] and decision["heads"] == dict(zip(SIDES, args["SideHeadDigest"])),
             "decision uses stale independently retained heads")
     _, custody, _, _ = approval_path(local, plan, side)
@@ -508,7 +509,7 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
     require(not plan["gates"], "launch pending: " + ", ".join(plan["gates"]))
     out, custody, operations, eligibility_pin = approval_path(local, plan, side)
     require(key in operations, "waiting for an independently approved exact operation allocation")
-    plan_out = out / key
+    plan_out = out / local.get("_scope", {}).get("directories", {}).get(key, key)
     require(Path(child["RunPath"]) == plan_out and child.get("Config"), "set the exact allocated run path and private config")
     terms = operations[key]
     seconds = child.get("BudgetSeconds", campaign.FIVE_HOURS)
@@ -563,6 +564,10 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
         operation_sha, resources, required_ns = scoped_qualification(root, unit, settings, plan_out, seconds,
                                                                    preview_child, dispatch=True)
         scientific_pin = operation_sha
+        if plan_out != out / key:
+            scientific_pin = scoped_qualification(root, unit, settings, out / key, seconds, preview_child)
+            require(scientific_pin == next(grant["operation_sha256"] for directory, grant in
+                    local["_scope"]["runs"].values() if directory == key), "retry changes the original workload")
     else:
         require(unit["phase"] == "D", "no approved capture adapter")
         context = paired_context(plan, side, args)
@@ -631,6 +636,11 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                 "requested dispatch and shutdown exceed this account's authorized wall or spend")
         resume = args["Mode"] == "Resume"
         prior = ledger.latest.get(key)
+        if ledger.retry_pending(key):
+            directory, prior_grant = local["_scope"]["runs"][prior["attempt"]]
+            verify_deferral(root, out / directory, unit, prior, prior_grant)
+            require(not resume and not plan_out.exists() and not plan_out.with_name(plan_out.name + ".watchdog").exists(),
+                    "approved retry requires Run with fresh output and watchdog paths")
         require(not resume or prior and prior["evidence_sha256"] and prior["evidence_sha256"] == child.get("TrustedDigest"),
                 "resume requires the independently retained prior watchdog or execution checkpoint")
         require_storage(storage_volumes(locations, output_floor=floor))
@@ -707,7 +717,11 @@ def terminal_result(root, out, unit, code, child):
             row = next(row for row in verified["rows"] if row["route"] == unit["route"])
             if row["status"] in campaign.REAL_QUALIFICATION | {"FIXTURE_ONLY", "NEGATIVE_GATE_ONLY"}:
                 return "complete", evidence, elapsed
-            if code == 3 and row["status"] in {"BLOCKED", "NOT_RUN", "OMITTED_BUDGET"} and "resources" not in row:
+            if (code == 3 and previous is None and record.get("qualification") and verified["state"] == "incomplete"
+                    and row["status"] in {"BLOCKED", "NOT_RUN", "OMITTED_BUDGET"}
+                    and all(not ({"resources", "exit_code", "receipt", "elapsed_ns"} & item.keys())
+                            for item in verified["rows"])
+                    and all(path.name in {"status.json", "plan.json", "study.lock"} for path in out.iterdir())):
                 return "deferred", evidence, elapsed
         elif unit["operation"] and evidence and code in {0, 3}:
             terminal = approved_campaign.verify(out, unit["phase"], evidence, require_watchdog=True)
@@ -767,6 +781,40 @@ def paired_attempts(out, anchor, ledger, key, code=None):
                 "retained paired result or charge differs from verified attempt")
 
 
+def verify_deferral(root, run, unit, prior, grant):
+    require(prior.get("state") == "deferred" and prior.get("returncode") == 3
+            and prior.get("elapsed_ms") is not None and pin(prior.get("evidence_sha256"))
+            and terminal_result(root, run, unit, 3, {}) == ("deferred", prior["evidence_sha256"], prior["elapsed_ms"]),
+            "retry needs audited zero-exposure evidence and cleanup")
+    rows = read_json((run / "plan.json").read_bytes())["rows"]
+    commands = [row["command"] for row in rows if row["route"] == unit["route"]]
+    require(len(commands) == 1 and hash_json(commands[0]) == grant["operation_sha256"],
+            "deferred operation differs from its original grant")
+
+
+def authorize_retry(root, plan, side, key, local, args):
+    unit = owned(plan, side, key)
+    require(unit["route"] and plan.get("execution_contract") == EXECUTION_CONTRACT and not plan["gates"]
+            and args.get("Bundle") and args.get("TrustedDigest"), "retry needs a pinned independent qualification grant")
+    approval = pinned(args["Bundle"], args["TrustedDigest"])
+    require(approval["kind"] == "split-retry" and approval["work"] == key
+            and hash_json(approval) == args["TrustedDigest"], "retry approval has different work or encoding")
+    out, custody, operations, _ = approval_path(local, plan, side)
+    identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
+    with study_lock(custody):
+        ledger = Reservations(custody, identity, local["head_sha256"])
+        initial, _ = allocation(plan, local_path(local, "allocation"), local["allocation_sha256"], side)
+        scope = decision_scope(plan, ledger, initial["operations"], approval)
+        run = out / local["_scope"]["directories"].get(key, key)
+        verify_deferral(root, run, unit, ledger.latest.get(key, {}), operations[key])
+        fresh = out / scope["directories"][key]
+        require(not fresh.exists() and not fresh.with_name(fresh.name + ".watchdog").exists(),
+                "retry needs a fresh output path")
+        ledger.append("retry", approval=approval)
+        return emit(dict(state="retry-authorized", work=key, head_sha256=ledger.head, directory=fresh.name),
+                    args.get("Destination"))
+
+
 def resolve_orphan(root, plan, side, key, local, args):
     unit = owned(plan, side, key)
     require(plan.get("execution_contract") == EXECUTION_CONTRACT and args.get("Config") and args.get("Bundle")
@@ -775,7 +823,8 @@ def resolve_orphan(root, plan, side, key, local, args):
     require(key in operations and config_digest(args["Config"]) == operations[key]["config_sha256"],
             "orphan resolution cannot change the original allocated inputs")
     verify_host(root, plan, side, local, args["Config"])
-    require(Path(args["RunPath"]).resolve() == out / key, "orphan resolution applies only to the allocated side work directory")
+    run = out / local["_scope"]["directories"].get(key, key)
+    require(Path(args["RunPath"]).resolve() == run, "orphan resolution applies only to the allocated side work directory")
     decision = pinned(args["Bundle"], args["TrustedDigest"])
     identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
     with gpu_lock(identity["host"]), study_lock(custody):
@@ -785,7 +834,7 @@ def resolve_orphan(root, plan, side, key, local, args):
                 binding=binding(plan, side), work=key, attempt=start["attempt"], head_sha256=ledger.head,
                 watchdog_sha256=decision.get("watchdog_sha256")) and pin(decision.get("watchdog_sha256")),
                 "orphan decision does not bind the active attempt and current independent head")
-        watchdog = [path for path in (out / f"{key}.watchdog").glob("*.json")
+        watchdog = [path for path in run.with_name(run.name + ".watchdog").glob("*.json")
                     if not path.is_symlink() and not path.is_junction() and file_hash(path) == decision["watchdog_sha256"]]
         require(len(watchdog) == 1, "orphan cleanup lacks its independently retained original watchdog")
         proof = pinned(watchdog[0], decision["watchdog_sha256"])
@@ -801,7 +850,7 @@ def resolve_orphan(root, plan, side, key, local, args):
             require(details["watchdog_sha256"] == decision["watchdog_sha256"]
                     and details["inner_head"] == report["head_sha256"], "orphan paired checkpoint mismatch")
         else:
-            state, evidence, elapsed = terminal_result(root, out / key, unit, code, {
+            state, evidence, elapsed = terminal_result(root, run, unit, code, {
                 "TrustedDigest": proof.get("qualification", {}).get("previous_sha256")
             })
         require(elapsed is not None, "cleanup does not match the original bounded attempt")
@@ -939,7 +988,8 @@ def run_queue(root, powershell, side, args, plan, local, started):
             if ledger.head != local["head_sha256"]:
                 waiting = ["custodian must independently retain the current side head and update the side config"]
                 break
-            incomplete = {key: row for key, row in ledger.latest.items() if row.get("state") != "complete"}
+            incomplete = {key: row for key, row in ledger.latest.items()
+                          if row.get("state") != "complete" and not ledger.retry_pending(key)}
             if resume:
                 eligible = [key for key, row in incomplete.items() if key in pending and row.get("state") == "interrupted"
                             and row.get("evidence_sha256") == args.get("TrustedDigest") and args.get("TrustedDigest")]
@@ -949,7 +999,10 @@ def run_queue(root, powershell, side, args, plan, local, started):
                 pending = eligible
                 next_key = pending[0]
             elif incomplete:
-                waiting = ["reconcile the incomplete or unresolved local attempt before advancing this queue"]
+                next_key = next(iter(incomplete))
+                issue = incomplete[next_key].get("state", "orphaned")
+                waiting = ["verified deferral needs an independently pinned fresh retry grant" if issue == "deferred"
+                           else f"{issue} attempt requires its own recovery before queue dispatch"]
                 break
             remaining = (end - monotonic_ns()) // NS
             if remaining < 1:
@@ -986,18 +1039,30 @@ def run_queue(root, powershell, side, args, plan, local, started):
             }}
             if unit["route"]:
                 selected.pop("Phase", None)
-            selected.update(WorkId=key, RunPath=str(out / key), BudgetSeconds=seconds)
+            directory = local["_scope"]["directories"].get(key, key)
+            selected.update(WorkId=key, RunPath=str(out / directory), BudgetSeconds=seconds)
             last_code = dispatch(root, powershell, side, selected)
             if resume or last_code not in {0, 3}:
                 return last_code
             # Only an external actor can update the independent pin between dispatches.
             local = local_config(args["SideConfig"], plan, side)
+            _, _, operations, _ = approval_path(local, plan, side)
     view = timetable(plan, side, ledger.latest if ledger else None)
+    directory = local.get("_scope", {}).get("directories", {}).get(next_key, next_key)
     command = (f".\\Run-PrimaAct-{side}.ps1 @common -Mode {args['Mode']} -WorkId {next_key} "
-               f"-RunPath (Join-Path $runRoot '{next_key}') -Config $operatorConfig -BudgetSeconds $approvedSeconds"
+               f"-RunPath (Join-Path $runRoot '{directory}') -Config $operatorConfig -BudgetSeconds $approvedSeconds"
                if next_key else None)
-    if resume and command:
-        command += " -TrustedDigest $watchdogPin"
+    if command:
+        row = ledger.latest.get(next_key)
+        if row and row.get("state") == "deferred" and not ledger.retry_pending(next_key):
+            command = (f".\\Run-PrimaAct-{side}.ps1 @common -Mode AuthorizeRetry -WorkId {next_key} "
+                       "-Bundle $retryDecision -TrustedDigest $retryDigest")
+        elif row and row.get("state") == "interrupted":
+            command = command.replace("-Mode Run ", "-Mode Resume ") + " -TrustedDigest $watchdogPin"
+        elif row and not ledger.retry_pending(next_key):
+            command = None
+        if command and not units[next_key]["route"]:
+            command += " -EnableFinalMeasurement -PeerReceipt $peerCheckpoint"
     report = dict(binding=binding(plan, side), state="waiting", timetable=view, queue=queue,
                   head_sha256=ledger.head if ledger else None, waiting=waiting or ["scoped private config and exact authorization"],
                   next_work=next_key, next_command=command)
@@ -1178,6 +1243,9 @@ def dispatch(root, powershell, side, args):
     local = local_config(args.get("SideConfig"), plan, side)
     if mode == "ApplyDecision":
         return apply_decision(plan, side, local, args)
+    if mode == "AuthorizeRetry":
+        require(key, "select the exact deferred -WorkId")
+        return authorize_retry(root, plan, side, key, local, args)
     if mode == "ResolveOrphan":
         require(key, "select the exact orphaned -WorkId")
         return resolve_orphan(root, plan, side, key, local, args)
@@ -1222,7 +1290,17 @@ def dispatch(root, powershell, side, args):
     unit = owned(plan, side, key)
     child = legacy_arguments(plan, unit, args)
     if "RunPath" in child:
-        require(Path(child["RunPath"]).resolve() == local_path(local, "run_root") / key, "run path must be the selected side's work directory")
+        directory = key
+        if unit["route"] and local.get("allocation") and local.get("head_sha256"):
+            approval_path(local, plan, side)
+            directory = local.get("_scope", {}).get("directories", {}).get(key, key)
+            if mode == "Plan":
+                ledger, _ = observe_history(plan, side, local)
+                prior = ledger.latest.get(key, {}) if ledger else {}
+                if prior.get("state") == "deferred":
+                    directory = retry_directory(key, prior["attempt"])
+        require(Path(child["RunPath"]).resolve() == local_path(local, "run_root") / directory,
+                "run path must be the selected side's work directory")
     if mode == "Verify" and unit["label"] == "verify:B":
         require(child.get("Config"), "Phase B needs the local operator config")
         return verify_phase_b(root, plan, side, child, destination)

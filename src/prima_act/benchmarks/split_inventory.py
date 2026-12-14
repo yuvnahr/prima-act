@@ -14,7 +14,7 @@ from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDE
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 4
+EXECUTION_CONTRACT = 5
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}

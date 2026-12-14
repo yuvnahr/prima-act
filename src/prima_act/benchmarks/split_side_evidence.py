@@ -9,7 +9,7 @@ from .data import file_hash
 from .paired_study import study_lock
 from .research_archive import import_archive, write_archive
 from .split_inventory import hash_json, pin
-from .split_receipts import Reservations, assigned, binding, canonical_work, decision_scope, pinned
+from .split_receipts import Reservations, assigned, binding, canonical_work, decision_scope, pinned, retry_directory
 
 
 SCHEMA = 2
@@ -38,8 +38,8 @@ def paired_capture(plan, side, archive, pins, scratch, storage_bytes):
     return {index for index, spec in view if spec["key"] in keys}, package / "anchor"
 
 
-def project(root, plan, side, out, ledger, operations, phases, *, captured=None, byte_counts=None):
-    from .split_campaign import terminal_result
+def project(root, plan, side, out, ledger, operations, phases, *, captured=None, byte_counts=None, runs=None):
+    from .split_campaign import terminal_result, verify_deferral
     from .split_paired import capture_key
 
     byte_counts = byte_counts or {}
@@ -47,13 +47,17 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
     canonical = canonical_work(plan)
     starts = {row["attempt"]: row for row in ledger.history if row["kind"] == "start"}
     owned = assigned(plan, side)
-    require(all(row["work"] in owned and row["work"] in operations and not units[row["work"]]["alias"]
-                and row["budget_ms"] <= 1000 * operations[row["work"]]["max_seconds"] for row in starts.values()),
-                "reservation chain contains unallocated work or wall")
     evidence = {}
     component_key = capture_key(plan, side) if any("component" in units[key]["coordinates"] for key in owned) else None
     for start in starts.values():
         event = ledger.attempts[start["attempt"]]
+        work = start["work"]
+        require(work in owned and work in operations and not units[work]["alias"],
+                "reservation chain contains unallocated work")
+        directory, grant = runs[start["attempt"]] if runs is not None else (work, operations[work])
+        require(start["budget_ms"] <= 1000 * grant["max_seconds"], "reservation exceeds approved wall")
+        if plan.get("execution_contract", 1) >= 5 and event.get("state") == "deferred":
+            verify_deferral(root, out / directory, units[work], event, grant)
         if event["kind"] == "terminal" and event["state"] != "unresolved":
             require(event.get("elapsed_ms") is not None and start.get("started_ms") is not None,
                     "verified terminal attempt is missing actual timings")
@@ -77,7 +81,8 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
             elapsed = terminal.get("elapsed_ms") or 0
             ended = started + elapsed
             if state == "complete":
-                work_dir = out / work
+                directory, grant = runs[attempt] if runs is not None else (work, operations[work])
+                work_dir = out / directory
                 if component:
                     require(captured is not None and file_hash(work_dir / "measurement.json") == receipt,
                             "paired capture lacks its verified restricted archive and terminal seal")
@@ -86,11 +91,12 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
                     if unit["route"]:
                         route = next(row for row in run_plan["rows"] if row["route"] == unit["route"])
                         command_sha = hash_json(route["command"])
-                        reviewed = unit.get("manifest", {}).get("operation_sha256", command_sha)
-                        require(command_sha == operations[work]["operation_sha256"] == reviewed,
+                        original = hash_json([arg.replace(directory, work) for arg in route["command"]])
+                        reviewed = unit.get("manifest", {}).get("operation_sha256", original)
+                        require(command_sha == grant["operation_sha256"] and original == reviewed,
                                 "qualification command differs from the approved operation")
                     else:
-                        require(hash_json(run_plan) == operations[work]["operation_sha256"],
+                        require(hash_json(run_plan) == grant["operation_sha256"],
                                 "named operation differs from the approved operation")
                     result, actual, timing = terminal_result(root, work_dir, unit, terminal["returncode"], {
                         "TrustedDigest": ledger.attempts.get(starts[attempt]["resume_from"], {}).get("evidence_sha256")
@@ -139,9 +145,11 @@ def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, st
             ref["path"] == f"phase-{name}.json" for name, ref in phase_refs.items()), "invalid packaged phase references")
         phases.update({f"verify:{name}": phase_evidence(local, plan, side, name, references=phase_refs) for name in phase_refs})
     extra = {}
+    attempts = None
     if plan.get("execution_contract", 1) >= 4:
         scope = decision_scope(plan, ledger, side_terms["operations"])
         side_terms["operations"] = scope["operations"]
+        attempts = scope["runs"]
         extra["decisions"] = scope["decisions"]
         require("eligibility" not in declarations, "legacy eligibility cannot authorize a staged allocation")
         if scope["eligibility"]:
@@ -168,11 +176,20 @@ def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, st
             if "component" in plan["units"][key]["coordinates"]:
                 require(captured is not None, "paired reservations require the restricted capture archive")
                 paired_attempts(runs / key, anchor, ledger, key)
-    for key in assigned(plan, side):
-        counts[key] = sum(path.stat().st_size for folder in (runs / key, runs / f"{key}.watchdog")
-                          if folder.is_dir() for path in folder.rglob("*") if path.is_file())
+    for key, directory in run_directories(ledger):
+        counts[key] = counts.get(key, 0) + sum(path.stat().st_size for folder in (runs / directory, runs / f"{directory}.watchdog")
+                                               if folder.is_dir() for path in folder.rglob("*") if path.is_file())
     return project(root, plan, side, runs, ledger, side_terms["operations"], phases,
-                   captured=captured, byte_counts=counts) | {"archive_sha256": archive_sha, **extra}
+                   captured=captured, byte_counts=counts, runs=attempts) | {"archive_sha256": archive_sha, **extra}
+
+
+def run_directories(ledger):
+    for key in ledger.latest:
+        yield key, key
+    for event in ledger.history:
+        if event["kind"] == "retry":
+            row = event["approval"]
+            yield row["work"], retry_directory(row["work"], row["attempt"])
 
 
 def seal_side(root, plan, side, local, out, custody, archive, capture, storage_bytes):
@@ -192,9 +209,9 @@ def seal_side(root, plan, side, local, out, custody, archive, capture, storage_b
         identity_name = f"20000101-000000-{plan['digest'][:8]}"
         files = {"allocation.json": allocation_file}
         files.update({f"custody/{path.name}": path for path in custody.glob("*.json")})
-        for key in ledger.latest:
-            files.update(retained_files(out / key, f"runs/{key}"))
-            files.update(retained_files(out / f"{key}.watchdog", f"runs/{key}.watchdog"))
+        for _, directory in run_directories(ledger):
+            files.update(retained_files(out / directory, f"runs/{directory}"))
+            files.update(retained_files(out / f"{directory}.watchdog", f"runs/{directory}.watchdog"))
         checks = {}
         refs = local.get("phase_receipts", {})
         if refs:

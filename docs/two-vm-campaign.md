@@ -2,7 +2,7 @@
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 4. Rebuild and independently approve earlier split plans before attempting to run them.
+Use the [repair handoff](two-vm-repair-verification.md) for the current command sequence, synthetic verification and target-host gates. Live execution uses contract 5. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Each host verifies Phase B after its own Phase A and all its assigned development work. Eligibility waits for both Phase B reports. Calibration and dependent captures therefore move later when either host runs slowly. Forecasts assume independent decisions arrive at the modeled times. Additional operator waits can increase billed wall time.
 
@@ -165,6 +165,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Decision was not retained. Check custody befor
 ```
 
 Independently retain each returned `head_sha256` and refresh the side config. Reconciliation requires the same allocation and ordered decisions in both archives. Never replace an earlier reservation or approval to align the sides.
+
+### Retrying a verified pre-dispatch deferral
+
+Check the terminal state as well as the exit code. A targeted exit 3 can already be complete. Only a verified `deferred` qualification attempt with a clean watchdog, intact status and no evidence of dispatch can receive a fresh retry. Keep all earlier directories, clocks and charges. For interrupted work use the existing checkpoint and Resume. Resolve a missing terminal independently before proceeding.
+
+Use the retained deferred attempt ID to plan a fresh directory. Have the custodian independently pin a canonical schema 1 `split-retry` decision containing the reservation `identity`, current `head_sha256`, `work`, predecessor `attempt`, its `evidence_sha256`, independent `approver`, `remaining_ms` and `grant`. Compute remaining milliseconds from the cumulative reservation limit less all charges. Use the new Plan command and config digests and the approved `max_seconds` for the grant. The scientific workload must stay fixed.
+
+```powershell
+$fresh = Join-Path $runRoot "$workId.retry-$deferredAttempt"
+& $launcher @common -Mode Plan -WorkId $workId -RunPath $fresh -Config $operatorConfig -BudgetSeconds $approvedSeconds
+# After receiving the independent decision and digest
+& $launcher @common -Mode AuthorizeRetry -WorkId $workId -Bundle $retryDecision -TrustedDigest $retryDigest
+if ($LASTEXITCODE -ne 0) { throw 'Check the prior receipt, current head and remaining allowance.' }
+# Independently retain the new head and refresh SideConfig before this invocation
+& $launcher @common -Mode Run -WorkId $workId -RunPath $fresh -Config $operatorConfig -BudgetSeconds $approvedSeconds
+```
 
 `Prepare` hashes assigned local files and lists missing assets. `-DownloadAssets -Config $operatorConfig` requires the independent side authorization and the approved UTC window. It can fetch pinned ordinary public source documents and releases in the setup allowlist. Stage trained model and index bytes, restricted materials and datasets containing evaluation queries or truth through the repository acquisition and review procedures. Read the data terms for each project. [Acquisition runbook](acquisition-runbook.md)
 
