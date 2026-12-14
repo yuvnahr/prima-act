@@ -164,13 +164,13 @@ class Reservations:
             raise
         return event
 
-    def start(self, key, seconds, resume, *, prerequisites=None):
+    def start(self, key, seconds, resume, *, prerequisites=None, checkpoint=None):
         prior = self.latest.get(key)
         require(not resume or prior and prior["kind"] == "terminal" and prior["state"] == "interrupted",
                 "resume needs a verified interrupted reservation")
         return self.append("start", work=key, attempt=uuid4().hex, budget_ms=1000 * seconds,
                            resume_from=prior["attempt"] if resume else None, started_ms=time_ns() // 1_000_000,
-                           prerequisites=prerequisites or {})
+                           prerequisites=prerequisites or {}, **({"checkpoint": checkpoint} if checkpoint else {}))
 
 
 def initialize_reservations(folder, out, identity, trusted_genesis):
@@ -190,6 +190,18 @@ def side_receipt(plan, side, path, trusted):
     fields = {"schema", "kind", "binding", "evidence", "head_sha256"}
     if modern:
         fields |= {"archive_sha256", "allocation_sha256", "attempts", "history_sha256"}
+        if plan.get("execution_contract", 1) >= 3:
+            fields.add("attempt_timings")
+            timings = manifest["attempt_timings"]
+            require(timings.keys() == set(manifest["attempts"]), "missing reservation timing")
+            end = 0
+            for attempt in manifest["attempts"]:
+                timing = timings[attempt]
+                elapsed = timing["elapsed_ms"]
+                require(uint(timing["started_ms"]) and timing["started_ms"] >= end and uint(timing["charged_ms"])
+                        and (elapsed is None or uint(elapsed) and elapsed <= timing["charged_ms"]),
+                        "overlapping attempts or invalid timing and charges")
+                end = timing["started_ms"] + (elapsed or 0)
     require(manifest.keys() == fields and manifest["schema"] in {SCHEMA, 2}
             and manifest["kind"] == "prima-act-side-verification"
             and manifest["binding"] == binding(plan, side) and pin(manifest["head_sha256"])
@@ -304,6 +316,16 @@ def reconcile(plan, manifests, trusted, *, closure=None, closure_sha256=None, ve
                         row["prerequisites"].get(dep) == prior["verification_sha256"] and (owner != side or chronological))
                     require(prior["state"] == "complete" and proven_order,
                             "terminal work was sealed before an authorized dependency")
+        if "attempt_timings" in manifest:
+            timings = list(manifest["attempt_timings"].values())
+            result = measurements[side]
+            result["charged_ms"] = sum(row["charged_ms"] for row in timings)
+            result["active_ms"] = sum(row["elapsed_ms"] or 0 for row in timings)
+            result["unknown_timings"] = sum(row["elapsed_ms"] is None for row in timings)
+            if timings:
+                result["start_ms"] = min(row["started_ms"] for row in timings)
+                result["end_ms"] = max(row["started_ms"] + (row["elapsed_ms"] or 0) for row in timings)
+                result["elapsed_ms"] = None if result["unknown_timings"] else result["end_ms"] - result["start_ms"]
     if closed is not None:
         require(closed.keys() - {"captures"} == {"schema", "kind", "plan", "side_receipts", "grid_sha256", "approver", "state"}
                 and closed["schema"] == SCHEMA and closed["kind"] == "prima-act-global-capture-closure"

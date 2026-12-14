@@ -580,7 +580,11 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
                 "resume requires the independently retained prior watchdog or execution checkpoint")
         require_storage(storage_volumes(locations, output_floor=floor))
         require(monotonic_ns() + required_ns <= deadline, "admission expired before the outer reservation")
-        start = ledger.start(key, seconds, resume, prerequisites=prerequisites)
+        checkpoint = settings["paired"]["execution_anchor_sha256"] if context else None
+        if context and resume:
+            paired_attempts(plan_out, settings["paired"]["execution_anchor"], ledger, key)
+            require(prior.get("inner_head") == checkpoint, "resume changes the last verified paired checkpoint")
+        start = ledger.start(key, seconds, resume, prerequisites=prerequisites, checkpoint=checkpoint)
         observer = None
         result = "unresolved"
         try:
@@ -596,16 +600,19 @@ def execute(root, powershell, plan, side, key, unit, args, child, local):
             sys.stdout.flush()
             code = original(root, powershell, child, None if context is None else context | {"head_sha256": ledger.head},
                             measured=True, progress=observer.path if observer else None, deadline=deadline)
-            result, evidence, elapsed_ms = terminal_result(root, plan_out, unit, code, child)
-            if unit["phase"] == "D" and code == 0 and evidence:
+            details = {}
+            if context:
                 _, report = paired_evidence(plan, side, settings, plan_out)
-                if report["status"] == "complete":
-                    evidence = file_hash(plan_out / "measurement.json")
-                    result = "complete"
+                result, evidence, elapsed_ms, details = paired_attempts(
+                    plan_out, settings["paired"]["execution_anchor"], ledger, key, code)
+                require(details["inner_head"] == report["head_sha256"] and
+                        (result == "complete") == (report["status"] == "complete"), "paired terminal mismatch")
+            else:
+                result, evidence, elapsed_ms = terminal_result(root, plan_out, unit, code, child)
             ledger.append("terminal", work=key, attempt=start["attempt"], state=result, budget_ms=1000 * seconds,
                           evidence_sha256=evidence, returncode=code, elapsed_ms=elapsed_ms,
                           charged_ms=min(elapsed_ms, 1000 * seconds) if elapsed_ms is not None and result != "unresolved"
-                          else 1000 * seconds)
+                          else 1000 * seconds, **details)
             emit(dict(state=result, work=key, head_sha256=ledger.head, exit_code=code))
             return code
         finally:
@@ -620,6 +627,8 @@ def terminal_result(root, out, unit, code, child):
     receipts = []
     for path in out.with_name(out.name + ".watchdog").glob("*.json"):
         record = read_json(path.read_bytes())
+        if child.get("reservation_sha256") and record.get("reservation_sha256") != child["reservation_sha256"]:
+            continue
         if (record.get("state") in {"exited", "hard-deadline"} and 0 <= record.get("elapsed_ns", -1) <= record["budget_seconds"] * NS
                 and record.get("process_tree", {}).get("remaining_job_processes") == 0
                 and (not unit["route"] or record.get("qualification", {}).get("previous_sha256") == previous)):
@@ -628,7 +637,8 @@ def terminal_result(root, out, unit, code, child):
         return "unresolved", None, None
     watchdog, record = receipts[0]
     elapsed = (record["elapsed_ns"] + 999_999) // 1_000_000
-    if code == 124:
+    if code == 124 and ((record["state"] == "hard-deadline" and record.get("exit_code") is None)
+                        or (record["state"] == "exited" and record.get("exit_code") == 124)):
         return "interrupted", file_hash(watchdog), elapsed
     if record["state"] != "exited" or record["exit_code"] != code:
         return "unresolved", file_hash(watchdog), elapsed
@@ -651,6 +661,54 @@ def terminal_result(root, out, unit, code, child):
     except (OSError, ValueError, KeyError, StopIteration):
         return "failed", file_hash(watchdog), elapsed
     return ("unresolved" if code in {0, 3} else "failed"), file_hash(watchdog), elapsed
+
+
+def paired_attempts(out, anchor, ledger, key, code=None):
+    """Join the verified inner inventory to outer reservations in chain order."""
+    starts = [row for row in ledger.history if row["kind"] == "start" and row["work"] == key]
+    folder = out.with_name(out.name + ".watchdog")
+    paths = list(folder.glob("*.json"))
+    require(starts and len(paths) == len(starts) and all(not p.is_symlink() and not p.is_junction() for p in paths)
+            and len(list(anchor.glob("*.json"))) == 1 + 2 * len(starts), "unbound paired watchdog or session")
+    parent = file_hash(anchor / "000000000.json")
+    for index, start in enumerate(starts):
+        event = ledger.attempts[start["attempt"]]
+        active = event["kind"] == "start"
+        require(not active or index == len(starts) - 1 and type(code) is int, "unresolved paired reservation")
+        status = code if active else event["returncode"]
+        head = hash_json(start)
+        _, watchdog, elapsed = terminal_result(None, out, {"route": None, "operation": None}, status,
+                                               {"reservation_sha256": head})
+        require(watchdog and elapsed, "missing or ambiguous paired watchdog timing")
+        proof = next(read_json(p.read_bytes()) for p in paths if file_hash(p) == watchdog)
+        first = anchor / f"{2 * index + 1:09d}.json"
+        last = anchor / f"{2 * index + 2:09d}.json"
+        opening, closing = read_json(first.read_bytes()), read_json(last.read_bytes())
+        worker = closing["receipt"]
+        session = worker["session"]
+        require(start["checkpoint"] == parent == opening["prior"] and closing["prior"] == file_hash(first)
+                and opening["kind"] == "start" and closing["kind"] == "terminal"
+                and opening["receipt"]["reservation_sha256"] == worker["reservation_sha256"] == head
+                and opening["receipt"]["session"] == session and worker["remaining_job_processes"] == 0
+                and file_hash(out / "executions" / f"{session}.json") == hash_json(worker)
+                and proof["budget_seconds"] * 1000 == start["budget_ms"] == worker["seconds"] * 1000
+                and type(proof["elapsed_ns"]) is int and 0 <= worker["elapsed_ns"] <= proof["elapsed_ns"]
+                and proof["state"] == "exited" and proof["exit_code"] == status
+                and (124 if worker["exit_code"] is None else worker["exit_code"]) == status,
+                "paired worker, checkpoint, cleanup or watchdog differs from reservation")
+        parent = file_hash(last)
+        details = dict(watchdog_sha256=watchdog, inner_head=parent, session=session)
+        state = "interrupted" if status == 124 else "complete" if status == 0 else "failed"
+        evidence = file_hash(out / "measurement.json") if state == "complete" else watchdog
+        if state == "complete":
+            require(read_json((out / "measurement.json").read_bytes())["session"] == session,
+                    "completion belongs to a different paired session")
+        if active:
+            return state, evidence, elapsed, details
+        require(all(event.get(k) == v for k, v in details.items()) and event["state"] == state
+                and event["evidence_sha256"] == evidence and event["elapsed_ms"] == elapsed
+                and event["charged_ms"] == (start["budget_ms"] if "recovery_sha256" in event else elapsed),
+                "retained paired result or charge differs from verified attempt")
 
 
 def resolve_orphan(root, plan, side, key, local, args):
@@ -678,13 +736,22 @@ def resolve_orphan(root, plan, side, key, local, args):
         require(proof["state"] in {"exited", "hard-deadline"} and proof["process_tree"]["remaining_job_processes"] == 0,
                 "orphan process cleanup is unresolved")
         code = 124 if proof["state"] == "hard-deadline" else proof["exit_code"]
-        state, evidence, elapsed = terminal_result(root, out / key, unit, code, {
-            "TrustedDigest": proof.get("qualification", {}).get("previous_sha256")
-        })
+        details = {}
+        if "component" in unit["coordinates"]:
+            settings = campaign.config(Path(args["Config"]))
+            _, report = paired_evidence(plan, side, settings, out / key)
+            state, evidence, elapsed, details = paired_attempts(
+                out / key, settings["paired"]["execution_anchor"], ledger, key, code)
+            require(details["watchdog_sha256"] == decision["watchdog_sha256"]
+                    and details["inner_head"] == report["head_sha256"], "orphan paired checkpoint mismatch")
+        else:
+            state, evidence, elapsed = terminal_result(root, out / key, unit, code, {
+                "TrustedDigest": proof.get("qualification", {}).get("previous_sha256")
+            })
         require(elapsed is not None, "cleanup does not match the original bounded attempt")
         ledger.append("terminal", work=key, attempt=start["attempt"], state=state, budget_ms=start["budget_ms"],
                       elapsed_ms=elapsed, charged_ms=start["budget_ms"], evidence_sha256=evidence, returncode=code,
-                      recovery_sha256=args["TrustedDigest"])
+                      recovery_sha256=args["TrustedDigest"], **details)
         return emit(dict(state=state, work=key, head_sha256=ledger.head, original_exit_code=code), args.get("Destination"))
 
 

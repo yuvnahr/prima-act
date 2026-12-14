@@ -470,6 +470,8 @@ def supervise_study(public, registration, out, seconds, approval_sha256, argv, *
         session = uuid4().hex
         stop_requested = (out / f"stop.{session}.request").is_file
         record = dict(schema=1, session=session, seconds=seconds, grid_sha256=grid_sha256, approval_sha256=approval_sha256)
+        if "PRIMA_PAIRED_TWO_HOST" in os.environ:
+            record["reservation_sha256"] = read_json(os.environ["PRIMA_PAIRED_TWO_HOST"])["head_sha256"]
         guarded_dispatch = campaign_clock is not None or startup_ns is not None
         if inventory or guarded_dispatch:
             complete = {spec["block"] for spec, _ in completed_cells(out, grid, sessions=inventory.sessions if inventory else None)}

@@ -163,11 +163,13 @@ Add `-EnableFiveHour` only for an explicitly authorized qualification allowance 
 # Request stop from a separate terminal on the same VM.
 & $launcher @common -Mode Stop -WorkId $workId -RunPath $allocatedRunPath
 # After cleanup verification, retain the watchdog receipt and refresh the independently pinned heads.
-& $launcher @common -Mode Resume -WorkId $workId -RunPath $allocatedRunPath -Config $operatorConfig `
-    -TrustedDigest $watchdogPin -BudgetSeconds $remainingApprovedSeconds
+& $launcher @common -Mode Resume -WorkId $pairedCaptureId -RunPath $pairedRun -Config $operatorConfig `
+    -TrustedDigest $watchdogPin -BudgetSeconds $remainingApprovedSeconds -PeerReceipt $peerCheckpoint -EnableFinalMeasurement
 & $launcher @common -Mode Export -Profile final-campaign-v1 -Phase D -WorkId $pairedCaptureId `
     -Config $operatorConfig -RunPath $pairedRun -Destination $restrictedSideArchive -StorageBytes $authorizedArchiveCap
 ```
+
+Resume Phase D only after an interrupted terminal. Use its `watchdog_sha256` for `$watchdogPin` and its `inner_head` for `paired.execution_anchor_sha256`. Retain every prior watchdog file, session and anchor event. Verification matches each pair by reservation digest and checks the checkpoint order, cleanup and timing. A missing inner terminal or unverified cleanup leaves the attempt unresolved. Keep the reservation and investigate before any further execution. Combined host totals include earlier attempts. Check `unknown_timings` before interpreting active time.
 
 ## Independent custodian
 

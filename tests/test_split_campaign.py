@@ -619,31 +619,12 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
                                      scope_sha256=hash_json(scoped), mode="estimation", plan=scoped, receipts=receipts))
         approval = file_hash(attestation)
         initial = paired_study.initialize_execution(public, registration, run, approval, anchor, split=split)["head_sha256"]
-        complete = not (partial and side == "B")
+        import ctypes
+        from time import perf_counter_ns
+        from prima_act.benchmarks import campaign_watchdog
+        from prima_act.benchmarks.split_campaign import paired_attempts
+        from prima_act.benchmarks.split_paired import CONTEXT
 
-        def execute_worker(_argv, _deadline, _log, *, usage, **_kwargs):
-            usage["remaining_job_processes"] = 0
-            if not complete:
-                return 124
-            session, = (run / "executions").glob("*.json")
-            paired_study.run_study(public, registration, run, Serving(reader(), Native()), session.stem, split=split)
-            return 0
-
-        monkeypatch.setattr(paired_study, "run_owned", execute_worker)
-        if complete:
-            paired_study.supervise_study(public, registration, run, 60, approval, [], anchor=anchor, trusted_head=initial, split=split)
-        else:
-            with pytest.raises(SystemExit) as exit_code:
-                paired_study.supervise_study(public, registration, run, 60, approval, [], anchor=anchor, trusted_head=initial, split=split)
-            assert exit_code.value.code == 124
-        inner_head = file_hash(sorted(anchor.glob("*.json"))[-1])
-        capture = archives[side] = host / "capture.zip"
-        bundle = split_capture_archive.export_capture(SimpleNamespace(
-            out=run, execution_anchor=anchor, export_archive=capture, study_attestation_sha256=approval,
-            execution_anchor_sha256=inner_head, study_attestation=attestation, exposure_registry=frame,
-            development_use_journal=journal, public=public_path, registration=registration_path,
-            archive_storage_bytes=2**25), public, registration, split)
-        captures[side] = dict(archive_sha256=bundle["archive_sha256"], approval_sha256=approval, head_sha256=inner_head)
         terms = dict(output_path_sha256=path_pin(out), custody_path_sha256=path_pin(custody), operations={
             work: dict(operation_sha256=hash_json(action), config_sha256=hash_json("fixture config"), max_seconds=60)})
         allocation = dict(schema=1, kind="custodian-split-allocation", plan=plan["digest"], owners=owners, approver=review_host,
@@ -655,10 +636,59 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
         genesis = hash_json(Reservations.genesis(binding_record))
         initialize_reservations(custody, out, binding_record, genesis)
         ledger = Reservations(custody, binding_record, genesis)
-        started = ledger.start(work, 60, False)
-        ledger.append("terminal", work=work, attempt=started["attempt"], state="complete" if complete else "interrupted",
-                      budget_ms=60_000, elapsed_ms=1, charged_ms=1,
-                      evidence_sha256=file_hash(run / "measurement.json") if complete else None, returncode=0 if complete else 124)
+        inner_head = initial
+        folder = out / f"{work}.watchdog"
+
+        def execute_worker(_argv, _deadline, log, *, usage, **_kwargs):
+            usage["remaining_job_processes"] = 0
+            if index == 0:
+                (run / f"stop.{log.stem}.request").touch()
+                return None
+            if index == 1 or partial and side == "B":
+                return 124
+            paired_study.run_study(public, registration, run, Serving(reader(), Native()), log.stem, split=split)
+            return 0
+
+        def controller(_argv, _deadline, _log, *, usage, **_kwargs):
+            usage["remaining_job_processes"] = 0
+            try:
+                paired_study.supervise_study(public, registration, run, 60, approval, [], anchor=anchor,
+                                             trusted_head=inner_head, split=split, campaign_clock=(entered, tick),
+                                             startup_ns=0)
+            except SystemExit as error:
+                return error.code
+            return 0
+
+        monkeypatch.setattr(paired_study, "run_owned", execute_worker)
+        monkeypatch.setattr(campaign_watchdog, "run_owned", controller)
+        for index in range(3):
+            ledger = Reservations(custody, binding_record, ledger.head)
+            started = ledger.start(work, 60, index > 0, checkpoint=inner_head)
+            with monkeypatch.context() as patch:
+                patch.setenv(CONTEXT, encode({"head_sha256": ledger.head}).decode())
+                entered = perf_counter_ns()
+                tick = ctypes.WinDLL("kernel32").GetTickCount() & 0xffffffff
+                code = campaign_watchdog.supervise([], folder, entered, 60, run=run,
+                                                   clock=campaign_watchdog.monotonic_clock(entered, tick))
+            state, evidence, elapsed, details = paired_attempts(run, anchor, ledger, work, code)
+            assert state == ("interrupted" if index < 2 or partial and side == "B" else "complete")
+            ledger.append("terminal", work=work, attempt=started["attempt"], state=state,
+                          budget_ms=60_000, elapsed_ms=elapsed, charged_ms=elapsed,
+                          evidence_sha256=evidence, returncode=code, **details)
+            inner_head = details["inner_head"]
+        receipt, *others = folder.glob("*.json")
+        saved = receipt.read_bytes()
+        receipt.write_bytes(others[0].read_bytes())
+        with pytest.raises(ValueError, match="watchdog"):
+            paired_attempts(run, anchor, ledger, work)
+        receipt.write_bytes(saved)
+        capture = archives[side] = host / "capture.zip"
+        bundle = split_capture_archive.export_capture(SimpleNamespace(
+            out=run, execution_anchor=anchor, export_archive=capture, study_attestation_sha256=approval,
+            execution_anchor_sha256=inner_head, study_attestation=attestation, exposure_registry=frame,
+            development_use_journal=journal, public=public_path, registration=registration_path,
+            archive_storage_bytes=2**25), public, registration, split)
+        captures[side] = dict(archive_sha256=bundle["archive_sha256"], approval_sha256=approval, head_sha256=inner_head)
         raw = host / "side verification.zip"
         local = dict(_base=host, allocation="allocation.json", allocation_sha256=allocation_sha, head_sha256=ledger.head,
                      availability=dict(paired_archive=captures[side]))
@@ -673,6 +703,11 @@ def test_generated_capture_archives_feed_independent_full_grid_scoring(tmp_path,
     closure_path = tmp_path / "closure.json"
     write_json(closure_path, closure)
     index = reconcile(plan, paths, pins, closure=closure_path, closure_sha256=file_hash(closure_path), verified=verified)
+    for side in SIDES:
+        timings = verified[side]["attempt_timings"]
+        assert len(timings) == 3
+        actual = index["actual_hosts"][side]
+        assert actual["active_ms"] == actual["charged_ms"] == sum(row["elapsed_ms"] for row in timings.values())
     monkeypatch.setattr(split_capture_archive, "installation_sha256", lambda: binding(plan, "A")["host"])
     with pytest.raises(ValueError, match="installation distinct"):
         split_capture_archive.close_and_score(plan, archives, closure, index, paths, truth=tmp_path / "unavailable",

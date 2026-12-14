@@ -72,6 +72,18 @@ def test_display_tracks_sealed_units_resume_staleness_and_audit_failure(tmp_path
     assert duration(27 * 3600 * 1000) == "27:00:00"
 
 
+def test_paired_resume_selects_current_reservation(tmp_path):
+    out = tmp_path / WORK
+    folder = out.with_name(out.name + ".watchdog")
+    folder.mkdir()
+    for code, head in [(124, hash_json("first")), (0, hash_json("second"))]:
+        write_json(folder / f"{code}.json", dict(state="exited", exit_code=code, elapsed_ns=1300_000_000,
+                   budget_seconds=60, process_tree={"remaining_job_processes": 0}, reservation_sha256=head))
+    unit = {"route": None, "operation": None, "phase": "D"}
+    result = split_campaign.terminal_result(tmp_path, out, unit, 0, {"reservation_sha256": head})
+    assert result == ("unresolved", file_hash(folder / "0.json"), 1300)
+
+
 def test_exit_three_without_a_status_is_not_proof_of_no_exposure(tmp_path):
     out = tmp_path / "run"
     folder = out.with_name(out.name + ".watchdog")

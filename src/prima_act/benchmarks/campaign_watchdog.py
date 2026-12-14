@@ -57,6 +57,8 @@ def supervise(command, directory, entered, budget, *, clock=perf_counter_ns, qua
     usage = {}
     result, state = None, "launch-failed"
     record = dict(schema=1, budget_seconds=budget, log=log.name)
+    if "PRIMA_PAIRED_TWO_HOST" in os.environ:
+        record["reservation_sha256"] = read_json(os.environ["PRIMA_PAIRED_TWO_HOST"])["head_sha256"]
     if qualification is not None:
         record["qualification"] = qualification
         command = [*command, "--watchdog-receipt", str(receipt)]

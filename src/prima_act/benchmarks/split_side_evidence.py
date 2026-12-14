@@ -35,7 +35,7 @@ def paired_capture(plan, side, archive, pins, scratch, storage_bytes):
     view = views[side]
     retained = verify_capture(plan, side, package, pins, grid, [spec for _, spec in view], public, registration)
     keys = {spec["key"] for spec, _ in retained}
-    return {index for index, spec in view if spec["key"] in keys}
+    return {index for index, spec in view if spec["key"] in keys}, package / "anchor"
 
 
 def project(root, plan, side, out, ledger, operations, phases, *, captured=None, byte_counts=None):
@@ -111,9 +111,15 @@ def project(root, plan, side, out, ledger, operations, phases, *, captured=None,
                              verification_sha256=receipt, cells=cell_states, started_ms=started, ended_ms=ended,
                              active_ms=elapsed, bytes=byte_counts.get(work, 0),
                              prerequisites=starts[attempt].get("prerequisites", {}) if attempt else {})
+    totals = {}
+    if plan.get("execution_contract", 1) >= 3:
+        totals["attempt_timings"] = {
+            attempt: dict(started_ms=start["started_ms"], elapsed_ms=event.get("elapsed_ms"),
+                          charged_ms=event.get("charged_ms", start["budget_ms"]))
+            for attempt, start in starts.items() for event in [ledger.attempts[attempt]]}
     return dict(schema=SCHEMA, kind="prima-act-side-verification", binding=binding(plan, side),
                 evidence=evidence, head_sha256=ledger.head, allocation_sha256=ledger.identity["allocation_sha256"],
-                attempts=list(starts), history_sha256=hash_json(ledger.history))
+                attempts=list(starts), history_sha256=hash_json(ledger.history), **totals)
 
 
 def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, storage_bytes, scratch):
@@ -141,9 +147,16 @@ def reconstruct(root, plan, side, archive, archive_sha, head, allocation_sha, st
         phases["eligibility:C"] = eligibility_pin
     captured = None
     if "paired" in declarations:
-        captured = paired_capture(plan, side, package / "paired.zip", declarations["paired"], scratch / "paired", storage_bytes)
+        captured, anchor = paired_capture(plan, side, package / "paired.zip", declarations["paired"], scratch / "paired", storage_bytes)
     counts = {}
     runs = package / "runs"
+    if plan.get("execution_contract", 1) >= 3:
+        from .split_campaign import paired_attempts
+
+        for key in ledger.latest:
+            if "component" in plan["units"][key]["coordinates"]:
+                require(captured is not None, "paired reservations require the restricted capture archive")
+                paired_attempts(runs / key, anchor, ledger, key)
     for key in assigned(plan, side):
         counts[key] = sum(path.stat().st_size for folder in (runs / key, runs / f"{key}.watchdog")
                           if folder.is_dir() for path in folder.rglob("*") if path.is_file())
