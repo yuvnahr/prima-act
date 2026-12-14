@@ -609,7 +609,8 @@ def test_musique_seals_only_public_inputs_before_materializing_gold(tmp_path, mo
         approved_campaign.reproduce_musique(partial, args, exposure, ["g"], complete=False)
 
 
-def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeypatch):
+@pytest.mark.parametrize("framed", [False, True])
+def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeypatch, framed):
     from prima_act.benchmarks import components, correction_io
 
     initial = source("Q1/P1", "1", "Object | Role | First", "2021-01-04")
@@ -623,12 +624,19 @@ def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeyp
         dict(aliases=["Second"], support_sets=[[citation(edit)]])])]})
     reviewed = tmp_path / "reviewed"
     reviewed.mkdir()
-    write_json(reviewed / correction_io.CENSUS, {"approved": 1, "pending": {}})
+    census = {"approved": 1, "pending": {}}
     candidates = [dict(answer="First", claims=[initial["text"]], citations=[citation(initial)])]
     provenance = dict(packet_sha256="a" * 64, approval_sha256="b" * 64)
     case = dict(id="opaque", group="group", question="Blinded question", deadline_ns=10**9,
                 candidates=candidates, records=[initial], correct=[True], provenance=provenance)
-    correction_io.write_correction_import(reviewed, [case], *provenance.values())
+    if framed:
+        frame = reviewed / correction_io.FRAME
+        write_json(frame, dict(schema=1, kind="B06-development-frame", packet_sha256="a" * 64,
+                               families={"group": "c" * 64}, exposed=[], held_out=[]))
+        census["independence"] = correction_io.check_frame([case], "a" * 64, frame, file_hash(frame))
+        provenance.update(annotators=["first", "second"], adjudicator=None, context=dict(cell_seal_sha256="d" * 64))
+    write_json(reviewed / correction_io.CENSUS, census)
+    correction_io.write_correction_import(reviewed, [case], provenance["packet_sha256"], provenance["approval_sha256"])
     pin = file_hash(reviewed / correction_io.CORRECTION_RECEIPT)
     out = tmp_path / "B06"
     truth_path = reviewed / correction_io.TRUTH
@@ -666,6 +674,12 @@ def test_b06_only_opens_reviewed_labels_after_sealing_all_arms(tmp_path, monkeyp
     assert len(natural_calls) == 4 and len(truth_reads) == 1
     assert all(row["precision"] == 1 and row["refusals"] == 0 for row in result["by_track"]["natural"].values())
     components.verify_reviewed_correction(out, result)
+    if framed:
+        with pytest.raises(ValueError, match="group coverage"):
+            components.verify_reviewed_correction(out, dict(result, natural_groups=200))
+        frame.write_bytes(b"{}")
+        with pytest.raises(ValueError, match="independent commitment"):
+            correction_io.open_correction_import(reviewed, pin)
     result["rows"][-1]["candidates"] = [dict(answer="changed")]
     with pytest.raises(ValueError, match="differs from its fixed proposal"):
         components.verify_reviewed_correction(out, result)

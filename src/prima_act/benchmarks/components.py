@@ -840,8 +840,15 @@ def correction_panel(prepared, out, serving, *, count=200, reviewed_natural=None
                 for track in sorted({row["track"] for row in rows})}
     natural_rows = [row for row in rows if row["track"] == "natural"]
     natural_groups = len({row["group"] for row in natural_rows})
+    frame = (review_scope or {}).get("independence")
+    if frame:
+        natural_groups = frame["independent_groups"]
     pending = sum(item["needs_adjudication"] for row in natural_rows for item in row["timed"])
     coverage = []
+    if natural_rows and not frame:
+        coverage.append("B06 group labels lack an independent exposure frame")
+    if frame and frame["pending"]:
+        coverage.append("B06 packet still has pending judgments")
     if natural_groups < 200:
         coverage.append(f"B06 has {natural_groups}/200 independent blinded natural proposal groups")
     if pending:
@@ -913,6 +920,11 @@ def verify_reviewed_correction(directory, receipt):
     plan = read_json(plan_raw)
     review = plan["review"]
     rows = [row for row in receipt["rows"] if row["track"] == "natural"]
+    if "independence" in review:
+        frame = review["independence"]
+        require(receipt["natural_groups"] == frame["independent_groups"] <= len({row["group"] for row in rows})
+                and (receipt["coverage_reason"] or not (frame["pending"] or frame["missing_groups"])),
+                "B06 independent group coverage changed")
     public_raw = (directory / "natural-public.json").read_bytes()
     score_raw = (directory / "natural-judgments.json").read_bytes()
     public = read_json(public_raw)

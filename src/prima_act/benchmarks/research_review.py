@@ -8,7 +8,7 @@ import re
 
 from ..wire import digest, encode, read_json, require
 from .components import hotpot_context
-from .correction_io import CORRECTION_RECEIPT, write_correction_import
+from .correction_io import CORRECTION_RECEIPT, FRAME, check_frame, write_correction_import
 from .data import file_hash, normalize, valid_citation
 from .quick_process import atomic_json
 from .quick_work import verify_partition
@@ -44,7 +44,7 @@ def versionqa(raw, ids):
     return cases
 
 
-def correction_cases(raw, *, version=1):
+def correction_cases(raw, *, version=1, all_cases=False):
     """Keep captured proposal bytes with visible evidence and omit outcomes and arm labels."""
     reference = file_data(verify_partition(raw / "development", "comparison", public_only=True) / "corpus.public.json")
     cases = {}
@@ -81,7 +81,7 @@ def correction_cases(raw, *, version=1):
                                            governing_sample_ns=attempt["checked_at"], effective_as_of=demand.get("as_of"))
                             identity = digest(encode(["correction-review-v2", context, key]))
                             occurrences[key].append((dict(case, case_id=identity, context=context), cases[key][1]))
-    selected = sorted(cases)[:12]
+    selected = sorted(cases) if all_cases else sorted(cases)[:12]
     if version == 2:
         result = [value for key in selected for value in sorted(occurrences[key], key=lambda row: row[0]["case_id"])]
         require(len({case["case_id"] for case, _ in result}) == len(result), "captured proposal occurrence is duplicated")
@@ -238,7 +238,7 @@ def correction_response(path):
     return dict(zip(header, identity)) | dict(decisions={key: [rows[i] for i in sorted(rows)] for key, rows in by_case.items()})
 
 
-def build(data, candidates, raw, out, *, correction_version=1, use_journal=None):
+def build(data, candidates, raw, out, *, correction_version=1, use_journal=None, all_cases=False):
     approved = file_data(candidates)
     require(approved["kind"] == "prima-act-development-reservations" and approved["seed"] == 17,
             "invalid candidate envelope")
@@ -263,8 +263,11 @@ def build(data, candidates, raw, out, *, correction_version=1, use_journal=None)
             packet["missing"] = "There is no disjoint candidate. Review whole session provenance before requesting a new split."
         atomic_json(out / f"{key}.json", packet)
         index[key] = dict(cases=len(review), sha256=file_hash(out / f"{key}.json"), reviewers=0)
-    correction = [case for case, _ in correction_cases(raw, version=correction_version)]
-    atomic_json(out / "correction.json", {"schema": correction_version, "scope": "blinded sealed proposals", "cases": correction})
+    correction = [case for case, _ in correction_cases(raw, version=correction_version, all_cases=all_cases)]
+    packet = {"schema": correction_version, "scope": "blinded sealed proposals", "cases": correction}
+    if all_cases:
+        packet["selection"] = "all-sealed-v1"
+    atomic_json(out / "correction.json", packet)
     index["correction"] = dict(cases=len(correction), sha256=file_hash(out / "correction.json"), reviewers=0)
     atomic_json(out / "correction-form.json", dict(reviewer=None, reviewed_utc=None,
                 packet_sha256=index["correction"]["sha256"], decisions={
@@ -289,12 +292,17 @@ def main():
     parser.add_argument("--review", type=Path, action="append")
     parser.add_argument("--deadline-ns", type=int)
     parser.add_argument("--correction-v2", action="store_true", help="prepare case-bound review and spreadsheet forms")
+    parser.add_argument("--all-correction-cases", action="store_true")
+    parser.add_argument("--family-frame", type=Path)
+    parser.add_argument("--family-frame-sha256")
     parser.add_argument("--review-approval", type=Path)
     parser.add_argument("--review-approval-sha256")
     parser.add_argument("--development-use-journal", type=Path)
     parser.add_argument("--assignments", type=Path, help="private provisional assignments for one blinded handout")
     parser.add_argument("--reviewer-id", help="participant ID from the private assignment file")
     args = parser.parse_args()
+    if args.all_correction_cases and (not args.correction_v2 or args.correction_packet):
+        parser.error("all cases requires new v2 packet preparation")
     handout = args.assignments is not None or args.reviewer_id is not None
     if handout:
         if not (args.correction_packet and args.assignments and args.reviewer_id) or any(
@@ -307,7 +315,9 @@ def main():
         packet = file_data(args.correction_packet)
         version = packet["schema"]
         require(type(version) is int and version in (1, 2), "unsupported correction review packet")
-        retained = correction_cases(args.raw, version=version)
+        full = packet.get("selection") == "all-sealed-v1"
+        require(not full or version == 2, "expanded correction review requires v2")
+        retained = correction_cases(args.raw, version=version, all_cases=full)
         require(packet["cases"] == [case for case, _ in retained], "correction packet differs from sealed evidence")
         if handout:
             print(correction_handout(packet, file_hash(args.correction_packet), file_data(args.assignments), args.reviewer_id, args.out))
@@ -320,7 +330,16 @@ def main():
         else:
             rows, pending = correction_consensus(packet, file_hash(args.correction_packet), list(map(file_data, args.review)),
                                                  args.deadline_ns, {case["proposal_sha256"]: records for case, records in retained})
+        if full or args.family_frame or args.family_frame_sha256:
+            require(version == 2 and args.family_frame and args.family_frame_sha256,
+                    "expanded review needs a pinned B06 family frame")
+            metrics["independence"] = check_frame(rows, file_hash(args.correction_packet), args.family_frame,
+                                                  args.family_frame_sha256)
         args.out.mkdir(parents=True, exist_ok=False)
+        if "independence" in metrics:
+            (args.out / FRAME).write_bytes(args.family_frame.read_bytes())
+            require(file_hash(args.out / FRAME) == args.family_frame_sha256, "frame changed during copy")
+            print(metrics["independence"])
         atomic_json(args.out / "correction-review-census.json", {"approved": len(rows), "pending": pending} | metrics)
         if version == 2:
             write_correction_import(args.out, rows, file_hash(args.correction_packet), args.review_approval_sha256)
@@ -332,7 +351,8 @@ def main():
     if not args.data or not args.candidates or args.review or args.deadline_ns:
         parser.error("packet preparation needs --data and --candidates")
     print({name: item["cases"] for name, item in build(args.data, args.candidates, args.raw, args.out,
-        correction_version=2 if args.correction_v2 else 1, use_journal=args.development_use_journal).items()})
+        correction_version=2 if args.correction_v2 else 1, use_journal=args.development_use_journal,
+        all_cases=args.all_correction_cases).items()})
 
 
 if __name__ == "__main__":

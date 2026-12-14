@@ -88,12 +88,15 @@ def calibration_observation(unit, pool, dense, logits):
                 raw_logits=logits, dense=dense, pool=docs, paid_prefix=policies["prefix"]["pairs"])
 
 
-def calibration_decision(observations):
+def calibration_decision(observations, *, diagnostic=False):
     groups = len(observations)
+    require(len({row["group"] for row in observations}) == len({row["id"] for row in observations}) == groups,
+            "duplicate calibration group or identity")
     harms = sum(row["harmed"] for row in observations)
     upper = binomial_upper(harms, groups)
     return dict(status="calibrated", groups=groups, harms=harms, upper95=upper, target=CALIBRATION_TARGET,
-                gate_passed=upper <= CALIBRATION_TARGET, fallback="full100", policy=CALIBRATION_POLICY)
+                gate_passed=not diagnostic and groups == CALIBRATION_GROUPS and upper <= CALIBRATION_TARGET,
+                fallback="full100", policy=CALIBRATION_POLICY)
 
 
 def audit_calibration(receipt, inputs, *, count=None, diagnostic=False):
@@ -109,8 +112,12 @@ def audit_calibration(receipt, inputs, *, count=None, diagnostic=False):
         replayed = calibration_observation(unit, pool, row["dense"], row["raw_logits"])
         require(encode(replayed) == encode(row), f"calibration observation differs from replay: {unit['id']}")
         observations.append(replayed)
-    decision = calibration_decision(observations)
-    require(encode(decision) == encode({key: receipt[key] for key in decision}), "calibration gate differs from replay")
+    decision = calibration_decision(observations, diagnostic=diagnostic)
+    # Old receipts recorded the bound alone. Reproduce it but never grant eligibility from it.
+    version = receipt.get("gate_schema", 1)
+    expected = decision if version == 2 else dict(decision, gate_passed=decision["upper95"] <= CALIBRATION_TARGET)
+    require(type(version) is int and version in (1, 2) and
+            encode(expected) == encode({key: receipt[key] for key in decision}), "calibration gate differs from replay")
     return dict(decision, full_cohort=not diagnostic and count == CALIBRATION_GROUPS,
                 evidence="replayed retained dense scores and reranker logits")
 
@@ -179,7 +186,8 @@ def calibration(prepared, out, worker, *, count=CALIBRATION_GROUPS, wiki_exposur
         row = calibration_observation(unit, pool, dense, logits)
         seal(terminals, f"{i:04d}.json", row)
         observations.append(row)
-    receipt = dict(calibration_decision(observations), model=worker.provenance, calibration_sha256=pins["calibration.public.json"],
+    receipt = dict(calibration_decision(observations, diagnostic=diagnostic), gate_schema=2,
+                   model=worker.provenance, calibration_sha256=pins["calibration.public.json"],
                    corpus_sha256=pins["corpus.public.json"], rows=observations, **scope)
     audit_calibration(receipt, archived, count=count, diagnostic=diagnostic)
     seal(out, "receipt.json", receipt)
