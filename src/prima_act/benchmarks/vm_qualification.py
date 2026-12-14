@@ -174,6 +174,9 @@ def history(out, ledger):
             require(payload["stage"] == name and payload["side"] == ledger.identity["side"]
                     and payload["evidence_class"] == "qualification-only"
                     and payload["config_sha256"] == ledger.identity["config_sha256"], "stage belongs to another run")
+            if name != "environment":
+                require(payload["result"]["runtime_sha256"] == verified["environment"]["result"]["runtime_sha256"],
+                        "stage runtime differs from sealed environment")
             verified[name] = dict(attempt=event["attempt"], result=payload["result"], elapsed_ns=receipt["elapsed_ns"],
                                   resources=receipt["process_tree"])
         else:
@@ -200,7 +203,8 @@ def run_stage(config_path, config, out, ledger, verified, timer, stop, spec, arg
     folder.mkdir()
     science = verified.get("science", {}).get("attempt", "-")
     command = [sys.executable, "-B", "-m", "prima_act.benchmarks.vm_checks", name, str(config_path),
-               ledger.identity["config_sha256"], str(folder), config["side"], science]
+               ledger.identity["config_sha256"], str(folder), config["side"], science,
+               verified["environment"]["result"]["runtime_sha256"] if verified else "-"]
 
     def cancelled():
         return stop.exists() or timer.remaining() <= NS

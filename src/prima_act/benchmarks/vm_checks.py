@@ -62,6 +62,27 @@ def sample(config):
     return data
 
 
+def staged_storage(config):
+    manifest = Path(config["models"])
+    unique, files = {}, set()
+    allocated = 0
+    for model in read_json(manifest.read_bytes())["models"].values():
+        for name, pin in model["files"].items():
+            stat = (manifest.parent / model["directory"] / name).stat()
+            key = stat.st_dev, stat.st_ino
+            if key not in files:
+                allocated += stat.st_size
+                files.add(key)
+            unique[pin] = stat.st_size
+    mounts = {}
+    for role in ("models", "worker_python", "sample", "library", "run_root", "custody"):
+        path = Path(config[role])
+        directory = path if path.is_dir() else path.parent
+        mounts[role] = dict(volume=hash_json(directory.stat().st_dev), available_bytes=shutil.disk_usage(directory).free)
+    return dict(mounts=mounts, model_bytes=allocated, unique_model_bytes=sum(unique.values()),
+                duplicate_model_bytes=allocated - sum(unique.values()), sample_bytes=Path(config["sample"]).stat().st_size)
+
+
 def storage(config, folder, demo):
     from tempfile import TemporaryDirectory
 
@@ -81,7 +102,7 @@ def storage(config, folder, demo):
         copied = shutil.copyfile(source, source.with_suffix(".copy"))
         require(file_hash(source) == file_hash(copied), "private copy changed")
         elapsed = monotonic_ns() - start
-    return dict(**check, required_bytes=floor, volume=hash_json(folder.stat().st_dev),
+    return dict(**check, staged=None if demo else staged_storage(config), required_bytes=floor, volume=hash_json(folder.stat().st_dev),
                 copied_bytes=1048576, copy_and_verify_ns=elapsed, sample_sha256=config.get("sample_sha256"))
 
 
@@ -265,14 +286,18 @@ def main():
     from .quick_process import PARENT_STOP
     from .split_progress import publish
 
-    stage, config_path, pin, out, side, science = sys.argv[1:]
+    stage, config_path, pin, out, side, science, expected_runtime = sys.argv[1:]
     config = read_json(Path(config_path).read_bytes())
     config["session"].setdefault("limit_seconds", 3600)
     require(hash_json(config) == pin and config["side"] == side and PARENT_STOP in os.environ
             and type(config["offline_demo"]) is bool, "unbound VM check")
     folder = Path(out)
     publish("setup", completed=0, total=1, unit="groups")
+    if not config["offline_demo"] and stage in {"worker", "science", "cleanup"}:
+        require(environment(config)["runtime_sha256"] == expected_runtime, "VM runtime changed after environment check")
     result = check(stage, config | {"_science": science}, folder)
+    if stage != "environment":
+        result["runtime_sha256"] = expected_runtime
     result["volume"] = hash_json(folder.stat().st_dev)
     result["payload_bytes"] = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
     durable_json(folder / "status.json", dict(stage=stage, side=side, config_sha256=pin,

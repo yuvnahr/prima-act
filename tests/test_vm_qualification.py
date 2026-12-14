@@ -26,6 +26,24 @@ def test_stall_and_restart(tmp_path):
     assert result["stall"]["remaining_job_processes"] == result["restart"]["remaining_job_processes"] == 0
 
 
+def test_staged_storage_distinguishes_copies_and_links(tmp_path):
+    import json
+    import os
+    from prima_act.benchmarks.vm_checks import staged_storage
+
+    model = tmp_path / "model"
+    model.write_bytes(b"1234")
+    os.link(model, tmp_path / "linked")
+    (tmp_path / "copy").write_bytes(model.read_bytes())
+    manifest = tmp_path / "manifest"
+    manifest.write_text(json.dumps(dict(models=dict(reader=dict(directory=".", files=dict.fromkeys(
+        ["model", "linked", "copy"], "same"))))))
+    config = dict(models=manifest, worker_python=model, library=model, sample=model, run_root=tmp_path, custody=tmp_path)
+    sizes = staged_storage(config)
+    assert sizes["model_bytes"] == 8 and sizes["unique_model_bytes"] == sizes["duplicate_model_bytes"] == 4
+    assert len({v["volume"] for v in sizes["mounts"].values()}) == 1
+
+
 def test_incompatible_device_and_silent_fallback(tmp_path):
     from types import SimpleNamespace
     from prima_act.benchmarks.vm_checks import exercise, validate_device

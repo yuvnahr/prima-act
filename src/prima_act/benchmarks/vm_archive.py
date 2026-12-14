@@ -83,6 +83,9 @@ def reconstruct(package, side, head, session):
     ledger = Reservations(custody, identity, head)
     rows, snapshot = history(package, ledger)
     paired = validate(package, ledger, rows)
+    interrupted = [event for event in ledger.history if event.get("state") == "interrupted"]
+    snapshot = snapshot | dict(interruptions=len(interrupted),
+                               interrupted_ms=sum(event["elapsed_ms"] for event in interrupted))
     return identity, rows, snapshot, paired
 
 
@@ -116,7 +119,9 @@ def metrics(rows, snapshot, archive_bytes):
                 peak_vram_bytes=max((row["peak_gpu_bytes"] for row in samples), default=None),
                 peak_job_commit_bytes=max(memory) if all(memory) else None, cpu_ns=cpu, active_ns=elapsed,
                 elapsed_through_seal_ns=snapshot["consumed_ns"], incremental_payload_bytes=by_volume,
-                archive_bytes=archive_bytes, queue_stall_ns=None,
+                archive_bytes=archive_bytes, queue_stall_ns=None, interruptions=snapshot["interruptions"],
+                interrupted_ms=snapshot["interrupted_ms"], retries=rows["recovery"]["result"]["retries"],
+                non_stage_ns=max(0, snapshot["consumed_ns"] - elapsed - snapshot["interrupted_ms"] * 1_000_000),
                 unsupported=["paging", "working-set peak", "queue stall attribution", "provider billing"])
 
 
@@ -160,7 +165,8 @@ def reconcile(config, args, entered):
     state = "PASS" if passed else "INCOMPLETE"
     report = dict(profile=PROFILE, session_sha256=spec["session_sha256"], state=state, offline_demo=demo,
                   software_validation="PASS", vm_qualified=passed, independent_installation=independent,
-                  protected_authorized=False, full_run_eligible=False, protected_readiness="pending", analysis=result,
+                  protected_authorized=False, full_run_eligible=False, protected_readiness="pending",
+                  operation_approval="pending", analysis=result,
                   elapsed_ns=elapsed, remaining_ns=max(0, left), archive_sha256=pins, retained_heads=heads,
                   metrics=totals, summed_vm_hours_through_seal=sum(r["elapsed_through_seal_ns"] for r in totals.values()) / 3.6e12,
                   reasons=(["offline demonstration has no real GPU evidence"] if demo else [])
@@ -186,7 +192,12 @@ def reconcile(config, args, entered):
                   f"Archive `{report['archive_sha256'][int(side == 'B')]}` ({values['archive_bytes']} bytes)  \n"
                   f"Required and available bytes {storage['required_bytes']} / {storage['available_bytes']}  \n"
                   f"CPU seconds {values['cpu_ns'] / 1e9:.3f}. Peak committed bytes {values['peak_job_commit_bytes']}.", file=stream)
+            print(f"\nInterruptions {values['interruptions']}. Recovery retries {values['retries']}. "
+                  f"Unsupported telemetry {', '.join(values['unsupported'])}.", file=stream)
             if not demo:
+                sizes = storage["staged"]
+                print(f"\nModel bytes {sizes['model_bytes']} including {sizes['duplicate_model_bytes']} duplicated. "
+                      f"Sample bytes {sizes['sample_bytes']}. Tiny index bytes {worker['index_bytes']}.", file=stream)
                 print(f"\n{worker['runtime']['gpu']} · {worker['gpu_samples']} utilization samples · "
                       f"mean GPU percent {worker['mean_gpu_percent']} · peak reader VRAM {values['peak_vram_bytes']} bytes. "
                       f"Cold and warm callbacks (n={values['callback_cycles']}) took "
