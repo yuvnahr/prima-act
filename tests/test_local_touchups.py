@@ -91,6 +91,23 @@ def test_qualification_rechecks_whole_unit_after_checkpoint(tmp_path, monkeypatc
         assert "1 additional free bytes" in row["reason"]
 
 
+def test_split_qualification_extends_real_dispatch_once(tmp_path, monkeypatch):
+    deadlines = []
+
+    def launch(command, deadline, log, *, usage, **kwargs):
+        deadlines.append(deadline)
+        assert campaign.SPLIT_TIMING not in kwargs["env"]
+        usage["remaining_job_processes"] = 0
+        return 0
+
+    monkeypatch.setattr(campaign, "route_native", lambda *_: None)
+    monkeypatch.setattr(campaign, "route_receipt", lambda *_, **__: dict(receipt="fixture", receipt_sha256="pin"))
+    monkeypatch.setenv(campaign.SPLIT_TIMING, "1")
+    for name in ("split", "ordinary"):
+        campaign.qualify(0, ROOT, tmp_path / name, {}, 90, routes=["B03"], clock=lambda: 0, launch=launch)
+    assert deadlines == [36 * NS, 30 * NS]
+
+
 def test_sparse_and_partial_timings_cannot_replace_the_safety_floor():
     host = dict(cpu="fixture", windows="fixture", logical_processors=1, ram_total_bytes=1, gpu=[])
     fingerprint = dict(host=host, code="a" * 40, working_source_sha256="b" * 64)

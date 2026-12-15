@@ -15,7 +15,7 @@ from prima_act.benchmarks.data import file_hash, source, write_json
 from prima_act.benchmarks.paired_design import INTERACTION, NINE_ARMS, contrast_registration, orders
 from prima_act.benchmarks.paired_study import paired_estimates, depth_by_reuse, study_grid
 from prima_act.benchmarks.serve import LIMITS
-from prima_act.benchmarks.split_balance import COST_FIELDS, HOST_FIELDS, METRICS, SIDES, solve, topological
+from prima_act.benchmarks.split_balance import COST_FIELDS, HOST_FIELDS, METRICS, SIDES, budgeted_units, solve, topological
 from prima_act.benchmarks.split_campaign import dispatch, merge_beir, original, phase_evidence, prepare
 from prima_act.benchmarks.split_inventory import build, hash_json, inventory, paired_contract, source_state
 from prima_act.benchmarks.split_paired import capture_terms, child_views, paired_estimation
@@ -202,6 +202,10 @@ def test_calibration_waits_for_both_local_verifications(slow):
     eligibility = queues["A"]["eligibility:C"]
     calibration = queues["A"]["operation:protected-calibration"]
     pilot = queues[slow]["qualification:B02"]
+    unit = plan["units"][pilot["id"]]
+    assert unit["costs"][slow] == cost(100_000)
+    assert unit["task_seconds"][slow] == 120
+    assert pilot["end_ms"] - pilot["start_ms"] == 120_000
     assert calibration["start_ms"] >= pilot["end_ms"]
     for queue in queues.values():
         verify = queue["verify:B"]
@@ -210,6 +214,22 @@ def test_calibration_waits_for_both_local_verifications(slow):
                    if label.startswith("qualification:"))
         assert verify["end_ms"] <= eligibility["start_ms"]
     assert eligibility["end_ms"] <= calibration["start_ms"]
+
+
+def test_split_margin_can_exhaust_capacity():
+    public, registration, inputs = full_inputs()
+    inputs["work"]["qualification:B02"]["costs"] = {side: cost(100_001) for side in SIDES}
+    for side in SIDES:
+        inputs["profiles"][side]["reservation_ms"] = 119_999
+    plan = build(project_root(), inputs, public=public, registration=registration)
+    assert plan["feasibility"]["status"] == "SEARCH_LIMIT" and plan["gates"]
+    pilot = next(row for row in plan["units"].values() if row["label"] == "qualification:B02")
+    assert pilot["task_seconds"] == {"A": 121, "B": 121}
+    rows, assets, profiles = golden()
+    for side in SIDES:
+        profiles[side]["reservation_ms"] = 59
+    assert balance(rows, assets, profiles)["status"] == "EXACT_ESTIMATE"
+    assert balance(budgeted_units(rows), assets, profiles)["status"] == "NO_CAPACITY"
 
 
 def make_side(plan, side, *, omit=()):

@@ -195,11 +195,13 @@ def test_weighted_eta_uses_only_new_work_and_failed_renderer_is_optional(tmp_pat
 
 
 OFFLINE_CHILD = '''
+import os
 import sys
 from pathlib import Path
 from time import monotonic, sleep
 from prima_act.benchmarks.data import write_json, file_hash
 from prima_act.benchmarks.split_progress import publish
+assert os.environ["PRIMA_SPLIT_TASK_TIMING"] == "1"
 out = Path(sys.argv[sys.argv.index("--run-path") + 1])
 out.mkdir()
 publish("capturing", completed=0, total=21, unit="blocks")

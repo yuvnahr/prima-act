@@ -523,8 +523,11 @@ def qualification_resources(row, out, profiles, identity, hash_input):
             for unit in units]
 
 
+SPLIT_TIMING = "PRIMA_SPLIT_TASK_TIMING"
+
+
 def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=None, provider_stop_ns=None,
-                       inspect_host=False, clock=perf_counter_ns):
+                       inspect_host=False, clock=perf_counter_ns, split_task=False):
     rows, roster_hash = coverage(root)
     selected = set(routes)
     require(len(selected) == len(routes) and selected <= {row["route"] for row in rows},
@@ -781,6 +784,15 @@ def qualification_plan(root, out, paths, budget, routes=(), *, provider_seconds=
                 row.update(provisional_full_seconds=estimate["full_seconds"],
                            provisional_minimum_seconds=allocation(estimate), minimum_unit=estimate["unit"])
         work.append(row)
+    if split_task:
+        from .split_balance import task_allowance
+
+        # B01 expands to the shared B00 run and both names are retained on Resume.
+        require(len(selected) == 1 or selected == {"B00", "B01"}, "split timing needs one assigned route")
+        for row in work:
+            if row.get("command"):
+                row["base_seconds"] = row["allocated_seconds"]
+                row["allocated_seconds"] = task_allowance(duration_ns(row["base_seconds"])) / NS
     if inspect_host:
         for row in work:
             if row.get("command"):
@@ -1504,7 +1516,7 @@ def qualify(entered, root, out, paths, budget, *, routes=(), clock=perf_counter_
         require(prior["state"] in {"interrupted", "failed", "running"}, "qualification has no interrupted work to resume")
         earlier = read_json((out / "plan.json").read_bytes())
         routes = earlier["requested_followup_routes"]
-    plan = qualification_plan(root, out, paths, original, routes)
+    plan = qualification_plan(root, out, paths, original, routes, split_task=os.environ.pop(SPLIT_TIMING, None) == "1")
     require(plan["launch_readiness"] != "BLOCKED", "output volume lacks the configured qualification disk headroom")
     storage_probe(out, paths.get("minimum_output_free_bytes"))
     plan["merge_identity"] = merge_identity(root)

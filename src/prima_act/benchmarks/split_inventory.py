@@ -10,11 +10,12 @@ from ..wire import digest, encode, read_json, require
 from . import approved_campaign, campaign
 from .data import file_hash
 from .paired_study import study_grid
+from .split_balance import budgeted_units, ceil_div
 from .split_balance import ASSET_FIELDS, COST_FIELDS, HOST_FIELDS, METRICS, SIDES, components, solve, topological, uint
 
 
 SCHEMA = 1
-EXECUTION_CONTRACT = 10
+EXECUTION_CONTRACT = 11
 PIN = re.compile("[0-9a-f]{64}")
 GIT_PIN = re.compile("[0-9a-f]{40}")
 LOCAL = {"B00", "B01", "B03", campaign.CLOUD_TARGET, campaign.PRIVATE_REPLAY}
@@ -429,9 +430,20 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
             if (row["route"] or row["operation"] or "component" in row["coordinates"]) and not row["alias"] and any(
                     row["costs"].get(side, {}).get("reservation_ms") == 0 for side in row["eligible"]):
                 gates.append(f"{label}: positive measured reservation required")
-    result = solve(active, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
+    priced = budgeted_units(active)
+    result = solve(priced, assets, normalized_profiles, link_ids, node_limit=node_limit, tolerance=tolerance,
                    stratum_limits=strata, both_sides=paired_keys if paired_mode == "two-host-candidate" else (),
                    missing_inputs=() if synthetic else gates)
+    # All connected D components on one side consume a single capture reservation.
+    for key, row in priced.items():
+        active[key]["task_seconds"] = {side: ceil_div(cost["reservation_ms"], 1000)
+                                      for side, cost in row["costs"].items() if uint(cost.get("reservation_ms"))}
+    for side in SIDES:
+        keys = [key for key in paired_keys if side in result["assignments"].get(key, [])]
+        if keys and all(side in active[key]["task_seconds"] for key in keys):
+            seconds = ceil_div(sum(priced[key]["costs"][side]["reservation_ms"] for key in keys), 1000)
+            for key in keys:
+                active[key]["task_seconds"][side] = seconds
     if paired_mode == "two-host-candidate" and (len(paired_keys) < 2 or result["status"] == "NO_CAPACITY"):
         gates.append("two nonempty legal capture views required; consider the eligible whole-study route")
     if result["status"] != "EXACT_ESTIMATE" and not result.get("within_tolerance"):
@@ -445,7 +457,8 @@ def build(root, inputs, *, public=None, registration=None, configured=None, trus
                 sources_sha256=hash_json(sources) if sources is not None else None,
                 assets_sha256=hash_json(assets), cost_sha256=hash_json(work),
                 paired=paired, paired_mode=paired_mode, approval_references=approvals,
-                optimizer=dict(version=2, node_limit=node_limit, tolerance_ppm=tolerance, stratum_limits=strata),
+                optimizer=dict(version=3, task_margin_percent=20, node_limit=node_limit,
+                               tolerance_ppm=tolerance, stratum_limits=strata),
                 gates=sorted(gates), feasibility=result)
     if paired and paired_mode == "two-host-candidate":
         plan["paired_approval_request"] = dict(status="pending independent approval", **{

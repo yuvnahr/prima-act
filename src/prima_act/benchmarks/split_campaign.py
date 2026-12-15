@@ -73,6 +73,9 @@ def original(root, powershell, kwargs, context=None, *, measured=False, progress
     env = os.environ | {"PRIMA_SPLIT_CHILD": payload}
     env.pop(CONTEXT, None)
     env.pop(CHANNEL, None)
+    env.pop(campaign.SPLIT_TIMING, None)
+    if measured and kwargs.get("Profile") == campaign.QUALIFICATION:
+        env[campaign.SPLIT_TIMING] = "1"
     if context:
         env[CONTEXT] = encode(context).decode("utf-8")
     argv = [powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", command]
@@ -346,7 +349,8 @@ def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=
     if unit["route"] == campaign.BEIR_WIRE:
         require(settings.get("beir_wire_corpora", unit["variants"]["corpus"]) == unit["variants"]["corpus"],
                 "wire parity must retain the registered all-corpus workload")
-    preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"], inspect_host=dispatch)
+    preview = campaign.qualification_plan(root, out, settings, seconds, child["Route"], inspect_host=dispatch,
+                                          split_task=True)
     if dispatch and unit["route"] == "B02" and unit.get("manifest", {}).get("schedule_sha256"):
         from .quick_work import verify_partition
         from .split_sources import pilot_cells, pilot_source
@@ -355,7 +359,7 @@ def scoped_qualification(root, unit, settings, out, seconds, child, *, dispatch=
         require(unit["cells"] == pilot_cells(pilot_source(base / "development.public.json")),
                 "actual development inputs differ from the split pilot roster")
     row = next(item for item in preview["rows"] if item["route"] == unit["route"])
-    work_ns = preview["presently_executable_seconds"] * NS
+    work_ns = campaign.duration_ns(preview["presently_executable_seconds"])
     if timing and row.get("command"):
         started, clock = timing
         stop = provider_deadline(settings.get("provider_stop_utc"), clock)
@@ -552,6 +556,9 @@ def execute(root, powershell, plan, side, key, unit, args, child, local, *, ente
     require(Path(child["RunPath"]) == plan_out and child.get("Config"), "set the exact allocated run path and private config")
     terms = operations[key]
     seconds = child.get("BudgetSeconds", campaign.FIVE_HOURS)
+    if args["Mode"] == "Run":
+        require(seconds >= unit.get("task_seconds", {}).get(side, 0),
+                "approved time must cover the split task including its 20% margin")
     require(seconds <= terms["max_seconds"] and config_digest(child["Config"]) == terms["config_sha256"],
             "requested budget or private config differs from the independent allocation")
     executing_host = verify_host(root, plan, side, local, child["Config"])
@@ -1113,6 +1120,9 @@ def run_queue(root, powershell, side, args, plan, local, started):
                     waiting.append(f"{unit['label']}: exact config and independent operation allocation")
                     continue
                 seconds = min(remaining, operations[candidate]["max_seconds"])
+                if not resume and seconds < unit.get("task_seconds", {}).get(side, 0):
+                    waiting.append(f"{unit['label']}: insufficient time for the approved task and 20% margin")
+                    continue
                 if (not unit["route"] and not args.get("EnableFinalMeasurement") or unit["route"]
                         and seconds > 900 and not args.get("EnableFiveHour")):
                     waiting.append(f"{unit['label']}: explicit owner enablement missing")
@@ -1415,6 +1425,7 @@ def dispatch(root, powershell, side, args, *, entered=None):
         raise ValueError("select an owned -WorkId for this operation")
     unit = owned(plan, side, key)
     child = legacy_arguments(plan, unit, args)
+    task_seconds = unit.get("task_seconds", {}).get(side)
     if "RunPath" in child:
         directory = key
         if unit["route"] and local.get("allocation") and local.get("head_sha256"):
@@ -1465,6 +1476,7 @@ def dispatch(root, powershell, side, args, *, entered=None):
                                                    child.get("BudgetSeconds", 18000), child,
                                                    timing=(invocation_started, monotonic_ns))
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=fingerprint, timetable=table, budget=budget,
+                         task_seconds=task_seconds,
                          config_sha256=config_digest(child["Config"])), destination)
     if mode == "Plan" and unit["operation"]:
         settings = campaign.config(Path(child["Config"]))
@@ -1472,10 +1484,11 @@ def dispatch(root, powershell, side, args, *, entered=None):
                                                settings["final_operations"][unit["operation"]],
                                                Path(child["RunPath"]), campaign.merge_identity(root))
         cap = approved["wall_seconds"]
+        require(cap >= (task_seconds or 0), "named wall must cover the split task including its 20% margin")
         named = approved_campaign.named_admission(unit["operation"], cap, cap, entered_ns=0, now_ns=0, stop_ns=cap * NS)
         ceiling = dispatch_slack(cap, cap * NS, 0, named["required_ns"])
         return emit(dict(work=key, eligible=unit["eligible"], operation_sha256=hash_json(approved),
-                         maximum_combined_preflight_ns=ceiling,
+                         maximum_combined_preflight_ns=ceiling, task_seconds=task_seconds,
                          timetable=show_table(plan, side, args, local),
                          config_sha256=config_digest(child["Config"]), wall_seconds=approved["wall_seconds"]), destination)
     context = paired_context(plan, side, args) if unit["phase"] == "D" and "component" in unit["coordinates"] else None
@@ -1488,6 +1501,7 @@ def dispatch(root, powershell, side, args, *, entered=None):
                 and hash_json(public) == plan["paired"]["public_sha256"], "paired request differs from the frozen inputs")
         wall = (registration["execution"]["wall_seconds"] if plan["paired_mode"] == "whole"
                 else child.get("BudgetSeconds", campaign.FIVE_HOURS))
+        require(wall >= (task_seconds or 0), "capture wall must cover the split task including its 20% margin")
         _, terms = capture_terms(plan, side, public, registration, out, paired["execution_anchor"], wall_seconds=wall)
         from .__main__ import parse_operation, protected_operation_binding
 
@@ -1497,6 +1511,7 @@ def dispatch(root, powershell, side, args, *, entered=None):
         _, parsed = parse_operation(campaign.paired_command(preview, args_namespace(child))[3:])
         operation = protected_operation_binding(parsed, root, split=True)
         return emit(dict(state="pending independent approval", work=key, operation_sha256=hash_json(operation),
+                         task_seconds=task_seconds,
                          config_sha256=config_digest(child["Config"]),
                          timetable=show_table(plan, side, args, local),
                          operations={"paired-study": operation | {

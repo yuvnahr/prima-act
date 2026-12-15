@@ -4,7 +4,7 @@ Start new hosts with [short VM qualification](vm-qualification.md) before prepar
 
 `Run-PrimaAct-A.ps1` and `Run-PrimaAct-B.ps1` use the existing Windows controller and watchdog. One VM owns each scientific unit. The shared plan lists repeated host checks as prerequisites. Keep one private output root and independently held custody chain per VM.
 
-The [earlier repair handoff](two-vm-repair-verification.md) records historical tests. Use the commands here on the published main SHA. Live execution uses contract 10. Rebuild and independently approve earlier split plans before attempting to run them.
+The [earlier repair handoff](two-vm-repair-verification.md) records historical tests. Use the commands here on the published main SHA. Live execution uses contract 11. Rebuild and independently approve earlier split plans before attempting to run them.
 
 Use `split_sources.certificate_frame(grid)` for each public certificate grid and `calibration_frame(path)` for the protected custodian's public-only schedule. The latter requires 512 disjoint groups in seed 29 order. For wire parity use the three corpus names hashed in cap order, each with seed 17, order `["wire-batches-top100"]` and the three ordered query ID hashes from the wire protocol. For rehearsal use the single public block ID, seed 17, the registered shuffled order and one offer ID. The independent audit compares those projections to the restored grids.
 
@@ -16,7 +16,11 @@ Each host verifies Phase B after its own Phase A and all its assigned developmen
 
 ## Choosing a scoped budget
 
-Read `budget.minimum_seconds` from the scoped qualification Plan. It prices the observed wrapper and planning time, the unchanged work, 15 seconds for dispatch, the recalculated finalization reserve and up to 1.25 seconds for watchdog sealing and job cleanup. For B03 with 750 ms of outer setup, the minimum rises from 49 to 52 seconds. Allow for slower host checks and asset hashing on Run. The controller recalculates after those checks and before reservation. A queue shares one deadline.
+Supply measured costs at their original values. BuildSplit adds 20% to each task's startup, work, audit, cleanup, export and reservation times on both hosts. Inventory shows `task_seconds` by side, rounded up to whole seconds for dispatch. Phase D sums the assigned reservations into one capture per owner. Count that total once. Keep B01 shared with B00. Recheck both hosts' capacity including whole-second rounding and peer waits before seeking approval.
+
+For a fresh Run use at least the larger of `task_seconds` for your side and the scoped qualification Plan's `budget.minimum_seconds`. The split controller increases the qualification stage allowance by 20% once (B02 goes from 5,400 to 6,480 seconds). The quote also includes observed setup, 15 seconds for dispatch, the recalculated finalization reserve and up to 1.25 seconds for watchdog sealing and job cleanup. B03 goes from 30 to 36 seconds of work. With 750 ms of setup its total minimum rises from 52 to 58 seconds. Allow for slower host checks and asset hashing on Run. The controller recalculates before reservation.
+
+For named operations and D, obtain approved wall times covering the displayed minimum before execution. A short grant, registered cap or provider window requires independent review. The margin cannot extend any of them. A queue shares one deadline and Resume retains prior charges. Scientific deadlines, inner protocol limits and the separate short VM demonstration stay unchanged.
 
 If `additional_seconds` is null, check the provider, inherited stop, recovery allowance and five-hour limit before requesting a new allocation. Resume keeps the original reserve. A named operation reports the remaining child dispatch allowance after preflight. The inner controller still checks the entire unit before launching it. A pre-reservation deferral creates no attempt and needs no retry grant.
 
@@ -173,7 +177,7 @@ $plan.gates
 $plan.paired_approval_request
 ```
 
-Exchange both file hashes and embedded plan.digest values independently. Require identical bytes and pins. Check source revision and tree, execution_contract 10, verified input pin, empty gates, feasible assignments, deltas and coverage. Regenerate from scratch on changed source, schedules, grants affecting inputs or costs. Never rewrite old grids or receipts.
+Exchange both file hashes and embedded plan.digest values independently. Require identical bytes and pins. Check source revision and tree, execution_contract 11, verified input pin, empty gates, feasible assignments, deltas and coverage. Regenerate from scratch on changed source, schedules, grants affecting inputs or costs. Never rewrite old grids or receipts.
 
 For the 14 V2 panels retain seed 17 plus stress level (otherwise zero) plus zero-based block index. Core uses 17–19, gate 17–21 and corpus 17–18. Stress has one block per level at 17–22. Use the original public grids, including rotated core, reversed orders and metadata/authority controls. Reject changed offer identities. B02 has 21 blocks of three offers. Six timing sweeps each have 18 projected and nine timed queries per required arm. Keep all nine rehearsal arms, linked transfer histories and connected D components intact. Reconcile the 45 qualification families and 15 named operations against the roster and variant_inventory. Count replicas per host and shared B01 once. Explain exclusions, conditional G, pending and uncovered variants explicitly. Never claim full coverage from a scoped plan.
 
@@ -318,7 +322,7 @@ A worked synthetic example uses [the offline wrapper test](../tests/test_split_d
 |---|---|
 | A | Each host completes B00/B01, B03, cloud target and private replay. Verify its own sessions and pin phase-A.json |
 | B | Each executes assigned development routes after local A. Verify locally against A and exchange both reports. Eligibility waits for the slower host |
-| C | Independent eligibility decision on all four reports. VM A obtains the named protected-calibration grant and returns a verified manifest. Require 512 distinct disjoint groups and the registered one-sided 95% harm upper bound at most 1%. Keep Full100 on failure. No promotion from diagnostics |
+| C | Independent eligibility decision on all four reports. The assigned owner (A by default) obtains the named protected-calibration grant and returns a verified manifest. Require 512 distinct disjoint groups and the registered one-sided 95% harm upper bound at most 1%. Keep Full100 on failure. No promotion from diagnostics |
 | D | After accepted calibration and exact requests, execute whole study on its pinned host or both approved views. Keep the original global grid. Independent closure and scoring follow returns |
 | E | Assigned owners run approved B09, B10, B11 secondary work after C |
 | F | Assigned owners run approved B04 corpora, B05, B05-MuSiQue, B08a domains, B08b and B12 after C. Keep matched groups together |
@@ -373,8 +377,9 @@ $priorHeadA = Read-Host 'Pre-decision A head'
 $priorHeadB = Read-Host 'Pre-decision B head'
 $newDecisionReceipt = Read-Host 'New private receipt path'
 $peerArgs = @{}
-if ($side -eq 'B' -and (Get-Content -Raw $decisionFile | ConvertFrom-Json).kind -eq 'calibration') {
-    $peerArgs.PeerReceipt = Read-Host 'Pinned A calibration manifest path'
+$calibrationOwner = Read-Host 'Calibration owner A or B from the approved plan'
+if ($side -ne $calibrationOwner -and (Get-Content -Raw $decisionFile | ConvertFrom-Json).kind -eq 'calibration') {
+    $peerArgs.PeerReceipt = Read-Host 'Pinned calibration owner manifest path'
 }
 & $launcher @common @peerArgs -Mode ApplyDecision -Bundle $decisionFile -TrustedDigest $decisionDigest `
     -SideHeadDigest @($priorHeadA, $priorHeadB) -Destination $newDecisionReceipt
@@ -425,7 +430,9 @@ After approval and decision retention only, expect reserved then complete. Verif
 
 ```powershell
 $dependency = @{}
-if ($side -eq 'B') { $dependency.PeerReceipt = Read-Host 'Pinned A calibration manifest path' }
+if ((Read-Host 'Does this operation depend on work on the peer? y/n') -eq 'y') {
+    $dependency.PeerReceipt = Read-Host 'Pinned peer manifest path'
+}
 & $launcher @common @named @dependency -Mode Run -RunPath $namedRun -BudgetSeconds $seconds -EnableFinalMeasurement
 ```
 

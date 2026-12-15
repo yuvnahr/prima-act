@@ -9,15 +9,16 @@ from prima_act.benchmarks.quick_process import NS, minimum_qualification_total
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("seconds", [49, 50, 51, 52])
+@pytest.mark.parametrize("seconds", [49, 52, 57, 58])
 def test_split_preview_prices_elapsed_and_watchdog_once(tmp_path, seconds):
     started = 70 * NS
     _, budget = split_campaign.scoped_qualification(
         ROOT, dict(route="B03", coordinates={}), {}, tmp_path, seconds, {"Route": ["B03"]},
         timing=(started, lambda: started + 750_000_000))
-    assert budget["minimum_seconds"] == 52
-    assert budget["additional_seconds"] == 52 - seconds
-    assert budget["admitted"] == (seconds == 52)
+    assert budget["work_ns"] == 36 * NS
+    assert budget["minimum_seconds"] == 58
+    assert budget["additional_seconds"] == 58 - seconds
+    assert budget["admitted"] == (seconds == 58)
 
 
 @pytest.mark.parametrize("difference", [-1, 0, 1])

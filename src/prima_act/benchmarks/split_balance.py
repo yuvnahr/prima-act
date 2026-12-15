@@ -31,6 +31,25 @@ def ceil_div(numerator, denominator):
     return (numerator + denominator - 1) // denominator
 
 
+def task_allowance(value):
+    """Add one fifth to an operational time, rounding up in its own units."""
+    return value + ceil_div(value, 5)
+
+
+def budgeted_units(units):
+    """Price headroom without changing measured costs, inference or the scientific grid."""
+    def budget(cost):
+        if not integer_fields(cost, COST_FIELDS):
+            return cost  # solve reports the missing fields
+        return cost | {field: task_allowance(cost[field]) for field in
+                       ("startup_ms", "work_ms", "audit_ms", "cleanup_ms", "export_ms", "reservation_ms")}
+
+    return {key: row | {"costs": {side: budget(cost) for side, cost in row["costs"].items()},
+                         "whole_seconds": bool(row.get("route") or row.get("operation")
+                                               or "component" in row.get("coordinates", {}))}
+            for key, row in units.items()}
+
+
 def components(units, links):
     parent = {key: key for key in units}
 
@@ -135,7 +154,7 @@ def accounting(units, assets, profiles, schedule):
         row["useful_output_bytes"] += useful
         row["extra_bytes"] += useful * cost["extra_attempts"] + sum(
             cost[field] for field in ("logs_bytes", "checkpoint_bytes", "sealed_bytes"))
-        for field in ("archive_bytes", "backup_bytes", "transfer_bytes", "inference_ms", "reservation_ms"):
+        for field in ("archive_bytes", "backup_bytes", "transfer_bytes", "inference_ms"):
             row[field] += cost[field]
         row["temporary_bytes"] = max(row["temporary_bytes"], cost["scratch_bytes"])
         durations[node] += cost["work_ms"]
@@ -178,6 +197,8 @@ def accounting(units, assets, profiles, schedule):
         totals[side]["queue"].append(dict(id=key, start_ms=start, end_ms=ends[node]))
         totals[side]["active_ms"] += durations[node]
         keys = captures[side] if node in capture_of else (key,)
+        reserved = sum(units[member]["costs"][side]["reservation_ms"] for member in keys)
+        totals[side]["reservation_ms"] += ceil_div(reserved, 1000) * 1000 if units[key].get("whole_seconds") else reserved
         ready_assets[side].update(*(units[member]["assets"] for member in keys))
         pending.remove(node)
 
