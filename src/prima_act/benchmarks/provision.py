@@ -6,7 +6,7 @@ import re
 from urllib.request import urlopen
 from uuid import uuid4
 
-from ..wire import read_json, require
+from ..wire import digest, read_json, require
 from .data import file_hash, write_json
 from .datasets import fetch, hf
 
@@ -43,41 +43,102 @@ def model_files(root, directory, repo, revision):
 
 
 def model_settings(role, repo, revision, device):
-    spec = dict(repository=repo, revision=revision, directory=role, dtype="float32", device="cpu",
+    spec = dict(repository=repo, revision=revision, directory=role, dtype="float32",
+                device="cpu" if role == "encoder" else device,
                 truncation_side="right", max_length=512)
     if role == "encoder":
         spec.update(batch_size=32, query_prefix="Represent this sentence for searching relevant passages: ")
     if role == "verifier":
         spec["entailment_index"] = 1
     if role == "reader":
-        spec.update(dtype="float16" if device == "cuda" else "float32", device=device,
+        spec.update(dtype="float16" if device == "cuda" else "float32",
                     quantization="bnb-nf4", max_length=4096, decoding="greedy")
     return spec
 
 
-def acquire_models(root, device):
+def validate_manifest(manifest, device, *, alternate=False):
+    require(device in {"cpu", "cuda"} and manifest.keys() == {"schema", "cpu_threads", "placement", "models"}
+            and manifest["schema"] == 1 and manifest["cpu_threads"] == 4
+            and manifest["placement"] == "split" and manifest["models"].keys() == MODELS.keys(),
+            "invalid worker manifest")
+    for role, pins in MODELS.items():
+        spec = manifest["models"][role]
+        expected = model_settings(role, *pins, device)
+        if alternate and role == "reader":
+            expected.update(repository=ALTERNATE_READER[0], revision=ALTERNATE_READER[1], directory="reader-alternate")
+        files = spec.get("files")
+        require(spec == expected | {"files": files} and isinstance(files, dict)
+                and {"config.json", "tokenizer_config.json"} <= files.keys()
+                and any(name.endswith(".safetensors") for name in files)
+                and all(MODEL_FILE.fullmatch(name) for name in files),
+                f"model placement, files or revision differs: {role}. Recheck the pinned setup cache")
+
+
+def install_manifest(path, manifest, previous=None):
+    partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        write_json(partial, manifest)
+        if previous is not None:
+            backup = path.with_name(f"{path.name}.{digest(previous)}.bak")
+            if not backup.exists():
+                with backup.open("xb") as stream:
+                    stream.write(previous)
+            require(backup.read_bytes() == previous == path.read_bytes(), "model manifest changed during migration")
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def check_files(root, models):
+    for role, spec in models.items():
+        directory = root / spec["directory"]
+        require({p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()} == spec["files"].keys()
+                and all(file_hash(directory / name) == sha for name, sha in spec["files"].items()),
+                f"model checksum or file inventory differs: {role}")
+
+
+def checked_cache(path, device, *, migrate, baseline=None):
+    raw = path.read_bytes()
+    manifest = read_json(raw)
+    models = manifest["models"]
+    # Only the old generated CUDA pair is eligible. Check every other setting and byte before replacing it.
+    legacy = device == "cuda" and all(models.get(role, {}).get("device") == "cpu" for role in ("reranker", "verifier"))
+    if legacy:
+        require(migrate, "legacy CUDA placement requires setup on a working copy of the cache")
+        for role in ("reranker", "verifier"):
+            models[role]["device"] = "cuda"
+    validate_manifest(manifest, device, alternate=baseline is not None)
+    if baseline is not None:
+        baseline["models"]["reader"]["files"] = models["reader"]["files"]
+        require(manifest == baseline, "alternate model cache differs from its manifest")
+    check_files(path.parent, models if baseline is None else {"reader": models["reader"]})
+    if legacy:
+        install_manifest(path, manifest, raw)
+    return path
+
+
+def acquire_models(root, device, *, offline=False, migrate=True):
     root = Path(root)
     require(device in {"cpu", "cuda"}, "unknown model profile")
     path = root / f"models-{device}.json"
     if path.exists():
-        return path
+        return checked_cache(path, device, migrate=migrate)
+    require(not offline, f"offline cache needs models-{device}.json and its four role directories")
     root.mkdir(parents=True, exist_ok=True)
     roles = {}
     for role, (repo, revision) in MODELS.items():
         pins = model_files(root, role, repo, revision)
         roles[role] = model_settings(role, repo, revision, device) | {"files": pins}
-    partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
-    try:
-        write_json(partial, dict(schema=1, placement="split", models=roles, cpu_threads=4))
-        os.replace(partial, path)
-    finally:
-        partial.unlink(missing_ok=True)
+    manifest = dict(schema=1, placement="split", models=roles, cpu_threads=4)
+    validate_manifest(manifest, device)
+    check_files(root, roles)
+    install_manifest(path, manifest)
     return path
 
 
-def acquire_alternate(root, device, *, offline=False):
+def acquire_alternate(root, device, *, offline=False, migrate=True):
     root = Path(root)
-    baseline = root / f"models-{device}.json" if offline else acquire_models(root, device)
+    baseline = acquire_models(root, device, offline=offline, migrate=migrate)
     path = root / f"models-{device}-alternate.json"
     manifest = read_json(baseline.read_bytes())
     repo, revision = ALTERNATE_READER
@@ -85,14 +146,10 @@ def acquire_alternate(root, device, *, offline=False):
     reader = manifest["models"]["reader"]
     reader.update(repository=repo, revision=revision, directory=directory)
     if path.exists():
-        cached = read_json(path.read_bytes())
-        reader["files"] = cached["models"]["reader"]["files"]
-        require(cached == manifest and reader["files"] and
-                all(MODEL_FILE.fullmatch(name) for name in reader["files"]) and
-                all(file_hash(root / directory / name) == sha for name, sha in reader["files"].items()),
-                "alternate model cache differs from its manifest")
-    else:
-        require(not offline, "the alternate reader manifest is missing from the offline cache")
-        reader["files"] = model_files(root, directory, repo, revision)
-        write_json(path, manifest)
+        return checked_cache(path, device, migrate=migrate, baseline=manifest)
+    require(not offline, "the alternate reader manifest is missing from the offline cache")
+    reader["files"] = model_files(root, directory, repo, revision)
+    validate_manifest(manifest, device, alternate=True)
+    check_files(root, {"reader": reader})
+    install_manifest(path, manifest)
     return path

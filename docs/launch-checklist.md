@@ -75,6 +75,21 @@ Get-ChildItem D:\Cache\models -File -Recurse | Get-FileHash -Algorithm SHA256
 
 Setup creates .venv and .model-venv from the [controller](../tools/requirements-windows-controller.txt) and [worker](../tools/requirements-windows-worker.txt) locks, checks Torch 2.9.1+cu126, installs CMake and Ninja, builds and loads Release libprima_act_native.dll and checks the development inputs and callback. It does not provision the OS, toolchain, drivers, protected data or permissions. Offline add `-Offline -Wheelhouse D:\Wheels -WorkerWheelhouse D:\WorkerWheels` with the reviewed controller and CUDA worker wheels, models and kit already staged as in [development setup](windows-collaborator.md). Compare relative filenames and hashes, Python patch versions, packages, driver, settings, tokenizer and DLL on both installations. If linking produced different DLLs, distribute one reviewed Release build with its matching runtimes and rerun setup with `-Library D:\Runtime\libprima_act_native.dll`. Require both independent loads and fresh receipts. Keep the image and installation identities distinct.
 
+### Existing CUDA cache
+
+Stop all users of the cache. Preserve an independent copy of the old manifests, worker, receipts and profiles for historical replay. Use a writable working copy on each VM. With the released source, approved bootstrap kit, pinned wheelhouses and all four role directories staged, run from the checkout in Windows PowerShell.
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;$env:Path"
+.\setup.ps1 -Device cuda -Offline -DatasetRoot D:\Cache -InputKit .\bootstrap-inputs -Wheelhouse D:\Wheels -WorkerWheelhouse D:\WorkerWheels
+if ($LASTEXITCODE) { throw 'Inspect the setup receipt before proceeding' }
+Get-FileHash D:\Cache\models\models-cuda.json -Algorithm SHA256
+```
+
+Setup verifies revisions, file inventory and SHA-256 pins before migrating the legacy CPU reranker and verifier together. It retains the original bytes as `models-cuda.json.<old-sha256>.bak` and handles an existing generated alternate similarly. A current cache needs no rewrite. A partial placement change, unknown settings, missing files or mismatched weights require review. Restore an approved cache or provision a fresh directory. Never edit hashes to pass validation.
+
+Use the new readiness receipt as above. The changed manifest and worker invalidate prior callback fingerprints. Recreate the runtime profiles, dependent indexes and measurements, rerun VM qualification, rebuild the split and obtain new registration and approval pins before dispatch. Keep previous evidence with its original source. Never resume an old capture under the new runtime. CPU development remains available with `-Device cpu` and a matching worker environment.
+
 ## Inputs and pins
 
 The data steward inventories each release before copying. [Dataset catalog](../src/prima_act/benchmarks/datasets.py) entries bind retrieval method, upstream version/checksum and provenance. Use [acquisition](acquisition-runbook.md) only within license and exposure scope. Avoid broad All on a rehearsal host. [Model pins](../src/prima_act/benchmarks/provision.py) specify exact Hugging Face revisions and file selection. Use models-cuda.json with split placement and four CPU threads, BGE small English v1.5 CPU float32 encoding, CUDA MiniLM reranking, Qwen3 4B Instruct 2507 reading and NLI DeBERTa v3 small verification. Retain tokenizer files, role directories and manifest together. Preserve the [shipped tokenizer](../src/prima_act/assets/tokenizer.json) separately.

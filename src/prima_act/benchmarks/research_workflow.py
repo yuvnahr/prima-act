@@ -9,7 +9,8 @@ from time import monotonic, perf_counter_ns
 from ..wire import digest, encode, read_json, require
 from .beir_audit import completed_corpus, verify as beir_scores
 from .beir_index import verify_index_files
-from .bootstrap_data import development_pins, model_files, verify_kit
+from .bootstrap_data import development_pins, verify_kit
+from .provision import acquire_models
 from .data import file_hash, prepare_wiki
 from .datasets import WIKI_RELEASE
 from .natural_review import checked_capture
@@ -88,7 +89,8 @@ def assess(options, rows, project, *, deadline=float("inf"), checkpoint=None):
     stage("private development kit", PRIVATE_DEVELOPMENT_CARDS, lambda: {"manifest_sha256": file_hash(
         verify_kit(runs / "research-development-kit")[0].parent / "manifest.json")})
     manifest = data / "models" / f"models-{options.device}.json"
-    stage("model bytes", STAGES[2:], lambda: {"manifest_sha256": file_hash(model_files(data / "models", options.device, True))})
+    stage("model bytes", STAGES[2:], lambda: {"manifest_sha256": file_hash(
+        acquire_models(data / "models", options.device, offline=True, migrate=False))})
 
     def beir(name, live=False):
         if live:

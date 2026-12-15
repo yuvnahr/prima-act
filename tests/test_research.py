@@ -139,7 +139,7 @@ def test_scoped_readiness_requires_its_pins_without_inheriting_unrelated_inputs(
     model.write_bytes(b"fixture")
     monkeypatch.setattr(research_workflow.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
     monkeypatch.setattr(research_workflow, "verify_bundle", lambda *_: {})
-    monkeypatch.setattr(research_workflow, "model_files", lambda *_: model)
+    monkeypatch.setattr(research_workflow, "acquire_models", lambda *_, **kwargs: model)
     monkeypatch.setattr(research_workflow, "verify_saved", lambda *_: {})
     options = SimpleNamespace(mode="Verify", offline=True, data=tmp_path, run_root=tmp_path, device="cuda",
                               card=["B08a"], preparation_seconds=30)

@@ -13,6 +13,7 @@ from .data import file_hash, write_json
 from .local_preflight import native_probe, storage_probe
 from .models import Worker
 from .paired_registration import host_identity
+from .provision import validate_manifest
 from .quick_plan import callback_runtime
 from .split_inventory import hash_json
 
@@ -38,10 +39,7 @@ def environment(config):
     loaded = native_probe(args.library, project_root())
     require(Path(loaded["path"]).resolve() == args.library and loaded["sha256"] == host["assets"]["library"],
             "loaded DLL differs from the selected library")
-    models = read_json(args.models.read_bytes())["models"]
-    require(models["encoder"]["device"] == "cpu" and models["encoder"]["dtype"] == "float32"
-            and all(models[role].get("device", "cuda") == "cuda" for role in ("reranker", "reader", "verifier")),
-            "sample needs CPU float32 encoding and CUDA generation, reranking and verification")
+    validate_manifest(read_json(args.models.read_bytes()), "cuda")
     return dict(installation=identity, source=host["source_revision"], tree=host["source_tree"],
                 runtime_sha256=hash_json(host), hardware=host["hardware"], abi_sha256=loaded["sha256"],
                 controller=host["controller"], worker=host["worker"], model_sha256=host["assets"]["models"])

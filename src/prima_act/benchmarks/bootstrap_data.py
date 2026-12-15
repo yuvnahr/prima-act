@@ -10,7 +10,7 @@ from time import perf_counter_ns, sleep
 from ..wire import digest, encode, require
 from .data import COHORTS, WIKI_CONFIG, file_hash, prepare_wiki, write_json
 from .datasets import WIKI_RELEASE, checksum, fetch, sources
-from .provision import MODEL_FILE, MODELS, acquire_models, model_settings
+from .provision import acquire_alternate, acquire_models
 from .quick_inputs import FILES, PUBLIC_PANELS, hardware
 from .quick_process import NS, atomic_json, run_owned
 from .quick_work import prepare_development
@@ -128,23 +128,10 @@ def make_kit(prepared, registry, out, panels):
 
 
 def model_files(root, device, offline):
-    path = root / f"models-{device}.json"
-    if not path.is_file():
-        require(not offline, f"offline cache needs models-{device}.json and its four role directories")
-        restartable(lambda: acquire_models(root, device))
-    manifest = read(path)
-    require(manifest["schema"] == 1 and manifest["cpu_threads"] == 4 and manifest["placement"] == "split"
-            and manifest["models"].keys() == MODELS.keys(), "invalid worker manifest")
-    for role, (repo, revision) in MODELS.items():
-        spec = manifest["models"][role]
-        directory = root / role
-        require({key: value for key, value in spec.items() if key != "files"} == model_settings(role, repo, revision, device)
-                and {"config.json", "tokenizer_config.json"} <= spec["files"].keys()
-                and any(key.endswith(".safetensors") for key in spec["files"])
-                and all(MODEL_FILE.fullmatch(key)
-                        and file_hash(directory / key) == sha for key, sha in spec["files"].items()),
-                f"model checksum, placement or revision differs: {role}")
-    return path
+    if (root / f"models-{device}-alternate.json").is_file():
+        restartable(lambda: acquire_alternate(root, device, offline=offline))
+        return root / f"models-{device}.json"
+    return restartable(lambda: acquire_models(root, device, offline=offline))
 
 
 def resolve_paths(args, device):

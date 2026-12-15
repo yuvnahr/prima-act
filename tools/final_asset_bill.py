@@ -5,10 +5,9 @@ from pathlib import Path
 import re
 import subprocess
 
-from prima_act.benchmarks.bootstrap_data import model_files
 from prima_act.benchmarks.data import file_hash, write_json
 from prima_act.benchmarks.datasets import VERSIONQA, sources
-from prima_act.benchmarks.provision import ALTERNATE_READER, MODELS, acquire_alternate
+from prima_act.benchmarks.provision import ALTERNATE_READER, MODELS, acquire_alternate, acquire_models
 from prima_act.benchmarks.research import capture
 from prima_act.benchmarks.versionqa_sources import TREE_SHA256, verify_saved
 from prima_act.wire import digest, encode, read_json, require
@@ -68,10 +67,8 @@ def inventory(project, data, release, *, run2=None, final=None):
             if not alternate:
                 items["models/" + name] = asset("local model cache", profile, MODEL_RECOVERY + [device], status="BLOCKED")
             continue
-        if alternate:
-            acquire_alternate(model_root, device, offline=True)
-        else:
-            model_files(model_root, device, True)
+        verify_cache = acquire_alternate if alternate else acquire_models
+        verify_cache(model_root, device, offline=True, migrate=False)
         raw = path.read_bytes()
         spec = read_json(raw)
         pin = digest(raw)

@@ -338,6 +338,10 @@ def dispatch(root, side, args, entered):
     require(args.get("BudgetSeconds", min(3600, spec["limit_seconds"])) == spec["limit_seconds"],
             "budget must match the shared window, specify extended time explicitly before launch")
     if args["Mode"] == "Plan":
+        if config.get("offline_demo") is False and config.get("models") and Path(config["models"]).is_file():
+            from .provision import validate_manifest
+
+            validate_manifest(read_json(Path(config["models"]).read_bytes()), "cuda")
         return emit(spec | dict(config_sha256=hash_json(config)), args.get("Destination"))
     if args["Mode"] == "Reconcile":
         from .vm_archive import reconcile

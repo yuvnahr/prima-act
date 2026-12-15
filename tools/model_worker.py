@@ -12,6 +12,19 @@ from transformers import (AutoModel, AutoModelForCausalLM, AutoModelForSequenceC
 import transformers
 
 
+def verify_loaded(role, model, device, dtype):
+    """Reject silent offload or a loader ignoring the requested precision."""
+    parameters = list(model.parameters())
+    if not parameters or any(t.device.type != device for t in (*parameters, *model.buffers())):
+        raise ValueError(f"{role} tensors must all reside on {device}")
+    if role == "reader" and device == "cuda":
+        states = [p.quant_state for p in parameters if getattr(p, "quant_state", None) is not None]
+        if not getattr(model, "is_loaded_in_4bit", False) or not states or any(s.quant_type != "nf4" for s in states):
+            raise ValueError("CUDA reader requires loaded NF4 weights")
+    elif role != "reader" and any(p.dtype != dtype for p in parameters):
+        raise ValueError(f"{role} weights must use {dtype}")
+
+
 class Models:
     def __init__(self, manifest, device):
         self.root = manifest.parent
@@ -19,6 +32,13 @@ class Models:
         if device not in {"cpu", "cuda"} or device == "cuda" and not torch.cuda.is_available():
             raise ValueError(f"worker device unavailable: {device}")
         self.device = device
+        for role in ("encoder", "reranker", "reader", "verifier"):
+            spec = self.spec["models"][role]
+            target = "cpu" if role == "encoder" else device
+            precision = "float16" if role == "reader" and device == "cuda" else "float32"
+            if (spec.get("device") != target or spec.get("dtype") != precision
+                    or spec.get("quantization") != ("bnb-nf4" if role == "reader" else None)):
+                raise ValueError(f"invalid {role} placement for {device}. Rerun setup with the matching device")
         torch.set_num_threads(self.spec.get("cpu_threads", 4))
         self.loaded, self.vectors = {}, {}
         self.reader_tokenizer = None
@@ -58,7 +78,7 @@ class Models:
                     torch.cuda.empty_cache()
             tokenizer = self.reader_tokens() if role == "reader" else self.tokenizing(role)
             dtype = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}[spec["dtype"]]
-            device = spec.get("device", self.device)
+            device = spec["device"]
             quantization = spec.get("quantization")
             options = {}
             if quantization == "bnb-nf4":
@@ -69,6 +89,7 @@ class Models:
                                               dtype=dtype, use_safetensors=True, **options).eval()
             if not options:
                 model = model.to(device)
+            verify_loaded(role, model, device, dtype)
             self.loaded[role] = tokenizer, model, spec
         return self.loaded[role]
 
@@ -130,6 +151,7 @@ class Models:
                 model = AutoModel.from_pretrained(self.root / spec["directory"], local_files_only=True,
                                                   dtype=torch.float32, use_safetensors=True,
                                                   attn_implementation="eager").to("cpu").eval()
+                verify_loaded("encoder", model, "cpu", torch.float32)
                 self.canonical_encoder = self.tokenizing("encoder"), model
             tokenizer, model = self.canonical_encoder
             encoded = []
