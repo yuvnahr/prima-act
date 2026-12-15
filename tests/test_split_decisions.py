@@ -39,6 +39,7 @@ def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
     ticks = iter(range(0, 5000, 80))
     monkeypatch.setattr("prima_act.benchmarks.split_receipts.time_ns", lambda: next(ticks) * campaign.NS)
     plan = small_plan(now)
+    gate_budget = 108  # Previously 90 seconds, now including the split margin.
     pilot = plan["units"][WORK]
     pilot.update(route="B03", label="qualification:B03")
     calibration, capture, eligibility = map(hash_json, ("calibration", "capture", "eligibility"))
@@ -107,10 +108,10 @@ def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
             locals_by_side[side]["profile_path"] = "profile.json"
             route = list(campaign.GATES)["AB".index(side)]
             gate = hash_json(route)
-            preview = campaign.qualification_plan(root, out / gate, {}, 90, [route])
+            preview = campaign.qualification_plan(root, out / gate, {}, gate_budget, [route], split_task=True)
             command = next(row["command"] for row in preview["rows"] if row["route"] == route)
             allocation["per_side"][side]["operations"][gate] = grant(command) | {
-                "config_sha256": split_campaign.config_digest(settings)}
+                "config_sha256": split_campaign.config_digest(settings), "max_seconds": gate_budget}
     write_json(tmp_path / "allocation.json", allocation)
     original = hash_json(allocation)
     for side, local in locals_by_side.items():
@@ -221,7 +222,7 @@ def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
             config = {name: value for name, value in local.items() if not name.startswith("_")}
             split_campaign.replace(side_config, config | dict(schema=1, binding=binding(plan, side)))
             destination = tmp_path / f"{side}-{label}.json"
-            args = dict(Mode="Run", Config=str(settings), BudgetSeconds=100, ProgressMode="Off",
+            args = dict(Mode="Run", Config=str(settings), BudgetSeconds=120 if label == "phase-b" else 100, ProgressMode="Off",
                         SplitPlan=str(catalog), SplitDigest=plan["digest"], SideConfig=str(side_config),
                         Destination=str(destination))
             assert split_campaign.dispatch(root, None, side, args) == 3
@@ -272,7 +273,8 @@ def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
                 import subprocess
                 from prima_act.benchmarks.protected_admission import cases, probe
 
-                def deny(*args, usage, **kwargs):
+                def deny(command, deadline, *args, usage, **kwargs):
+                    assert deadline == 72 * campaign.NS
                     folder = out / gate / route
                     expected = iter(cases(route, folder))
                     def refused(argv, **kwargs):
@@ -288,12 +290,13 @@ def staged_campaign(tmp_path, order, monkeypatch, paired=None, action=None):
 
                 def gate_controller(argv, *_args, usage, **_kwargs):
                     usage["remaining_job_processes"] = 0
-                    return campaign.qualify(0, root, out / gate, {}, 90, routes=[route], clock=lambda: 0, launch=deny,
+                    monkeypatch.setenv(campaign.SPLIT_TIMING, "1")
+                    return campaign.qualify(0, root, out / gate, {}, gate_budget, routes=[route], clock=lambda: 0, launch=deny,
                                             watchdog=read_json(Path(argv[-1]).read_bytes()))
 
                 monkeypatch.setattr(campaign_watchdog, "run_owned", gate_controller)
                 monkeypatch.setattr(split_campaign, "original", lambda *args, **kwargs:
-                                    campaign_watchdog.supervise_qualification([], out / gate, 0, 90, clock=lambda: 1_000_000))
+                                    campaign_watchdog.supervise_qualification([], out / gate, 0, gate_budget, clock=lambda: 1_000_000))
                 queue("phase-b")
                 ledger = Reservations(custody, identities[side], local["head_sha256"], observe=True)
                 assert ledger.latest[gate]["state"] == "complete"
