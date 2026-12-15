@@ -1,5 +1,7 @@
 # Windows development benchmark handoff
 
+This guide covers the earlier workstation development run. For the two-VM release use the [launch checklist](launch-checklist.md), including its higher hardware thresholds and separate approvals. Do not launch the quick benchmark as part of installation.
+
 The original quick launcher defaults to its development v1 behavior.
 `setup.ps1 -RunQuick` selects development v2 and the certificate panel.
 The five-hour allowance starts when the quick launcher enters. Setup,
@@ -30,18 +32,11 @@ timings.
   plus approved development inputs. Development-only optional panels
   can be unavailable.
 
-The owner needs to share the tested source revision first. After reviewing
-the local commits, the owner can explicitly publish a new branch.
+Use the published main revision and verify the full SHA independently.
+A source ZIP or shallow clone cannot prove the historical fixture comparison.
 
 ```powershell
-git push origin main:refs/heads/prima-act-development-v2
-```
-
-The collaborator then makes a full clone. A source ZIP or shallow clone
-cannot prove the historical fixture comparison.
-
-```powershell
-git clone --branch prima-act-development-v2 https://github.com/yuvnahr/prima-act.git
+git clone --branch main --no-tags https://github.com/yuvnahr/prima-act.git
 Set-Location prima-act
 ```
 

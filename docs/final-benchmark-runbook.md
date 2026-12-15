@@ -1,5 +1,7 @@
 # Final engineering verification and benchmark handoff
 
+Use this reference for historical reproduction and registration details. Start a new two-host study with the [launch checklist](launch-checklist.md). The standalone commands below do not carry split custody.
+
 The final development profile uses the already exposed WikiFactDiff comparison partition and existing pinned CUDA model bundle. It exercises the strict-release mechanisms with controlled interventions. The separate estimation and confirmatory studies require their own authorized plans and inputs. [Claim register](research-question-and-claims.md) · [Engineering verification](final-engineering-review.md)
 
 ## Setup and offline verification

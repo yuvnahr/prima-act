@@ -1,5 +1,7 @@
 # Crossed estimation registration and execution
 
+For the [two-VM campaign](two-vm-campaign.md), the independent registrar performs the build and retains truth. Use the split wrappers for execution, stop handling, anchors and closure. The standalone checkpoint procedure below applies only outside the split.
+
 Run these commands from the clean, tested Windows checkout. Set `$controller`, `$workerPython`, `$models` and `$library` to the absolute paths from the collaborator setup receipt. Set `$profileOut`, `$draftPublic`, `$design`, `$privateTruth` and `$registrationOut` to new or independently prepared private paths. The worker profile command initializes the worker on the selected device and returns its actual runtime. A study plan starts independently of a model or a truth file.
 
 ```powershell

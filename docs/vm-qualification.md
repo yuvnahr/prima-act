@@ -1,10 +1,10 @@
 # Short Windows VM qualification
 
-Use this rehearsal before the production split. It exercises the release and the capture path. It never authorizes protected operations. The initial target is two matching Windows Server 2022 G2 hosts, each with one NVIDIA L4 (24 GB), 8 vCPU, 32 GB RAM, 100 GiB boot and 256 GiB persistent data. These are sizing estimates. Inspect the actual staged footprint, paging, CPU and GPU measurements before considering a matched 16 vCPU and 64 GB pair.
+Complete [installation and custody checks](launch-checklist.md) first. Use this rehearsal before the production split. It exercises the release and the capture path. It never authorizes protected operations. The initial target is two matching Windows Server 2022 G2 hosts, each with one NVIDIA L4 (24 GB), 8 vCPU, 32 GB RAM, 100 GiB boot and 256 GiB persistent data. These are sizing estimates. Inspect the actual staged footprint, paging, CPU and GPU measurements before considering a matched 16 vCPU and 64 GB pair.
 
 ## Offline demonstration
 
-From the repository root on Windows, use the installed controller and Release native build.
+From the repository root on Windows, use the installed controller and Release native build. The demo discovers build/libprima_act_native.dll by default. If setup built under runs/bootstrap instead, set `$env:PRIMA_NATIVE_LIBRARY` to the absolute native_library from readiness.json in this shell. Ensure C:\msys64\ucrt64\bin is on PATH.
 
 ```powershell
 powershell -NoProfile -File .\tools\Invoke-VmQualificationDemo.ps1
@@ -19,6 +19,20 @@ The script creates a unique private temporary directory, runs both sides sequent
 - Use only two short previously exposed, authorized development passages and one question. Prepare a private UTF-8 JSON file with exactly `purpose` set to `exposed-development`, `question` as a string and `texts` as an array of two distinct strings. Limit each to 512 characters and the file to 16 KiB. No answers, protected items or labels. Have the custodian review the sample and retain its SHA-256. Supply identical bytes on both hosts. Stage all four worker roles with the encoder on CPU float32 and the other roles on CUDA. No paid API or download is required.
 - Record actual free space per mount, including duplicated model bytes, unique samples and cache, index, logs, peak scratch, failed attempts, uncompressed restore space, both exports and independent backups. Set `minimum_free_bytes` to a reviewed positive floor for the run volume, at least 4 MiB. The example's 2 GiB is provisional. `-StorageBytes` bounds uncompressed archive members, summed on the verifier. Increase only after validating disk capacity.
 - Copy [the template](../configs/vm-qualification.example.json) into separate private A and B files. Set `offline_demo` to false, `side` to A or B, replace all paths with local absolute paths and fill in the approved sample digest. Set a fresh common study name starting with `vm-qualification-`. End both root paths in that exact name. Both directories must be new. Use an independently retained custody location and a private transfer channel. Place the identical `session` object in a verifier config under the key `session`. Keep the original config bytes throughout the rehearsal.
+
+The steward supplies exposed.json. This format example uses invented text for offline validation only. Replace both texts and question with authorized exposed material for live use.
+
+```json
+{"purpose":"exposed-development","texts":["Returns desk opens at nine.","Shipping closes at five."],"question":"When does the returns desk open?"}
+```
+
+Use the setup receipt's worker.executable, inputs.model and native_library for worker_python, models and library. Keep sample_sha256 lowercase. The session requires integer schema 1, study suffix of 1–80 ASCII letters, digits, underscore or hyphen, start_utc and integer skew_ms. Set limit_seconds explicitly. The verifier receives only the following structure with the actual agreed session values.
+
+```json
+{"session":{"schema":1,"study":"vm-qualification-example","start_utc":"2030-01-01T12:00:00Z","limit_seconds":3600,"skew_ms":2000}}
+```
+
+Use UTF-8, unique keys and exact field spelling. Plan accepts a session alone and checks its schema, even when the full bootstrap is incomplete. Inspect all side fields independently before Run. Verify both run_root and custody are disjoint and outside Git. Store each config in D:\Qualification as A.json, B.json or verifier.json. The operator and custodian compare file hashes and record the normalized Plan pins separately. Reject changed sample, software, identity, clock assumptions or runtime. Start a fresh study after any such change.
 
 ## One shared window
 
@@ -38,7 +52,7 @@ Aim for 30–45 minutes elapsed. The caps below are engineering ceilings, not me
 
 ## Commands for A and B
 
-Use PowerShell from the clean release root. Replace the example private directory before use. Run the first block on A or the second on B, then the common commands on each.
+In each new shell, including after reboot, rebuild variables with the appropriate side block, common Plan block and retained SplitDigest assignment only. Do not repeat Run. Use PowerShell from the clean release root. Replace the example private directory before use. Run the first block on A or the second on B, then the common commands on each.
 
 ```powershell
 $side = 'A'
@@ -53,11 +67,12 @@ $private = 'D:\Qualification'
 ```
 
 ```powershell
+$windowSeconds = [int](Read-Host 'Agreed limit_seconds, normally 3600')
 $vm = @{
     ControllerPython = (Resolve-Path .\.venv\Scripts\python.exe).Path
     Profile = 'vm-qualification-v1'
     Config = Join-Path $private "$side.json"
-    BudgetSeconds = 3600
+    BudgetSeconds = $windowSeconds
     ProgressMode = 'Plain'
 }
 $plan = & $launcher @vm -Mode Plan | ConvertFrom-Json
@@ -69,6 +84,11 @@ Compare `session_sha256` over the independent channel. Both sides must match. Re
 
 ```powershell
 $vm.SplitDigest = Read-Host 'Retained side config digest'
+```
+
+At the agreed time both operators execute once on their own host. Record stdout and exit separately. Stop on unexpected state and preserve the full run and custody trees, including numbered JSON, stage status, logs, watchdogs, stop markers and paired evidence.
+
+```powershell
 $result = & $launcher @vm -Mode Run -EnableVmQualification -FullTimetable | ConvertFrom-Json
 $runExit = $LASTEXITCODE
 $result | Select-Object state,head_sha256,sealed,next_stage,reason,next_command
@@ -90,6 +110,8 @@ $runExit = $LASTEXITCODE
 $result
 ```
 
+Status and Stop should exit 0. Run or Resume should return SEALED with seven stages and exit 0. On interruption use the table below. A controller timeout differs from a stage failure. No remaining budget means no retry.
+
 After a SEALED result, independently retain the final head, then verify and export. Only move the restricted ZIP via the approved private channel. Keep the digest and head separate from the archive.
 
 ```powershell
@@ -108,11 +130,12 @@ Use the same source and CPU controller on a distinct installation. No third GPU 
 
 ```powershell
 $private = 'D:\Qualification'
+$windowSeconds = [int](Read-Host 'Agreed limit_seconds, normally 3600')
 $check = @{
     Profile = 'vm-qualification-v1'
     Config = Join-Path $private 'verifier.json'
     ControllerPython = (Resolve-Path .\.venv\Scripts\python.exe).Path
-    BudgetSeconds = 3600
+    BudgetSeconds = $windowSeconds
     SplitDigest = Read-Host 'Retained shared session digest'
     SessionPath = @((Join-Path $private 'A.zip'), (Join-Path $private 'B.zip'))
     SessionDigest = @((Read-Host 'A ZIP digest'), (Read-Host 'B ZIP digest'))
@@ -123,7 +146,7 @@ $check = @{
 $LASTEXITCODE
 ```
 
-Read `comparison.json` and `comparison.md` in the private directory. Host results include status, stage timings, resource counters and hashes. CPU is process-tree time. Committed memory is not resident memory. GPU utilization is sampled, and unavailable counters remain missing. The two callback cycles do not establish a tail latency distribution. Treat summed VM-hours through sealing separately from shared elapsed time and actual invoices. Time after sealing, retained disks and private transfer charges still need accounting. Require fresh route-specific measurements for production ETA, cost, storage and scheduling.
+Read `comparison.json` and `comparison.md` in the private directory. Host results include status, stage timings, resource counters and hashes. CPU is process-tree time. Committed memory is not resident memory. GPU utilization is sampled, and unavailable counters remain missing. The worker saves vectors, clears and restores the tiny index and compares both rankings. The synthetic control suite runs separately. The two callback cycles do not establish a tail latency distribution. Treat summed VM-hours through sealing separately from shared elapsed time and actual invoices. Time after sealing, retained disks and private transfer charges still need accounting. Require fresh route-specific measurements for production ETA, cost, storage and scheduling.
 
 | Exit | Meaning and action |
 |---|---|

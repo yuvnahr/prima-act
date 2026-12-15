@@ -1,5 +1,7 @@
 # Windows research acquisition and verification
 
+For the two-VM launch, use the [input and exposure table](launch-checklist.md#inputs-and-pins) first. The broader acquisition modes below require separate approval. Short qualification only uses an authorized exposed sample.
+
 Use a full clone, 64-bit PowerShell, CPython 3.14 for the controller, CPython 3.10 for the model worker, and MinGW-w64 GCC 15.2 or later. See the [Windows provisioning guide](windows-collaborator.md) for the pinned wheels, native build, device profiles and private kit transfer.
 
 ## Public release acquisition
