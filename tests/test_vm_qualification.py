@@ -158,6 +158,12 @@ def test_offline_windows_rehearsal(tmp_path):
                 SplitDigest=vm.hash_json(common), Destination=str(target))
     assert reconcile(config, args | dict(SessionPath=archives[:1]), monotonic_ns()) == 3
     assert not target.exists()
+    other = common | dict(study=name + "-other")
+    with pytest.raises(ValueError, match="session"):
+        reconcile(dict(session=other), args | dict(SplitDigest=vm.hash_json(other)), monotonic_ns())
+    with pytest.raises(ValueError, match="wrong VM return"):
+        reconcile(config, args | dict(SessionPath=archives[::-1], SessionDigest=pins[::-1],
+                                      SideHeadDigest=heads[::-1]), monotonic_ns())
     assert reconcile(config, args, monotonic_ns()) == 3
     report = read_json(target.read_bytes())
     assert report["analysis"]["strict"] == 18 and not report["vm_qualified"]
@@ -185,6 +191,27 @@ def test_disjoint_real_adapter_reconstruction(tmp_path):
 
 def session(limit=3600):
     return dict(schema=1, study="vm-qualification-test", start_utc=UTC, limit_seconds=limit, skew_ms=0)
+
+
+@pytest.mark.parametrize("age,limit", [(3700, 3600), (1, 359)])
+def test_vm_refuses_before_initialization(tmp_path, age, limit):
+    from datetime import timedelta
+    from time import monotonic_ns
+
+    start = datetime.now(timezone.utc) - timedelta(seconds=age)
+    window = session(limit) | dict(start_utc=start.isoformat())
+    run, custody = (tmp_path / key / window["study"] for key in ("runs", "custody"))
+    config = dict(session=window, side="A", offline_demo=True, run_root=str(run), custody=str(custody),
+                  minimum_free_bytes=67108864, provider_stop_utc=(start + timedelta(hours=2)).isoformat())
+    path = tmp_path / "bootstrap.json"
+    write_json(path, config)
+    args = dict(Config=str(path), Mode="Run", SplitDigest=vm.hash_json(config), EnableVmQualification=True)
+    with pytest.raises(ValueError, match="side bootstrap"):
+        vm.dispatch(ROOT, "B", args, monotonic_ns())
+    assert vm.dispatch(ROOT, "A", args, monotonic_ns()) == 3
+    assert not run.exists() and not custody.exists()
+    with pytest.raises(ValueError, match="session"):
+        vm.plan(window | dict(unreviewed=True), "A")
 
 
 @pytest.mark.parametrize("seconds", [1, 3599, 3600, 3601, 7200])
