@@ -231,7 +231,8 @@ from prima_act.wire import read_json, require
 split = sys.modules["__main__"]
 split.verify_host = lambda *_: None
 split.source_state = lambda _: {"revision":"0"*40,"tree":"1"*40}
-split.scoped_qualification = lambda *_a, **_k: (hash_json(["synthetic-pilot"]), (), 1_000_000_000)
+split.scoped_qualification = lambda *_a, **kw: (hash_json(["synthetic-pilot"]), ()) + (
+    (1_000_000_000,) if kw.get("dispatch") else ())
 def verify(root, out, trusted):
     status = out / "status.json"
     row = read_json(status.read_bytes())
@@ -290,13 +291,27 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
                      allocation=allocation_path.name, allocation_sha256=hash_json(allocation))
         identity = binding(plan, side) | {"allocation_sha256": local["allocation_sha256"]}
         genesis = hash_json(Reservations.genesis(identity))
-        initialize_reservations(custody, run_root, identity, genesis)
         write_json(side_config, local | dict(head_sha256=genesis))
         wrapper = [powershell, "-NoProfile", "-File", str(install / f"Run-PrimaAct-{side}.ps1"),
                    "-ControllerPython", sys.executable, "-SplitPlan", str(plan_path), "-SplitDigest", plan["digest"],
                    "-SideConfig", str(side_config), "-ProgressMode", mode]
         env = os.environ.copy()
         env.pop("PRIMA_PROJECT_ROOT", None)
+
+        def invoke(mode, *args, code=0):
+            result = subprocess.run([*wrapper, "-Mode", mode, *args], cwd=install, env=env,
+                                    capture_output=True, timeout=25)
+            assert result.returncode == code, (result.stderr, result.stdout)
+            return json.loads(result.stdout) if code == 0 else None
+
+        assert invoke("Inventory", "-FullTimetable")["binding"] == binding(plan, side)
+        assert invoke("Prepare")["ready"]
+        assert invoke("InitializeAnchor") == Reservations.genesis(identity)
+        scoped = ("-WorkId", WORK, "-RunPath", str(run_root / WORK), "-Config", str(config))
+        assert invoke("Plan", *scoped, "-Profile", "qualification-v3")["operation_sha256"] == hash_json(COMMAND)
+        invoke("Run", *scoped, "-Profile", "final-campaign-v1", "-EnableFinalMeasurement", code=2)
+        invoke("Run", *scoped, "-Profile", "qualification-v3", "-EnableFinalMeasurement", code=2)
+        assert not (run_root / WORK).exists()
         started = monotonic()
         selection = (["-Phase", "A", "-Route", "B02"] if side == "A"
                      else ["-WorkId", WORK, "-RunPath", str(run_root / WORK)])
@@ -346,19 +361,19 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         heads.append(terminal["head_sha256"])
     assert outcomes[0] == outcomes[1] == outcomes[2]
     report = tmp_path / "combined.json"
-    # Call the shared adapter directly so array arguments take the same representation as the PS splat.
-    from prima_act.benchmarks import split_side_evidence
-    from unittest.mock import patch
-
-    def verify(root, out, trusted):
-        status = out / "status.json"
-        row = read_json(status.read_bytes())
-        assert file_hash(status) == trusted and file_hash(out / "result.json") == row["evidence_sha256"]
-        return row
-
-    with patch.object(split_campaign, "source_state", return_value=SOURCE), patch.object(
-            split_side_evidence.campaign, "verify_qualification", side_effect=verify):
-        assert split_campaign.dispatch(root, powershell, "A", dict(
-            Mode="Reconcile", SplitPlan=str(plan_path), SplitDigest=plan["digest"], SessionPath=list(map(str, paths)),
-            SessionDigest=pins, VerificationArchive=list(map(str, archives)), SideHeadDigest=heads, Destination=str(report))) == 0
+    # Windows PowerShell -File cannot bind repeated array elements. Use the operator's splat.
+    args = tmp_path / "reconcile.json"
+    write_json(args, dict(Mode="Reconcile", ControllerPython=sys.executable, SplitPlan=str(plan_path),
+                          SplitDigest=plan["digest"], SessionPath=list(map(str, paths)), SessionDigest=pins,
+                          VerificationArchive=list(map(str, archives)), SideHeadDigest=heads, Destination=str(report)))
+    command = """
+    $bound = @{}
+    $options = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:PRIMA_TEST_ARGS | ConvertFrom-Json
+    foreach ($item in $options.PSObject.Properties) { $bound[$item.Name] = $item.Value }
+    & .\\Run-PrimaAct-B.ps1 @bound
+    exit $LASTEXITCODE
+    """
+    result = subprocess.run([powershell, "-NoProfile", "-Command", command], cwd=install, capture_output=True,
+                            timeout=25, env=env | {"PRIMA_TEST_ARGS": str(args)})
+    assert result.returncode == 0, (result.stdout, result.stderr)
     assert set(read_json(report.read_bytes())["verification"][WORK]) == {"A", "B"}
