@@ -1,37 +1,55 @@
 # PRIMA-ACT
 
-**12 December 2026** · [Local qualification, five-hour comparison and Google Cloud readiness review](benchmark-readiness/20261212-local-qualification/). All 44 configured families supplied some evidence. The full campaign remains blocked.
+“Can I return a laptop after 20 days?” Imagine a support agent drafting a cited answer under a 30-day policy. Before it sends the reply, the store publishes a 14-day limit that applies to this purchase. The draft now gives the wrong advice. If the store had only fixed a typo in its shipping guide, the answer could have stayed the same.
 
-Start with the [research verification and benchmark handoff](docs/final-benchmark-runbook.md) for historical reproduction, bounded development, independent estimation and authorized confirmation. The [claims register](docs/research-question-and-claims.md) defines each endpoint and its evidence requirements.
+In this illustrative example, restarting on every edit might leave the customer waiting indefinitely. Sending the draft unchanged might leave them with an expired citation. **Which parts of the work can we reuse after checking the latest evidence, and does that get more people a correct, fully cited answer before their original deadline?**
 
-For a fresh Windows development setup or a collaborator's overnight run,
-use the [Windows collaborator guide](docs/windows-collaborator.md).
+PRIMA-ACT is a research implementation and benchmark for that question. It records edits, model calls, verification decisions and the exact bytes offered for publication. Skipping a second model call can save time. Checking whether it is safe to skip can consume those savings, and a verifier can still reject the answer.
 
-Use the [campaign operations guide](docs/campaign-operations.md) to inventory
-the qualification routes, run the bounded Windows fixture rehearsal, plan
-the smallest complete workloads and their follow-ups, and preview the final
-campaign for a Windows GPU VM.
-The [benchmark closure handoff](benchmark-readiness/20261208-benchmark-closure/) indexes the verified evidence and remaining route coverage.
+## What happens to one question
 
-| Workflow | Entry point |
+The service accepts revisions in order and applies a contiguous sequence of them. A request starts from a snapshot of that sequence. It retrieves passages, pays to rerank some or all of them and packs evidence within a token budget. An isolated [model worker](tools/model_worker.py) generates a candidate. The [serving code](src/prima_act/benchmarks/serve.py) checks the proposed answer and citations against the evidence and serializes the approved result.
+
+Just before publication, the strict controller checks the encoded bytes and samples the clock while updates are synchronized. The snapshot, applied revisions and latest locally accepted revision must agree. Arriving exactly at the deadline is too late. A stale attempt can retry with the remaining time and resources. Otherwise the service withholds the answer.
+
+For the shipping edit, refreshed retrieval might still produce exactly the same reader input. The [independent reuse policy](docs/method-and-proof.md) checks reranking and generation dependencies separately. It can reuse an eligible generation even when it must redo the ranking. It checks the citations again and obtains fresh approval. The new return policy might instead require a different passage, a new answer and a new citation.
+
+A separate [development certificate](docs/certificates.md) can justify keeping an older payload across accepted edits when the protected ranked prefix is unchanged under the specified scorer and policy. It records the old snapshot and the proof. A binding amendment could rank below that prefix. The authority control tests this failure and the guarded response. Retrieval invariance alone establishes neither governing authority nor correctness. Cross-edit releases are counted separately from global strict publication. Neither check covers an update the service has yet to receive or an edit after the sample.
+
+## Where the checks live
+
+[The source manifest](sources.json) traces four research components to their repositories, revisions, adaptations and file hashes.
+
+| Component | Role in the experiment |
 | --- | --- |
-| Historical reproduction | Use `research_bundle verify` for the acquisition package and `research_history` for authorized Run 2 raw evidence. `tools/verify_final_release.py` verifies the [final engineering package](benchmark-readiness/20261205-final-engineering/) and can replay both exposed diagnostics from the restricted archive. |
-| Local fixtures | Run `.\Run-Benchmarks.ps1 -FixturesOnly` in PowerShell. Add `-Wheelhouse <path>` for offline installation. |
-| Qualification preview | Run `.\Run-PrimaAct.ps1 -Mode Plan -Profile qualification-v3 -Config .\operator.local.json -BudgetSeconds 18000` to see the admitted workloads, blocked routes and follow-up budgets. |
-| Local qualification and follow-ups | Prepare the five-hour run, separate follow-up configs and a private results directory with the [local qualification series](docs/campaign-operations.md#prepare-the-local-qualification-series). |
-| Offline replay | Export and verify the [restricted replay kit](docs/final-benchmark-runbook.md#restricted-replay-kit) with `tools/final_replay_kit.py`. The kit contains the exact source and authorized files for both exposed diagnostics. |
-| Exposed development | Preflight `tools/measure_development_v2.py final-development --plan-only` with the pinned inputs listed in the handoff. |
-| Independent estimation | Use `prima_act.benchmarks paired-study --plan-only` with the [crossed design template](configs/final-estimation-template-v2.json). Live execution requires independently qualified histories, reviewed truth and a scope-specific attestation. |
-| Confirmatory campaign | The original `prima_act.benchmarks primary` workflow requires verified disjoint exposure, protected calibration, a frozen design and independent authorization. Use the runbook's preflight while those inputs are pending. |
+| [Release Fresh](native/vendor/fresh/live_controller.hpp) | Native C++ orders acceptance and release so an edit during encoding can invalidate the attempt. Python coordinates the workloads and [replays the records](src/prima_act/benchmarks/replay.py). |
+| [Prefix Risk](src/prima_act/benchmarks/retrieval.py) | The adaptive arm uses [frozen decision rules](src/prima_act/prefix_replay.py) at 32 and 64 paid pairs to decide whether to rerank more. Fixed-depth controls expose the quality and cost tradeoff. |
+| [Evidence diagnostics](src/prima_act/evidence.py) | Candidate selection and diagnostic checks help locate missing support. [Offline diagnosis](src/prima_act/diagnose.py) can inspect a failure without giving the live reader access to evaluation labels. |
+| [Temporal Confirm](native/vendor/temporal/controller.cpp) | A native controller schedules checks and rechecks under a shared budget. Python supplies model-backed checks in serving. Simulated callbacks only test the control logic. |
 
-See [benchmark operation and evidence](docs/benchmarks.md) for individual
-commands, label requirements and release receipts.
+Worker isolation lets the [watchdog](src/prima_act/benchmarks/campaign_watchdog.py) stop a stalled process tree. Immutable receipts and independently retained checkpoints let an auditor reconstruct completed work, interruptions and charges after a restart. Deterministic [paired schedules](src/prima_act/benchmarks/paired_design.py) give competing methods the same requests and edits. VMs A and B divide the workload. Each comparison stays together on its assigned host.
 
-The final engineering package includes the controlled replay, packing comparison, source audit and synthetic decision evidence. With the controller configured as in the runbook, verify its manifest offline.
+## What would count as a benefit?
+
+| Question | Comparison and evidence |
+| --- | --- |
+| Can an obsolete answer escape? | Fixtures force edits and deadline races. One authenticated violation falsifies the strict rule in the tested scope. |
+| Where does work go? | Exposed development histories, BEIR retrieval tests and edit bursts compare fixed and adaptive depth, restart, reuse and ablations. Measure lost support, reader calls, GPU time, stale or harmful releases and missed deadlines separately. |
+| Can both hosts run and return auditable evidence? | Short VM qualification combines a tiny hardware and model probe with synthetic controls. A missing return prevents qualification. |
+| Does reuse improve delivery? | On independently reviewed histories, compare independent reuse with optimized restart at fixed32 with lazy generation. Include coupled reuse, reader-only memoization, retrieval-only reuse and Full100 robustness checks. Independent scoring compares every scheduled offer, including later requests affected by queueing. |
+
+Strict delivery requires a current, on-time publication independently judged correct and fully supported. Refusals and known misses score zero. Missing observations stay in the denominator with explicit bounds. Application credit has its own definition. We estimate paired differences and uncertainty by connected history, keeping repeats together. A cheaper reader with fewer successful deliveries is a tradeoff. An interval spanning loss and gain leaves the direction unresolved.
+
+In the [December 2026 development results](docs/research-question-and-claims.md#historical-decision), historical B delivered 1 of 8 strict answers and C delivered 0 of 8. That small comparison failed its target. The [current estimation design](configs/final-engineering-claims-v1.json) has no superiority margin. Matched VM qualification and the full independent evaluation remain pending. Using this approach for support policies, operational runbooks or versioned manuals would require representative edit histories, reliable authority and ingestion data, and measured safety and latency under the intended load.
+
+## Try the offline source check
+
+From the checkout root with CPython 3.14 on PATH, run this without models or a GPU.
 
 ```text
-python tools/verify_final_release.py --release benchmark-readiness/20261205-final-engineering --expected-sha256 c8db7fcf954efcf662b5fef696e15cb0b0244f4e679f55ec1d79be267b59984d
+python tools/check_sources.py
 ```
 
-The separate Windows quick runner accepts `-IncludeCertificates` for the
-development-only retrieval-invariance experiment. See the [release contract and reproduction commands](docs/certificates.md).
+Expect `Verified 13 shipped files.` and exit 0. This checks the local source hashes. For execution, start with [Windows setup](docs/windows-collaborator.md) or the [launch checklist](docs/launch-checklist.md). Continue to [short VM qualification](docs/vm-qualification.md), [two-VM execution](docs/two-vm-campaign.md), [claims](docs/research-question-and-claims.md) and [reproduction](docs/final-benchmark-runbook.md).
+
+The [research notes](docs/research-question-and-claims.md) credit Yuv Nahar, K Rajeev, Abhiram K and Prateek K Meher. See the [Apache 2.0 license](LICENSE) and [acquisition terms](docs/acquisition-runbook.md) for separately sourced materials.
