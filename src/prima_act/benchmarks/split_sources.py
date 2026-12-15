@@ -116,7 +116,7 @@ def check_protocol(unit, blocks):
         elif (i + level) % 2:
             arms.reverse()
         require((name is None or block["group"] == hash_json(name)) and block["order"] == arms
-                and block["seed"] == SEED + level and len(set(block["demands"])) == len(block["demands"])
+                and block["seed"] == SEED + level + i and len(set(block["demands"])) == len(block["demands"])
                 == (V2_STRESS_OFFERS if panel == "stress" else 1), "certificate block, seed, order or offers differ")
 
 

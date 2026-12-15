@@ -443,11 +443,13 @@ def test_protocol_frames_join_replayed_grid_and_reject_changed_controls(tmp_path
 
     units = inventory(project_root(), "schedule")[0]
     gate = next(u for u in units.values() if campaign.CERTIFICATE_ROUTES.get(u["route"]) == "gate")
-    grid = [dict(block=name, seed=SEED, arm_name=arm, demands=[dict(id="offer", group="history")])
-            for name in GATE_BLOCKS for arm in (["C-metadata", "C-authority", "C-cert100"]
-                                                if name == "authority" else ["C-cert100"])]
+    grid = [dict(block=name, seed=SEED + i, arm_name=arm, demands=[dict(id="offer", group="history")])
+            for i, name in enumerate(GATE_BLOCKS)
+            for arm in (["C-metadata", "C-authority", "C-cert100"] if name == "authority" else ["C-cert100"])]
     blocks = certificate_frame(grid)
     assert len(frame_cells(gate, blocks)) == 7
+    with pytest.raises(ValueError, match="seed"):
+        frame_cells(gate, [block | dict(seed=SEED) for block in blocks])
     with pytest.raises(ValueError, match="order"):
         frame_cells(gate, blocks[:-1] + [blocks[-1] | dict(order=["C-authority"])])
     stress = units[f"qualification:{campaign.STRESS}:3"]
@@ -591,6 +593,19 @@ def test_phase_b_checks_actual_local_a_pin_and_assigned_route_results(tmp_path):
         refs["B"] = dict(path=name, sha256=hash_json(b))
         with pytest.raises(ValueError, match=reason):
             phase_evidence({"_base": tmp_path, "phase_receipts": refs}, plan, side, "B")
+    qualification = b["qualification"]
+    for key in assigned(plan, side):
+        row = plan["units"][key]
+        if row["phase"] == "B" and row["route"]:
+            result = qualification["merged_evidence"].setdefault(row["route"], {})
+            result["status"] = "FIXTURE_ONLY"
+            coords = row["coordinates"]
+            result.setdefault("parts", []).append(dict(tested_variant=dict(
+                stress_indices=[coords.get("stress_level")], corpora=[coords.get("corpus")],
+                protocol=coords.get("timing_protocol"))))
+    write_json(tmp_path / "complete.json", b)
+    refs["B"] = dict(path="complete.json", sha256=hash_json(b))
+    assert phase_evidence({"_base": tmp_path, "phase_receipts": refs}, plan, side, "B") == hash_json(b)
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -1148,3 +1163,91 @@ exit 7
 """, encoding="utf-8")
     assert original(tmp_path, shutil.which("powershell"), dict(
         Route=["with spaces", "δοκιμή"], SessionPath=["café a", "測試"], EnableFiveHour=True)) == 124
+
+
+@pytest.mark.parametrize("panel,level,seeds", [
+    ("core", 0, [17, 18, 19]), ("gate", 0, [17, 18, 19, 20, 21]), ("corpus", 0, [17, 18]),
+    *((name, 0, [17]) for name in ("depth", "admission", "refresh", "drift", "policies")),
+    *(("stress", i, [17 + i]) for i in range(6)),
+])
+def test_v2_split_schedule(tmp_path, monkeypatch, panel, level, seeds):
+    from prima_act.benchmarks import certificate_panel as producer, quick_work
+    from prima_act.benchmarks.split_campaign import terminal_result
+    from prima_act.benchmarks.split_sources import certificate_frame, compile_work, executed_frame, frame_cells
+
+    units = inventory(project_root(), "schedule")[0]
+    label, unit = next((k, u) for k, u in units.items()
+                       if campaign.CERTIFICATE_ROUTES.get(u["route"]) == panel
+                       and u["coordinates"].get("stress_level", 0) == level)
+    root = tmp_path / "comparison"
+    root.mkdir()
+    cohort = []
+    for i in range(110):
+        key = producer.GATE_CASE if not i else f"Q{i}/P{i}"
+        cohort.append(dict(id=key, question=f"Count {i}?", group=str(i), relation=str(i),
+                           initial=source(key, "1", f"Old {i}", "2022-01-01"),
+                           edit=source(key, "2", f"New {i}", "2023-01-01")))
+    write_json(root / "corpus.public.json", [u["initial"] for u in cohort])
+    write_json(root / "development.public.json", dict(units=cohort))
+    hashes = {p.name: file_hash(p) for p in root.iterdir()}
+    hashes["development.truth.json"] = hash_json("unavailable")
+    write_json(root / "census.json", dict(purpose=quick_work.PURPOSE, hashes=hashes))
+    write_json(tmp_path / "manifest.json", dict(kind="prima-act-development", purpose=quick_work.PURPOSE,
+                                                schema=1, seed=17))
+    canonical = SimpleNamespace(rank=lambda q, rows, k: ([(i, 1.) for i in range(k)], "binding"),
+                                probe=lambda binding, rows, cache: [0.] * len(rows), cache={})
+    serving = SimpleNamespace(worker=SimpleNamespace(provenance={}), output_cap=32,
+                              prepare_canonical=lambda *_: canonical)
+    design = SimpleNamespace(fixed="full100", deadline_ns=10**9, rate=1, pilot_provenance={}, settings=dict)
+    out = tmp_path / "run"
+    folder = out / unit["route"]
+    if panel == "stress":
+        folder /= f"level-{level:02d}"
+    folder.parent.mkdir(parents=True)
+
+    class GridReady(Exception):
+        pass
+
+    def stop_before_worker(*args):
+        raise GridReady
+
+    monkeypatch.setattr(producer, "materialize_cell", stop_before_worker)
+    with pytest.raises(GridReady):
+        producer.run_panel(folder, tmp_path, design, serving, panel, index=level, profile=producer.V2)
+    grid = producer.read(folder / "grid.json")
+    blocks = certificate_frame(grid)
+    assert blocks == executed_frame(out, unit)
+    assert [b["seed"] for b in blocks] == seeds
+    observations = {s: dict(profile_sha256=hash_json(s), receipt_sha256=hash_json([s]), costs=cost(10))
+                    for s in unit["eligible"]}
+    entry = dict(frame=blocks, assets=["fixture"], exposure=unit["scope"], operation_sha256=hash_json(label),
+                 observations=observations)
+    inputs = dict(profiles={s: dict(profile_sha256=hash_json(s)) for s in observations},
+                  assets={"fixture": asset(1)}, sources={label: entry})
+    work, missing = compile_work({label: unit}, inputs)
+    assert not missing
+    cells = frame_cells(unit, blocks)
+    assert cells == work[label]["cells"] and len(cells) == len(grid)
+    assigned_unit = dict(unit, cells=cells, manifest=work[label])
+    write_json(out / "status.json", {})
+    watchdog = tmp_path / "run.watchdog"
+    watchdog.mkdir()
+    write_json(watchdog / "receipt.json", dict(state="exited", exit_code=0, elapsed_ns=1, budget_seconds=1,
+               process_tree=dict(remaining_job_processes=0), status_sha256=file_hash(out / "status.json")))
+    monkeypatch.setattr(campaign, "verify_qualification", lambda *_: dict(rows=[
+        dict(route=unit["route"], status="FIXTURE_ONLY")]))
+    assert terminal_result(project_root(), out, assigned_unit, 0, {})[0] == "complete"
+    if len(blocks) > 1:
+        for replacement in (17, 99):
+            with pytest.raises(ValueError, match="seed"):
+                frame_cells(unit, [*blocks[:-1], dict(blocks[-1], seed=replacement)])
+    index = next(i for i, b in enumerate(blocks) if len(b["order"]) > 1)
+    for order in (blocks[index]["order"][:-1], blocks[index]["order"][::-1]):
+        with pytest.raises(ValueError, match="order|arms"):
+            frame_cells(unit, [*blocks[:index], dict(blocks[index], order=order), *blocks[index+1:]])
+    pos = next(i for i in range(1, len(grid)) if grid[i]["block"] == grid[i-1]["block"])
+    with pytest.raises(ValueError, match="unmatched"):
+        certificate_frame([*grid[:pos], dict(grid[pos], seed=99)])
+    substituted = deepcopy(blocks)
+    substituted[0]["demands"][0] = hash_json("substitute")
+    assert terminal_result(project_root(), out, dict(assigned_unit, cells=frame_cells(unit, substituted)), 0, {})[0] == "failed"
