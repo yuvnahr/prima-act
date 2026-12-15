@@ -9,6 +9,18 @@ from prima_act.benchmarks.quick_process import NS, minimum_qualification_total
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_split_run_refuses_a_valid_grant_below_the_padded_minimum(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    config.write_text('{"schema":1}', encoding="utf-8")
+    terms = dict(max_seconds=119, config_sha256=split_campaign.config_digest(config))
+    monkeypatch.setattr(split_campaign, "approval_path", lambda *_: (tmp_path, None, {"job": terms}, None))
+    plan = dict(execution_contract=split_campaign.EXECUTION_CONTRACT, gates=[])
+    child = dict(RunPath=tmp_path / "job", Config=config, BudgetSeconds=119)
+    with pytest.raises(ValueError, match="20% margin"):
+        split_campaign.execute(ROOT, None, plan, "B", "job", dict(task_seconds={"B": 120}),
+                               dict(Mode="Run"), child, {})
+
+
 @pytest.mark.parametrize("seconds", [49, 52, 57, 58])
 def test_split_preview_prices_elapsed_and_watchdog_once(tmp_path, seconds):
     started = 70 * NS

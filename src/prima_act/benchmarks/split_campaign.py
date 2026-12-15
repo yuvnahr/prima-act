@@ -556,11 +556,11 @@ def execute(root, powershell, plan, side, key, unit, args, child, local, *, ente
     require(Path(child["RunPath"]) == plan_out and child.get("Config"), "set the exact allocated run path and private config")
     terms = operations[key]
     seconds = child.get("BudgetSeconds", campaign.FIVE_HOURS)
+    require(seconds <= terms["max_seconds"] and config_digest(child["Config"]) == terms["config_sha256"],
+            "requested budget or private config differs from the independent allocation")
     if args["Mode"] == "Run":
         require(seconds >= unit.get("task_seconds", {}).get(side, 0),
                 "approved time must cover the split task including its 20% margin")
-    require(seconds <= terms["max_seconds"] and config_digest(child["Config"]) == terms["config_sha256"],
-            "requested budget or private config differs from the independent allocation")
     executing_host = verify_host(root, plan, side, local, child["Config"])
     settings = campaign.config(Path(child["Config"]))
     require("_scope" in local, "initialize the independently pinned side custody before execution")
