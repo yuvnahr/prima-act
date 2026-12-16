@@ -16,7 +16,7 @@ add_library(prima_act_native SHARED live.cpp prefix.cpp confirmation.cpp vendor/
 target_compile_definitions(prima_act_native PRIVATE PRIMA_BUILD)
 set_target_properties(prima_act_native PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
 if(MINGW)
-    target_link_options(prima_act_native PRIVATE -static)
+    target_link_options(prima_act_native PRIVATE -static -Wl,--no-insert-timestamp)
 endif()
 
 if(BUILD_TESTING)

@@ -161,7 +161,7 @@ def resolve_paths(args, device):
     census, pins = development_pins(prepared)
     model = model_files(root / "models", device, args.offline)
     optional = {}
-    for card, files in FILES.items():
+    for card, files in (() if getattr(args, "scoped_development", False) else FILES.items()):
         if card in PUBLIC_PANELS and not panels:
             optional[card] = "development reservations unavailable"
             continue
@@ -182,6 +182,28 @@ def resolve_paths(args, device):
                 model=str(model.resolve()), model_sha256=file_hash(model))
 
 
+def qualification(args):
+    from .vm_checks import sample, validate_device
+
+    require(args.device == "cuda" and not any((args.prepared, args.kit, args.panels)), "qualification only")
+    config = dict(sample=str(args.qualification_sample.resolve()), sample_sha256=args.sample_sha256,
+                  worker_python=str(args.worker), library=str(args.library))
+    sample(config)
+    validate_device(hardware())
+    model = restartable(lambda: acquire_models(args.data.resolve() / "models", "cuda", offline=args.offline))
+    config["models"] = str(model)
+    atomic_json(args.out / "probe.json", config)
+    usage = {}
+    command = [args.controller, "-B", "-m", "prima_act.benchmarks.bootstrap_data", "probe", args.out]
+    code = run_owned(command, perf_counter_ns() + 900 * NS, args.out / "callback.log", usage=usage)
+    require(code == 0 and not usage.get("remaining_job_processes"), "qualification probe failed, see callback.log")
+    result = read(args.out / "probe-result.json")
+    require(result["model_sha256"] == file_hash(model), "qualification model changed")
+    atomic_json(args.out / "inputs.json", dict(model=str(model), model_sha256=file_hash(model),
+                callback_contract="qualification-only", sample_sha256=args.sample_sha256,
+                library_sha256=file_hash(args.library), job=usage, callback_exit=code))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -191,12 +213,20 @@ def main():
     commands.add_parser("verify-kit").add_argument("kit", type=Path)
     commands.add_parser("device").add_argument("device", choices=("auto", "cpu", "cuda"))
     ready = commands.add_parser("ready")
+    commands.add_parser("probe").add_argument("folder", type=Path)
+    ready.add_argument("--qualification-sample", type=Path)
+    ready.add_argument("--scoped-development", action="store_true")
+    ready.add_argument("--sample-sha256")
     ready.add_argument("--device", choices=("cpu", "cuda"), required=True)
     ready.add_argument("--offline", action="store_true")
     for field in ("data", "prepared", "kit", "panels", "out", "controller", "worker", "library", "readiness-cache"):
         ready.add_argument("--" + field, type=Path, required=field not in {"prepared", "kit", "panels", "readiness-cache"})
     args = parser.parse_args()
-    if args.action == "make-kit":
+    if args.action == "probe":
+        from .vm_checks import probe
+
+        atomic_json(args.folder / "probe-result.json", probe(read(args.folder / "probe.json"), args.folder))
+    elif args.action == "make-kit":
         make_kit(args.prepared, args.exposure, args.out, args.panels)
     elif args.action == "verify-kit":
         verify_kit(args.kit)
@@ -205,6 +235,8 @@ def main():
         cuda = bool(caps["gpu"] and caps["gpu"][0]["free_mib"] >= 3072)
         require(args.device != "cuda" or cuda, "CUDA requires a compatible NVIDIA GPU with at least 3072 MiB free")
         print(("cuda" if cuda else "cpu") if args.device == "auto" else args.device)
+    elif args.qualification_sample:
+        qualification(args)
     else:
         state = resolve_paths(args, args.device)
         host = hardware()

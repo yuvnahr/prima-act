@@ -1367,6 +1367,10 @@ def dispatch(root, powershell, side, args, *, entered=None):
     if mode == "Prepare":
         local = local_config(args.get("SideConfig"), plan, side)
         download = args.get("DownloadAssets", False)
+        if key:
+            owned(plan, side, key)
+            require(not download, "scoped preparation verifies already staged files only")
+            return emit(prepare(plan, side, local, download=False, seconds=0, work=key), destination)
         seconds = args.get("BudgetSeconds", 900)
         if download:
             require(not plan["gates"] and args.get("Config"), "network staging needs a launchable independently authorized side")

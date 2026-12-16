@@ -1,5 +1,10 @@
 # PRIMA-ACT
 
+For a fresh Windows VM, start with [one-command preparation and private staging](docs/windows-inputs.md).
+After installing the independently approved role reference, use `Prepare-Qualification.ps1 -Side A` or
+`-Side B`. The separate `Prepare-Benchmark-A.ps1` and `Prepare-Benchmark-B.ps1` commands require a reviewed
+split and allocation. Preparation is the default. Add `-Start` only for an authorized transition.
+
 “Can I return a laptop after 20 days?” Imagine a support agent drafting a cited answer under a 30-day policy. Before it sends the reply, the store publishes a 14-day limit that applies to this purchase. The draft now gives the wrong advice. If the store had only fixed a typo in its shipping guide, the answer could have stayed the same.
 
 In this illustrative example, restarting on every edit might leave the customer waiting indefinitely. Sending the draft unchanged might leave them with an expired citation. **Which parts of the work can we reuse after checking the latest evidence, and does that get more people a correct, fully cited answer before their original deadline?**

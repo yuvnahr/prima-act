@@ -5,6 +5,11 @@ param(
     [ValidateRange(1, 18000)][int]$BudgetSeconds = 18000,
     [ValidateSet('auto', 'cuda', 'cpu')][string]$Device = 'auto',
     [switch]$Offline,
+    [string]$QualificationSample,
+    [string]$SampleSha256,
+    [string]$RuntimeRoot,
+    [string]$ReceiptPath,
+    [switch]$ScopedDevelopment,
     [string]$DatasetRoot = 'datasets',
     [string]$OutputRoot = 'runs/quick-benchmarks',
     [string]$Prepared,
@@ -20,6 +25,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($ScopedDevelopment -and (-not $Prepared -or $RunQuick)) { throw 'Scoped development requires Prepared only.' }
+if ($QualificationSample -or $SampleSha256) {
+    if (-not $QualificationSample -or $SampleSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $Device -ne 'cuda' -or $RunQuick -or $Prepared -or $InputKit -or $DevelopmentPanels) {
+        throw 'Qualification requires CUDA and a reviewed sample and digest only.'
+    }
+}
 if (-not [Environment]::Is64BitProcess -or $PSVersionTable.PSVersion -lt [Version]'5.1') {
     throw 'Use 64-bit Windows PowerShell 5.1 or later.'
 }
@@ -78,7 +90,7 @@ function Get-PrimaBasePython([string]$Minor, [string]$Explicit) {
 
 function Get-PrimaEnvironment([string]$HomeName, [string]$Minor, [string]$Base, [string]$Lock,
                               [string]$Torch, [string]$Wheels) {
-    $homePath = Join-Path $root $HomeName
+    $homePath = Join-Path $environmentRoot $HomeName
     $slot = 'controller'
     if ($Torch) { $slot = $Torch.Split('+')[1] }
     $candidates = @($homePath)
@@ -116,7 +128,8 @@ function Get-PrimaEnvironment([string]$HomeName, [string]$Minor, [string]$Base, 
 }
 
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-$cache = Join-Path $root 'runs/bootstrap'
+$environmentRoot = if ($RuntimeRoot) { Resolve-PrimaPath $RuntimeRoot } else { $root }
+$cache = Join-Path $environmentRoot 'runs/bootstrap'
 $setupDir = Join-Path $cache $stamp
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -214,20 +227,25 @@ try {
     Invoke-Required $controller @('-B', '-c',
         'import sys; from prima_act.native import Native; assert Native(sys.argv[1]).lib.prima_confirm_lazy_v2', $Library)
     $receipt.native_library = $Library
-    if (-not $InputKit -and -not $Prepared -and (Test-Path -LiteralPath (Join-Path $root 'bootstrap-inputs/manifest.json'))) {
+    if (-not $QualificationSample -and -not $InputKit -and -not $Prepared -and (Test-Path -LiteralPath (Join-Path $root 'bootstrap-inputs/manifest.json'))) {
         $InputKit = 'bootstrap-inputs'
     }
     $ready = @('-B', '-m', 'prima_act.benchmarks.bootstrap_data', 'ready', '--data', $data, '--device', $effective,
         '--out', $setupDir, '--controller', $controller, '--worker', $worker, '--library', $Library,
         '--readiness-cache', (Join-Path $cache 'verified-callback.json'))
     if ($Prepared) { $ready += @('--prepared', (Resolve-PrimaPath $Prepared)) }
+    if ($ScopedDevelopment) { $ready += '--scoped-development' }
     if ($InputKit) { $ready += @('--kit', (Resolve-PrimaPath $InputKit)) }
     if ($DevelopmentPanels) { $ready += @('--panels', (Resolve-PrimaPath $DevelopmentPanels)) }
     if ($Offline) { $ready += '--offline' }
+    if ($QualificationSample) {
+        $ready += @('--qualification-sample', (Resolve-PrimaPath $QualificationSample), '--sample-sha256', $SampleSha256)
+    }
     Invoke-Required $controller $ready
     $inputs = Get-Content -LiteralPath (Join-Path $setupDir 'inputs.json') -Raw | ConvertFrom-Json
     $receipt.inputs = $inputs
     $receipt.status = 'ready'
+    if ($QualificationSample) { $receipt.status = 'qualification-only' }
     $receipt.setup_seconds = $watch.Elapsed.TotalSeconds
     Write-Host ("Prepared {0} on {1} in {2:F1} seconds. Readiness evidence {3}" -f $inputs.prepared, $effective, $watch.Elapsed.TotalSeconds, $setupDir)
     $exitCode = 0
@@ -276,5 +294,6 @@ try {
     [IO.File]::WriteAllText((Join-Path $setupDir 'readiness.json'), ($receipt | ConvertTo-Json -Depth 14),
         [Text.UTF8Encoding]::new($false))
     Write-Host "Readiness report $setupDir\readiness.json"
+    if ($ReceiptPath) { [IO.File]::Copy((Join-Path $setupDir 'readiness.json'), $ReceiptPath, $false) }
 }
 exit $exitCode
