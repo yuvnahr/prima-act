@@ -150,3 +150,42 @@ def test_windows_wrappers_read_only(tmp_path):
     plan = prep.invoke("B", dict(Mode="Plan", Config=str(config), ControllerPython=sys.executable,
                        Profile=prep.PROFILE, BudgetSeconds=3600))
     assert plan["side"] == "B" and not plan["protected_authorized"]
+
+
+
+def test_expected_fresh_plan_pins(tmp_path):
+    settings = dict(custody=str(tmp_path / "custody"), minimum_free_bytes=4 << 20,
+                    session=dict(schema=1, start_utc=FUTURE, study="vm-qualification-plan", skew_ms=0),
+                    sample_sha256=OTHER, provider_stop_utc=FUTURE)
+    roles = {side: dict(settings=settings, compiler_sha256=PIN) for side in "AB"}
+    home = tmp_path / "runtime"
+    refs = {side: dict(home=str(home), manifest_sha256=OTHER) for side in roles}
+    pins = input_steward.planned_configs(roles, refs)
+    assert pins["A"] != pins["B"]
+    record = dict(native_library=str(home / "runs/bootstrap/native-AAAAAAAAAAAA/libprima_act_native.dll"),
+                  worker=dict(executable=str(home / ".model-venv/Scripts/python.exe")),
+                  inputs=dict(model=str(home / "data/models/models-cuda.json")))
+    config = prep.qualification_config("A", home, home / "packages" / OTHER, settings, record)
+    assert pins["A"] == digest(encode(config))
+    assert config["session"]["limit_seconds"] == 3600 and config["offline_demo"] is False
+    assert pins["A"] != digest(encode(config | dict(sample_sha256=PIN)))
+
+
+def test_fixture_time_stays_inside_work_window(tmp_path, monkeypatch):
+    from prima_act.benchmarks.quick import Scheduler
+    from prima_act.benchmarks.quick_process import NS
+
+    run = tmp_path / "run"
+    run.mkdir()
+    args = SimpleNamespace(run=run, budget=840, entered=0, frequency=NS, root=tmp_path,
+                           wheelhouse=None, controller="python", fixtures_only=True)
+    scheduler = Scheduler(args, [], clock=lambda: 0)
+    limits = {}
+
+    def record(name, command, seconds, **kwargs):
+        limits[name] = seconds
+        scheduler.rows[name] = dict(status="blocked")
+
+    monkeypatch.setattr(scheduler, "run_stage", record)
+    scheduler.short_cpu(scheduler.forecast({}), dict(git=True, compiler=True), True)
+    assert limits["B00"] > 576 and limits["B00"] + limits["B03"] < scheduler.seconds_left()

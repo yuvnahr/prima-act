@@ -155,7 +155,8 @@ def verify(out, revision="HEAD", wheelhouse=None):
     pip_options = ["--no-index", "--find-links", wheelhouse.resolve()] if wheelhouse else []
     run("interpreter", python, "-VV")
     pip = (python, "-I", "-m", "pip", "--isolated", "--no-cache-dir", "--disable-pip-version-check", "install")
-    run("install-lock", *pip, *pip_options, "--only-binary=:all:", "-r", "requirements-dev.txt", cwd=source)
+    # Disposable export. Compile imported modules on demand instead of the entire wheelhouse.
+    run("install-lock", *pip, *pip_options, "--no-compile", "--only-binary=:all:", "-r", "requirements-dev.txt", cwd=source)
     run("install-package", *pip, *pip_options, "--no-build-isolation", ".[test,report]", cwd=source)
     run("dependency-check", python, "-m", "pip", "check")
     run("installed-dependencies", python, "-m", "pip", "freeze")

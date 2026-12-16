@@ -8,7 +8,7 @@ from ..wire import digest, encode, read_json, require
 from . import datasets, split_campaign as split
 from .input_split import CONTROL, authorize
 from .input_store import ROOT, Store, capacity, pin, private, retry, save, sha, valid
-from .prepare_inputs import invoke, release, validate
+from .prepare_inputs import invoke, qualification_config, release, validate
 from .vm_checks import sample
 
 
@@ -138,6 +138,26 @@ def package(recipe, work, side, spec, revision, publish):
             store.put(obj, path)
         store.put(key, save(work / (key + ".json"), manifest))
         save(work / (side + "-" + key + ".json"), {scope: ref})
+    return ref
+
+
+def planned_configs(roles, references):
+    """Compute both expected Plans at the steward before a fresh deployment."""
+    plans = {}
+    for side in ("A", "B"):
+        spec, ref = roles[side], references[side]
+        home = Path(ref["home"])
+        folder = home / "packages" / ref["manifest_sha256"]
+        library = spec["settings"].get("setup", {}).get("Library")
+        if not library:
+            compiler = pin(spec["compiler_sha256"])[:12].upper()
+            library = home / "runs/bootstrap" / ("native-" + compiler) / "libprima_act_native.dll"
+        record = dict(native_library=str(Path(library)),
+                      worker=dict(executable=str(home / ".model-venv/Scripts/python.exe")),
+                      inputs=dict(model=str(home / "data/models/models-cuda.json")))
+        config = qualification_config(side, home, folder, spec["settings"], record)
+        plans[side] = split.hash_json(config)
+    return plans
 
 
 def main():
@@ -185,8 +205,15 @@ def main():
     if recipe.get("scope") == "qualification" and roles:
         require(len({encode(s["settings"]["session"]) for s in roles.values()}) == 1, "session disagreement")
     for publish in ([False, True] if args.publish else [False]):
-        for side, spec in roles.items():
-            package(recipe, work, side, spec, revision, publish)
+        refs = {side: package(recipe, work, side, spec, revision, publish) for side, spec in roles.items()}
+        if recipe.get("plan_fresh_installations"):
+            require(recipe["scope"] == "qualification", "fresh Plan pins are qualification only")
+            plans = planned_configs(roles, refs)
+            print("Review expected Plan pins", plans)
+            if publish:
+                for side, peer in (("A", "B"), ("B", "A")):
+                    ref = refs[side] | dict(config_sha256=plans[side], peer_config_sha256=plans[peer])
+                    save(work / (side + "-bound-" + split.hash_json(ref) + ".json"), dict(qualification=ref))
 
 
 if __name__ == "__main__":

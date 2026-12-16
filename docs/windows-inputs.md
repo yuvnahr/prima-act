@@ -73,7 +73,9 @@ Benchmark settings include minimum_free_bytes, split_digest, run_root, custody, 
 
 ## Operators and independent verifier
 
-Install the role-specific <side>-<digest>.json produced under work as D:\Private\role.json. On each runner prepare first and send the printed Plan hashes through independent custody. Bind the independently retained pins in local, peer order. No JSON editing is needed.
+For one-command fresh installs, set plan_fresh_installations to true in the steward recipe. On the Windows steward supply each runner's compiler_sha256 from the approved image (or the exact setup.Library path). Use canonical absolute Windows paths with the same casing on each machine. Independently review both predicted Plan hashes before publishing. Install the matching A-bound- or B-bound- reference through independent custody, set PRIMA_CAMPAIGN and go straight to the matching -Start command. The actual Plan must match. Setup, downloads and the probe must finish before the agreed start.
+
+For other installations use the role-specific unbound reference produced under work as D:\Private\role.json. On each runner prepare first and send the printed Plan hashes through independent custody. Bind the independently retained pins in local, peer order. No JSON editing is needed.
 
 ```powershell
 $env:PRIMA_CAMPAIGN = 'D:\Private\role.json'

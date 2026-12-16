@@ -35,6 +35,8 @@ def authorize(plan, side, cfg, files, operations):
     require(mode in TRANSITIONS, "unsupported transition")
     if mode in ("Run", "Resume", "Stop", "Verify", "Export", "AuthorizeRetry", "ResolveOrphan"):
         require(key, "select exactly one assigned WorkId")
+    if key and plan["units"][key].get("scope") == "protected-capture":
+        require(key in operations, "protected inputs require a current operation grant")
     if mode in ("Run", "Resume"):
         require(key in operations, "obtain current independent operation grant")
         seconds = action["BudgetSeconds"]
@@ -140,7 +142,13 @@ def run(args):
     if action["Mode"] in ("Run", "Resume"):
         require(split.config_digest(folder / "operator.json") == operations[key]["config_sha256"],
                 "operator config differs from allocation")
+        profile = plan["profiles"][side]
+        if plan["units"][key]["phase"] != "A":
+            split.phase_evidence(local | {"_base": folder}, plan, side, "A")
         if (custody / "000000000.json").exists():
+            state = local | {"_base": folder}
+            split.approval_path(state, plan, side)
+            profile = state["_scope"]["profile"]
             ledger = split.Reservations(custody, identity, local["head_sha256"])
             prior = ledger.latest.get(key)
             if action["Mode"] == "Resume":
@@ -152,6 +160,9 @@ def run(args):
                                        ledger, folder / "peer.json" if "peer.json" in files else None)
         else:
             require(action["Mode"] == "Run", "missing custody for resume")
+        settings = split.campaign.config(folder / "operator.json")
+        stop = min(utc(settings["provider_stop_utc"]), utc(profile["stop_utc"]), utc(cfg["expires"]))
+        require(time.time() + action["BudgetSeconds"] <= stop, "not enough authorized time left")
     cache = private(home / "inputs")
     stage(store, cache, payload, floor, plan["profiles"][side]["cache"])
     local["assets"] = {row["sha256"]: str(cache / name) for name, row in payload.items()}
@@ -178,6 +189,7 @@ def run(args):
         require(Path(receipt["controller"]["executable"]).resolve() == Path(sys.executable).resolve(),
                 "controller differs from setup")
         split.verify_host(ROOT, plan, side, local, folder / "operator.json")
+        require(time.time() + action["BudgetSeconds"] <= stop, "preparation consumed approved window")
     if args.start:
         dispatch(side, cfg, common, plan, local, folder, out, custody)
 

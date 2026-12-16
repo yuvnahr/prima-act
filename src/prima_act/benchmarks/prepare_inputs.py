@@ -185,14 +185,23 @@ def handshake(cfg, side, folder, message, offline):
     require(time.time() < start + skew + 10, "missed shared UTC launch")
 
 
+def qualification_config(side, home, folder, cfg, record):
+    study = cfg["session"]["study"]
+    run, custody = home / "runs" / study, Path(cfg["custody"]) / study
+    require(run.is_absolute() and custody.is_absolute() and not custody.is_relative_to(home)
+            and not home.is_relative_to(custody), "use separate absolute custody and task locations")
+    return dict(side=side, offline_demo=False, run_root=str(run), custody=str(custody),
+                sample=str(folder / "exposed.json"), library=record["native_library"],
+                worker_python=record["worker"]["executable"], models=record["inputs"]["model"],
+                session={"limit_seconds": 3600} | cfg["session"],
+                **{key: cfg[key] for key in ("provider_stop_utc", "sample_sha256", "minimum_free_bytes")})
+
+
 def qualify(args, home, folder, cfg, record):
     side = args.side
-    study = cfg["session"]["study"]
-    config = dict(side=side, offline_demo=False, run_root=str(private(home / "runs" / study)),
-                  custody=str(private(Path(cfg["custody"]) / study)), sample=str(folder / "exposed.json"),
-                  library=record["native_library"], worker_python=record["worker"]["executable"],
-                  models=record["inputs"]["model"], **{key: cfg[key] for key in
-                  ("session", "provider_stop_utc", "sample_sha256", "minimum_free_bytes")})
+    config = qualification_config(side, home, folder, cfg, record)
+    for name in ("run_root", "custody"):
+        private(config[name])
     path = save(folder / "config.json", config)
     common = dict(Profile=PROFILE, ControllerPython=record["controller"]["executable"], Config=str(path),
                   BudgetSeconds=cfg["session"].get("limit_seconds", 3600), ProgressMode="Plain")
@@ -255,7 +264,6 @@ def verify(args, home, folder, cfg):
                     BudgetSeconds=cfg["session"].get("limit_seconds", 3600), Destination=str(folder / "comparison.json")))
     require(report["state"] == "PASS" and report["vm_qualified"] is True, "combined qualification did not pass")
     return "PASS"
-
 
 
 def process(args, report):

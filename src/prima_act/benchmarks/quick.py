@@ -269,6 +269,11 @@ class Scheduler:
         for id in sorted(("B00", "B03"), key=lambda id: not rows[id]["short"]):
             row = rows[id]
             seconds = allocation(row)
+            if id == "B00" and self.plan["purpose"] == "fixture_gate":
+                # Cold Windows exports can spend over two minutes installing and building.
+                # Use otherwise idle fixture time, retaining B03 and the finalization reserve.
+                spare = self.seconds_left() - allocation(rows["B03"]) - 2
+                seconds = max(seconds, min(660, int(spare)))
             if id in blocked:
                 self.skip(id, blocked[id], status="blocked", planned=row["selected_size"])
             elif seconds > self.seconds_left():
