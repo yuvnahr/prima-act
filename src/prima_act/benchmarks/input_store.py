@@ -8,7 +8,7 @@ import re
 import shutil
 from time import monotonic, sleep
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -82,9 +82,17 @@ class NoRedirect(HTTPRedirectHandler):
 def authorized(url, data=None, headers=None):
     metadata = "http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token"
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    with opener.open(Request(metadata, headers={"Metadata-Flavor": "Google"}), timeout=5) as response:
-        require(response.headers.get("Metadata-Flavor") == "Google", "VM identity unavailable")
-        token = read_json(response.read(16384))["access_token"]
+    credential = os.getenv("PRIMA_DRIVE_TOKEN_FILE") if url.startswith(DRIVE_API) else None
+    if credential:
+        with private(credential).open("rb") as stream:
+            raw = stream.read(16385)
+        require(len(raw) <= 16384 and re.fullmatch(rb"[!-~]{1,16384}", raw.strip()),
+                "invalid Drive access token file")
+        token = raw.strip().decode("ascii")
+    else:
+        with opener.open(Request(metadata, headers={"Metadata-Flavor": "Google"}), timeout=5) as response:
+            require(response.headers.get("Metadata-Flavor") == "Google", "VM identity unavailable")
+            token = read_json(response.read(16384))["access_token"]
     return opener.open(Request(url, data=data, headers={"Authorization": "Bearer " + token, **(headers or {})}),
                        timeout=60)
 
@@ -106,11 +114,44 @@ def retry(operation):
             sleep(2 ** i)
 
 
+DRIVE_API = "https://www.googleapis.com/drive/v3/files"
+DRIVE_ID = re.compile(r"[a-zA-Z0-9_-]{10,256}")
+
+
+def drive_open(folder, key):
+    """Read one exact digest from the authenticated release folder. Never follow shortcuts."""
+    pin(key)
+    query = urlencode(dict(q=f"'{folder}' in parents and name = '{key}' and trashed = false",
+                           pageSize=2, spaces="drive", supportsAllDrives="true", includeItemsFromAllDrives="true",
+                           fields="nextPageToken,incompleteSearch,files(id,name,parents,mimeType)"))
+    with authorized(DRIVE_API + "?" + query) as response:
+        raw = response.read(65537)
+    require(len(raw) <= 65536, "oversized Drive listing")
+    page = read_json(raw)
+    require(isinstance(page, dict) and isinstance(page.get("files"), list), "invalid Drive listing")
+    rows = page["files"]
+    require(not page.get("nextPageToken") and not page.get("incompleteSearch") and len(rows) <= 1,
+            "ambiguous or incomplete Drive release")
+    if not rows:
+        raise FileNotFoundError("missing Drive object or folder access")
+    row = rows[0]
+    require(isinstance(row, dict) and row.get("name") == key and row.get("parents") == [folder]
+            and isinstance(row.get("id"), str) and DRIVE_ID.fullmatch(row["id"])
+            and isinstance(row.get("mimeType"), str) and not row["mimeType"].startswith("application/vnd.google-apps."),
+            "unexpected Drive object, parent or shortcut")
+    return authorized(DRIVE_API + "/" + row["id"] + "?alt=media&supportsAllDrives=true")
+
+
 class Store:
     def __init__(self, location, offline=False):
-        self.cloud = location.startswith("gs://")
+        self.drive = location.startswith("drive://")
+        self.cloud = self.drive or location.startswith("gs://")
         self.offline = offline
-        if self.cloud:
+        if self.drive:
+            self.folder = location.removeprefix("drive://")
+            require(DRIVE_ID.fullmatch(self.folder), "use drive:// followed by the release folder ID")
+            self.prefix = ""
+        elif self.cloud:
             bucket, _, prefix = location[5:].partition("/")
             require(re.fullmatch("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket)
                     and re.fullmatch("[a-zA-Z0-9/_-]*", prefix), "invalid private GCS location")
@@ -128,6 +169,8 @@ class Store:
 
     def open(self, key):
         obj = self.object(key)
+        if self.drive:
+            return drive_open(self.folder, obj)
         if self.cloud:
             return authorized("https://storage.googleapis.com" + self.base + "/" + obj + "?alt=media")
         return obj.open("rb")
@@ -141,6 +184,7 @@ class Store:
         return retry(read)
 
     def put(self, key, path):
+        require(not self.drive, "Drive is read-only. Use a local export for staging and GCS or local exchange for writes")
         obj = self.object(key)
         if not self.cloud:
             if not valid(obj, sha(path)):

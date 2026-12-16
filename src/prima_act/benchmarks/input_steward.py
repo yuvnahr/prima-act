@@ -128,11 +128,18 @@ def package(recipe, work, side, spec, revision, publish):
     key = digest(encode(manifest))
     print(side, len(files), "files", sum(row["bytes"] for row in files.values()), "bytes, manifest", key)
     ref = dict(side=side, home=spec["home"], revision=revision, store=spec["store"], manifest_sha256=key)
+    store = Store(spec["store"])
+    if store.drive:
+        export = private(work / "drive-export" / side / key)
+        if export.exists():
+            require(all(p.name in {*objects, key} and p.is_file() and not p.is_symlink()
+                        for p in export.iterdir()), "unexpected files in Drive export")
+        store = Store(str(export))
+        print(side, "upload only the contents of", export, "to the reviewed Drive release folder")
     if scope == "benchmark":
         ref.update(split_digest=recipe["split_digest"], allocation_sha256=recipe["allocation_sha256"],
                    head_sha256=pin(spec["head_sha256"]))
     if publish:
-        store = Store(spec["store"])
         for obj, path in objects.items():
             require(sha(path) == obj, "source changed during review")
             store.put(obj, path)

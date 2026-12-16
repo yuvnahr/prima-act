@@ -33,6 +33,46 @@ CheckOnly reads metadata, local sizes and host prerequisites without installing,
 
 Use separate GCS buckets or IAM-isolated prefixes per role and release, or equivalent separate absolute folder paths with ACLs. On GCE the scripts use the attached VM service account through the metadata server. Use gs://bucket/prefix without credentials. Steward creates objects and reads back conflicts. Each runner reads only its current inputs, creates its own readiness and restricted return objects, and reads its peer's readiness. Allow readback of its own objects for retries. Only the verifier reads both returns. Keep the verifier store separate. Deny overwrite and delete. The code never configures IAM. Test with disposable objects first. The reference pins the immutable manifest by SHA-256. Deliver it through an independent trusted channel, never from the untrusted payload store.
 
+## Restricted Drive releases
+
+See [instructions.md](instructions.md) for the VM directory layout. Drive is a read-only source
+for released objects. Keep signed-off references and recovery keys in independent custody.
+Keep the backup, raw evidence and unreleased work inaccessible to both runners.
+
+1. On the steward create a new empty restricted Drive folder for each role and release.
+   Give each attached VM service account **Viewer** on its own release only, with downloads
+   allowed. Give the independent verifier its own identity. Check inherited permissions.
+   Enable Drive API in the client project. On GCE include
+   `https://www.googleapis.com/auth/drive.readonly` in the attached identity's access scopes
+   alongside the required Storage scopes. Test the actual grant and denial of the other roles
+   on a disposable CPU host before renting. Keep the identity free of unrelated grants.
+2. Set each recipe role's `store` to `drive://FOLDER_ID`, using only the ID after
+   `/folders/` in the **release** URL. Never use a parent, shortcut or sharing URL.
+   Keep `publish`, `peer` and `returns` on the separate GCS or protected shared filesystem
+   stores described above. The release mechanism does not provision accounts or grant access.
+3. Run the normal steward inventory and approved `--publish` below. For Drive this creates
+   a local export under `work/drive-export/<role>/<manifest SHA-256>/`. Upload **only its
+   contents** directly into the corresponding empty folder. Do not upload the enclosing
+   directory, recipe, role references or another release. Each file name is exactly its
+   lowercase SHA-256 with no extension. Common inputs are included in the permitted releases.
+   Never merge folders on reissue. Verify the upload before releasing the independent reference.
+4. Install the authenticated reference at the agreed path outside Git and set
+   `PRIMA_CAMPAIGN`. The existing preparation commands resolve the manifest and download
+   required objects automatically. `-CheckOnly` inventories metadata without fetching payloads.
+   Preparation verifies each object's digest and size before committing it to disk.
+   Interrupted transfers retry from the start of the affected object. Verified files are reused.
+   Duplicate names, shortcuts, incomplete listings, expired releases and failed grants block.
+   For offline work stage a local store or use a complete verified cache with `-Offline`.
+
+On a device without GCE identity, set `$env:PRIMA_DRIVE_TOKEN_FILE` to an absolute, private,
+access-controlled file outside Git containing only a short-lived read-only Drive OAuth access
+token for that role. Obtain it through your approved credential provider. Never use a service
+account key, refresh token or owner credential on a runner. Replace expired tokens before retrying.
+This option affects Drive only. GCS still requires attached GCE identity. On other platforms
+use protected shared filesystem paths for exchange. Unset the variable to use GCE metadata.
+See Google's [Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+and [blob downloads](https://developers.google.com/workspace/drive/api/guides/manage-downloads).
+
 ## Steward
 
 On the steward install the controller and export the source path. Start from a private owner-approved recipe. Use a fresh work directory per review. Relative payload names resolve under home/inputs, control records under home/packages/<manifest digest>. No directory is recursively published.

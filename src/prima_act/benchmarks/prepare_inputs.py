@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 
 from ..wire import digest, encode, read_json, require
-from .input_store import ROOT, Store, capacity, pin, private, save, sha, valid
+from .input_store import ROOT, Store, capacity, pin, private, retry, save, sha, valid
 
 LOCK = ROOT / "tools/requirements-windows-controller.txt"
 PROFILE = "vm-qualification-v1"
@@ -103,6 +103,8 @@ def validate(manifest, scope, side, revision):
         if side == "verifier":
             require(not files, "verifier expects separate restricted returns")
         else:
+            require(not any(str(cfg.get(field, "")).startswith("drive://") for field in ("publish", "returns", "peer")),
+                    "use GCS or local stores for readiness and returns")
             require(set(files) == {"exposed.json"} and files["exposed.json"]["bytes"] <= 16384
                     and files["exposed.json"]["sha256"] == pin(cfg["sample_sha256"]), "unapproved sample")
             require(utc(cfg["provider_stop_utc"]) > utc(session["start_utc"]), "invalid provider stop")
@@ -289,8 +291,10 @@ def process(args, report):
     if args.check_only and not path.exists():
         if store.cloud:
             require(not args.offline, "offline inventory needs cached manifest")
-            with store.open(key) as remote:
-                raw = remote.read((8 << 20) + 1)
+            def inventory():
+                with store.open(key) as remote:
+                    return remote.read((8 << 20) + 1)
+            raw = retry(inventory)
         else:
             raw = store.object(key).read_bytes()
         require(digest(raw) == key, "manifest digest differs")
