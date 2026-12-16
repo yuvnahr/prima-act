@@ -23,7 +23,7 @@ def select(source):
 
 def derive(recipe, work, data):
     from .bootstrap_data import RAW, development_pins, exposure
-    from .data import prepare_wiki
+    from .data import normalize, prepare_wiki
     from .provision import acquire_alternate, acquire_models
     from .research_reservations import build
     from .versionqa_sources import coordinates, verify_saved
@@ -36,9 +36,14 @@ def derive(recipe, work, data):
             require(valid(registry, recipe["exposure_sha256"]) and valid(data / RAW, datasets.sources()[RAW][2]),
                     "missing reviewed exposure or WikiFactDiff")
             out = data / "prepared/wikifactdiff"
+            cohorts = exposure(registry)
             if not (out / "census.json").exists():
-                prepare_wiki(data / RAW, out, datasets.WIKI_RELEASE, exposure(registry))
-            development_pins(out)
+                prepare_wiki(data / RAW, out, datasets.WIKI_RELEASE, cohorts)
+            census, _ = development_pins(out)
+            normalized = {name: sorted({*rows, *(normalize(x) for x in rows)}) if rows is not None else None
+                          for name, rows in cohorts.items()}
+            require(census.get("exposure_registry_sha256") == digest(encode(normalized)),
+                    "cached partitions use a different exposure registry, prepare a fresh work directory")
         elif step in datasets.VERSIONQA:
             folder = data / step
             target = folder / "original-coordinates.json"

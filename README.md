@@ -1,5 +1,7 @@
 # PRIMA-ACT
 
+Before renting GPUs, use the [access tests, independent review and exposure audit](docs/pre-rental.md).
+
 For a fresh Windows VM, start with [one-command preparation and private staging](docs/windows-inputs.md).
 After installing the independently approved role reference, use `Prepare-Qualification.ps1 -Side A` or
 `-Side B`. The separate `Prepare-Benchmark-A.ps1` and `Prepare-Benchmark-B.ps1` commands require a reviewed

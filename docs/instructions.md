@@ -19,6 +19,9 @@ Use a private NTFS volume and separate custody volume (for example E:\Custody). 
 
 ## Before renting
 
+Start with the [pre-rental procedure](https://github.com/yuvnahr/prima-act/blob/main/docs/pre-rental.md).
+07-Preflight holds harmless access tests. 08-Owner-Review is steward-only. Neither is a VM release.
+
 The owner should download 01 and 02 and verify them against the independently retained checksums. Keep the recovery key in a separate secure location away from this laptop. Follow the recovery README using a separate historical checkout. The proposed sample still requires independent approval. Unknown histories remain unknown. See docs/windows-inputs.md in the current GitHub clone for the full prerequisites, release recipe, role grants, time limits, provider stops, peer exchange, returns and verification.
 
 Enable Drive API for the VM project. Give each VM a different attached Google service account with https://www.googleapis.com/auth/drive.readonly in its access scopes and Viewer access only to its own released subfolder. Preserve the scopes and grants required for GCS readiness and returns. Do not grant root access. For non-GCE hosts see the short-lived token option in the runbook. Never put credentials in Git.

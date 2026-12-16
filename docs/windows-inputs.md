@@ -4,6 +4,9 @@ Use a full main clone at the approved SHA. All evidence, role references, cache 
 
 ## Before renting
 
+Follow the [pre-rental procedure](pre-rental.md) for the teammate's project, private Drive probes,
+sample review, A/B release and custodian coverage records.
+
 | Input | Supplier and recovery | Check and destination |
 |---|---|---|
 | Available software | Git history including b5ec46d, native source, tokenizer, locked packages, synthetic B00/B01/B03 | Clean revision, tools/check_sources.py, offline fixtures |
