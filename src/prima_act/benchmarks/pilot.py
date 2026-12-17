@@ -13,6 +13,7 @@ from .replay import NS
 from .serve import ARMS, LIMITS
 
 SEEDS = (17, 29, 43)
+PUBLIC_OUTPUT_CAP = 96
 FIXED = ("full100", "fixed32", "fixed64", "fixed68")
 PILOT_ARMS = {policy: ARMS["B"] | {"retrieval": policy} for policy in FIXED} | {
     "prefix": ARMS["C"], "probe68": ARMS["D"],
@@ -65,6 +66,48 @@ def model_check(prepared, out, serving, *, cpu_readiness=False):
     write_json(out / "receipt.json", receipt)
     return dict(status=receipt["status"], model=serving.worker.provenance, resource_usage=trace["charges"],
                 peak_gpu_bytes=max((row.get("peak_gpu_bytes") or 0 for row in trace["reader"]), default=0))
+
+
+def delivery_check(prepared, out, serving):
+    """Run actual isolated, stable development requests after model_check warmed the worker."""
+    from .cells import materialize_cell, score_cell, seal
+    from .certificate import configuration
+    from .certificate_panel import CAPS
+    from .paired_study import policy_arm
+
+    units = select_units(read_json((prepared / "development.public.json").read_bytes()), 128)
+    require(len(units) == 128, "delivery check needs the 128 development groups")
+    records = [u["initial"] for u in units]
+    seal(out, "delivery-corpus.json", records)
+    policies = {"fixed32": ARMS["B"] | {"retrieval": "fixed32"},
+                "independent": policy_arm("fixed32", "independent", 0)}
+    samples = []
+    # Exclude the callback warm-up question. Give every request its own empty queue.
+    for name, arm in policies.items():
+        for index, unit in enumerate(units[1:5]):
+            path = out / f"delivery-{name}-{index}"
+            demand = dict(id=unit["id"], lineage=unit["id"], group=unit["group"], question=unit["question"],
+                          stratum="stable", arrival=0, deadline=300 * NS)
+            spec = dict(demands=[demand], events=[], arm=arm, caps=LIMITS, drain=False,
+                        corpus_sha256=digest(encode(records)), reader_output_cap=serving.output_cap,
+                        purpose="development_only", profile="development-v2")
+            if name == "independent":
+                spec.update(caps=CAPS, model=serving.worker.provenance, certificate=configuration(arm, CAPS))
+            print(f"Delivery check {name} {index + 1}/4", flush=True)
+            materialize_cell(path, spec, records, serving)
+            samples.append((name, path))
+    label = wiki_labels(prepared / "development.truth.json")
+    results = []
+    for name, path in samples:
+        row, = score_cell(path, records, label)["rows"]
+        results.append(dict(policy=name, cell=path.name, **row))
+    successes = {name: sum(r["success"] for r in results if r["policy"] == name) for name in policies}
+    receipt = dict(purpose="development_only", rows=results, successes=successes, passed=all(successes.values()),
+                   reader_output_cap=serving.output_cap, p90_ns=quantile([r["terminal_ns"] for r in results], 0.90))
+    seal(out, "delivery.json", receipt)
+    print(f"Strict development deliveries out of four each: {successes}", flush=True)
+    require(receipt["passed"], "zero strict deliveries in a development check. See ModelCheck/delivery.json")
+    return receipt
 
 
 def pilot_trace(index, units, seed, interval):
@@ -132,6 +175,8 @@ def pilot(prepared, out, serving, *, count=128, caps=LIMITS, cold_only=False):
     plan = dict(schema=2, count=count, data=data, model=model, caps=caps, seeds=SEEDS, arms=PILOT_ARMS,
                 host={"name": node(), "cpu": processor()}, implementation=implementation,
                 library_sha256=file_hash(serving.native.lib._name))
+    if getattr(serving, "output_cap", 48) == PUBLIC_OUTPUT_CAP:
+        plan.update(public_vm=True, reader_output_cap=PUBLIC_OUTPUT_CAP)
     plan_path = out / "pilot-plan.json"
     if plan_path.exists():
         require(plan_path.read_bytes() == encode(plan), "pilot plan changed before resume")

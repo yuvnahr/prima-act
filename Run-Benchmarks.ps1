@@ -35,6 +35,9 @@ Push-Location $root
 $previousPythonPath = $env:PYTHONPATH
 $previousPath = $env:Path
 $wholeRun = [Diagnostics.Stopwatch]::StartNew()
+if ($PublicOnly -and (!$WallSeconds -or $WallSeconds -gt 432000)) { $WallSeconds = 432000 }
+$archiveReserve = if ($PublicOnly) { [math]::Min(10800, $WallSeconds * 0.10) } else { 0 }
+$reportReserve = if ($PublicOnly) { [math]::Min(1800, $WallSeconds * 0.05) } else { 0 }
 $script:ownedStageUnverified = $false
 try {
     if (-not [IO.Path]::IsPathRooted($DatasetRoot)) { $DatasetRoot = Join-Path $root $DatasetRoot }
@@ -109,6 +112,27 @@ try {
     function Quote-WindowsArgument([string]$Argument) {
         if ($Argument -and $Argument -notmatch '[\s"]') { return $Argument }
         '"' + (($Argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    }
+
+    function Export-PublicRun {
+        $remaining = [math]::Floor($WallSeconds - $wholeRun.Elapsed.TotalSeconds)
+        if ($remaining -lt 2) {
+            Write-Host "Wall limit reached. Raw outputs remain in $run"
+            return 124
+        }
+        $start = [Diagnostics.ProcessStartInfo]::new($py, "-B -m prima_act.benchmarks.public_results $(Quote-WindowsArgument $run)")
+        $start.WorkingDirectory = $root
+        $start.UseShellExecute = $false
+        $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+        $exporter = [Diagnostics.Process]::Start($start)
+        try {
+            if (-not $exporter.WaitForExit([int](1000 * ($remaining - 1)))) {
+                $exporter.Kill()
+                Write-Host "ZIP time limit reached. Raw outputs remain in $run"
+                return 124
+            }
+            return $exporter.ExitCode
+        } finally { $exporter.Dispose() }
     }
 
     function Test-Python([string]$Executable, [string]$Code) {
@@ -226,6 +250,10 @@ try {
         if ($PublicOnly) { $cap = [long][math]::Min(172800, $cap) }
         if ($WallSeconds) {
             $reserve = if ($Id -eq 'Report') { 1 } else { [math]::Min(15, $WallSeconds / 10) }
+            if ($PublicOnly) {
+                $reserve = $archiveReserve + 30
+                if ($Id -ne 'Report') { $reserve += $reportReserve }
+            }
             $cap = [long][math]::Min($cap, [math]::Floor($WallSeconds - $wholeRun.Elapsed.TotalSeconds - $reserve))
             if ($cap -le 0 -and -not $Missing) { $Missing = 'campaign wall budget exhausted' }
         }
@@ -435,6 +463,12 @@ try {
     $pilot = Join-Path $run 'B02'
     $calibration = Join-Path $run 'Calibration'
     $pilotEstimate = 10800
+    $pilotCount = 128
+    $vmArgs = @()
+    if ($PublicOnly) {
+        $vmArgs = @('--public-vm')
+        Write-Host "Total limit $WallSeconds seconds, including report and ZIP. Checking deliveries before long work."
+    }
     $primaryEstimate = 118800
     if (-not $FixturesOnly) {
         $naturalPublic = Join-Path $DatasetRoot 'natural/development-public.json'
@@ -548,22 +582,37 @@ try {
                     if ($preparedOk) {
                         $checkPath = Join-Path $run 'ModelCheck'
                         $inferenceOk = Invoke-Stage -Id 'ModelCheck' -Name 'Measure actual worker and device fit' -Exe $py `
-                            -Arguments ($bench + @('check-models', '--prepared', $prepared, '--out', $checkPath) + $workerArgs) `
-                            -Gpu ($Device -eq 'cuda') -Estimate $(if ($PublicOnly) { 450 } else { 180 }) `
+                            -Arguments ($bench + @('check-models', '--prepared', $prepared, '--out', $checkPath) + $workerArgs + $vmArgs) `
+                            -Gpu ($Device -eq 'cuda') -Estimate $(if ($PublicOnly) { 1800 } else { 180 }) `
                             -Artifact (Join-Path $checkPath 'receipt.json')
                         if ($inferenceOk) {
+                            if ($PublicOnly) {
+                                $delivery = Get-Content -LiteralPath (Join-Path $checkPath 'delivery.json') -Raw | ConvertFrom-Json
+                                if (-not $delivery.passed) { throw 'No strict delivery in a preflight arm.' }
+                                Receipt 'Delivery-Check' 'Scored development delivery preflight' 'complete/audited' '' @() 0 (Join-Path $checkPath 'delivery.json')
+                                $serviceSeconds = [double]$delivery.p90_ns / 1e9
+                                if ($serviceSeconds -gt 30) { $pilotCount = 16 }
+                                elseif ($serviceSeconds -gt 8) { $pilotCount = 32 }
+                                Write-Host "Strict delivery check passed. Fixed32 $($delivery.successes.fixed32)/4, independent reuse $($delivery.successes.independent)/4. Pilot groups $pilotCount."
+                            }
                             $probe = Get-Content -LiteralPath (Join-Path $checkPath 'receipt.json') -Raw | ConvertFrom-Json
                             $stages = $probe.attempts[0].stages_ns.PSObject.Properties.Value
                             $secondsPerOffer = ($stages | Measure-Object -Sum).Sum / 1e9
                             $pilotEstimate = [int][math]::Max($pilotEstimate, $secondsPerOffer * 6 * (32 + 3 * 128))
                             $primaryEstimate = [int][math]::Max($primaryEstimate, $secondsPerOffer * 12288 * 1.25 * 1.30)
+                            if ($PublicOnly) {
+                                $pilotEstimate = [int][math]::Ceiling($serviceSeconds * 21 * $pilotCount)
+                                $primaryEstimate = [int][math]::Ceiling($serviceSeconds * 15360)
+                            }
                             [ordered]@{
                                 sample_seconds_per_offer = $secondsPerOffer
                                 sample_size = 1
+                                pilot_groups = $pilotCount
+                                wall_limit_seconds = $WallSeconds
                                 pilot_estimated_seconds = $pilotEstimate
                                 primary_estimated_seconds = $primaryEstimate
                             } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'forecast.json') -Encoding UTF8
-                            Write-Host "Initial device forecast from one cold offer: B02 about $([math]::Round($pilotEstimate / 3600, 1)) h"
+                            Write-Host "Initial pilot estimate about $([math]::Round($pilotEstimate / 3600, 1)) h"
                         }
                     }
                 }
@@ -581,15 +630,29 @@ try {
                 $needsPilot = 'the requested pilot checkpoint did not pass import'
             }
         }
-        if ($PublicOnly) { $pilotEstimate = 86400 }
+        $auditOptions = @('--require-full')
+        if ($PublicOnly) {
+            if (-not $inferenceOk) { throw 'Preflight failed. Check logs/ModelCheck.stderr.log and ModelCheck/delivery.json if present.' }
+            if ($pilotCount -lt 128) { $auditOptions = @() }
+            $pilotEstimate = [int][math]::Min(21600, [math]::Max(7200, $pilotEstimate))
+        }
         $pilotOk = Invoke-Stage -Id 'B02' -Name 'Development inference and cost pilot' -Exe $py `
-            -Arguments ($bench + @('pilot', '--prepared', $prepared, '--out', $pilot) + $workerArgs) `
+            -Arguments ($bench + @('pilot', '--prepared', $prepared, '--out', $pilot, '--count', "$pilotCount") + $workerArgs + $vmArgs) `
             -Hardware $modelHardware -Gpu ($Device -eq 'cuda') -Datasets $(if ($preparedOk) { 'OK' } else { 'needed' }) `
             -Missing $needsPilot -Estimate $pilotEstimate -Artifact (Join-Path $pilot 'pilot.json')
         if ($pilotOk) {
             $pilotOk = Invoke-Stage -Id 'B02-Audit' -Name 'Recompute development pilot settings' -Exe $py `
-                -Arguments ($bench + @('audit-pilot', '--run', $pilot, '--require-full')) `
-                -Estimate 300 -Artifact (Join-Path $logs 'B02-Audit.stdout.log')
+                -Arguments ($bench + @('audit-pilot', '--run', $pilot) + $auditOptions) `
+                -Estimate $(if ($PublicOnly) { 1800 } else { 300 }) -Artifact (Join-Path $logs 'B02-Audit.stdout.log')
+        }
+        if ($PublicOnly) {
+            if (-not $pilotOk) { throw 'Pilot or replay failed. Stopping before the comparison runs.' }
+            $draft = Get-Content -LiteralPath (Join-Path $pilot 'pilot.json') -Raw | ConvertFrom-Json
+            $fixed = $draft.selected_fixed
+            if ($draft.distinct_units -ne $pilotCount -or $draft.results.$fixed.successful -lt 1) {
+                throw 'Pilot incomplete or no strict deliveries on the full corpus. See B02/pilot.json.'
+            }
+            Write-Host "Full-corpus pilot $fixed delivered $($draft.results.$fixed.successful)/$($draft.results.$fixed.offered)."
         }
         if ($pilotOk -and -not $PublicOnly) {
             $calOk = Invoke-Stage -Id 'Calibration' -Name 'Disjoint PrefixRisk harm calibration' -Exe $py `
@@ -686,7 +749,7 @@ try {
             $coverage = ''
         }
         $correctionOk = Invoke-Stage -Id $correctionId -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
-            -Datasets $dataLabel -Missing $missingCorrection -Estimate $(if ($PublicOnly) { 43200 } else { 10800 }) -Partial $coverage `
+            -Datasets $dataLabel -Missing $missingCorrection -Estimate 10800 -Partial $coverage `
             -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json')
         if ($PublicOnly -and $correctionOk) {
             $audit = 'import sys; from pathlib import Path; from prima_act.benchmarks.components import audit_controlled_correction; print(audit_controlled_correction(Path(sys.argv[1]), Path(sys.argv[2]), 128)["cases"])'
@@ -793,39 +856,88 @@ try {
             $population = if ($Card -in @('Calibration','B07','B09','B10','B11','Reuse')) { Join-Path $dev 'expanded' } else { $dev }
             $panelArgs = @('-m', 'prima_act.benchmarks.quick_work', $Card, '--out', $folder,
                 '--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native,
-                '--development', $population, '--preflight', $preflight, '--profile', 'development-v2',
+                '--development', $population, '--preflight', $preflight, '--profile', 'development-v2', '--public-vm',
                 '--model-check', (Join-Path $checkPath 'receipt.json'), '--pilot', (Join-Path $pilot 'pilot.json'),
                 '--index', "$Index", '--count', "$Count", '--stage-seconds', "$Seconds")
             if ($Unit) { $panelArgs += @('--certificate-unit', $Unit) }
             if ($Card -eq 'B11' -and $AlternateModels) { $panelArgs += @('--alternate-models', $AlternateModels) }
             if ($Card -like 'B04-*') { $panelArgs += '--beir-live-all' }
             if ($Card -in @('B05','B08a-Software','B08a-Legal','B08b')) { $panelArgs += @('--development-approval-sha256', $reviewPin) }
-            [void](Invoke-Stage -Id $id -Name "Exploratory $Card $Unit" -Exe $py -Gpu $gpu -Hardware $modelHardware `
-                -Arguments $panelArgs -Estimate $Seconds -Artifact (Join-Path $folder 'quick-receipt.json'))
+            $ok = Invoke-Stage -Id $id -Name "Exploratory $Card $Unit" -Exe $py -Gpu $gpu -Hardware $modelHardware `
+                -Arguments $panelArgs -Estimate $Seconds -Artifact (Join-Path $folder 'quick-receipt.json')
+            if (-not $ok -and $Card -in @('B07','Reuse')) { $script:comparisonStopped = $true }
+            if ($ok -and $Card -in @('B07','Reuse')) {
+                $measured = Get-Content -LiteralPath (Join-Path $folder 'delivery-counts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                Write-Host "$id deliveries $($measured.deliveries)/$($measured.offered)"
+                if ($Index -eq 0) { $script:firstPairDeliveries += [int]$measured.deliveries }
+            }
         }
 
         if ($devReady) {
-            Invoke-DevelopmentPanel Calibration 512 21600
-            # Sixteen disjoint shards, all comparison arms and all three repeats per shard.
-            foreach ($i in 0..15) { Invoke-DevelopmentPanel B07 64 43200 $i }
-            foreach ($i in 0..15) { Invoke-DevelopmentPanel Reuse 64 86400 $i }
-            foreach ($unit in 'core','gate','depth','admission','refresh','drift','policies','corpus') {
-                Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
+            # Keep both main comparisons on the same groups. Estimate further
+            # pairs using observed elapsed time instead of the GPU model name.
+            $script:comparisonStopped = $false
+            $script:firstPairDeliveries = 0
+            $nextPair = 0
+            $pairSeconds = 0
+            $workStop = $WallSeconds - $archiveReserve - $reportReserve - 60
+            $comparisonStop = $wholeRun.Elapsed.TotalSeconds + 0.5 * ($workStop - $wholeRun.Elapsed.TotalSeconds)
+            while ($nextPair -lt 16 -and ($nextPair -eq 0 -or
+                   $wholeRun.Elapsed.TotalSeconds + 1.25 * $pairSeconds -lt $comparisonStop)) {
+                $begin = $wholeRun.Elapsed.TotalSeconds
+                Invoke-DevelopmentPanel B07 64 43200 $nextPair
+                if ($script:comparisonStopped) { break }
+                Invoke-DevelopmentPanel Reuse 64 86400 $nextPair
+                if ($script:comparisonStopped) { break }
+                if ($nextPair -eq 0 -and $script:firstPairDeliveries -eq 0) {
+                    Write-Host 'Zero deliveries in both comparisons. Retaining these results and stopping.'
+                    $script:comparisonStopped = $true
+                    break
+                }
+                $pairSeconds = [math]::Max($pairSeconds, ($wholeRun.Elapsed.TotalSeconds - $begin))
+                $nextPair++
+                Write-Host "Scored $($nextPair * 64) groups per comparison. Longest paired batch $([math]::Round($pairSeconds / 3600, 2)) h."
             }
-            foreach ($i in 0..5) { Invoke-DevelopmentPanel certificate-dev-v1 3 2400 $i stress }
-            [void](Invoke-Stage -Id 'DevelopmentSources' -Name 'Acquire and verify public transfer datasets' -Exe $py `
-                -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Estimate 1800 `
-                -Artifact (Join-Path $DatasetRoot 'datasets.json'))
-            Invoke-DevelopmentPanel B04-scifact 300 43200
-            Invoke-DevelopmentPanel B04-nfcorpus 323 43200
-            Invoke-DevelopmentPanel B04-fiqa 648 86400
-            Invoke-DevelopmentPanel B05-MuSiQue 100 43200
-            Invoke-DevelopmentPanel B05 86 43200
-            foreach ($i in 0..3) { Invoke-DevelopmentPanel B08a-Software 14 86400 $i }
-            foreach ($i in 0..2) { Invoke-DevelopmentPanel B08a-Legal 5 86400 $i }
-            Invoke-DevelopmentPanel B08b 1 86400
-            foreach ($card in 'B09','B10','B11') {
-                foreach ($i in 0..2) { Invoke-DevelopmentPanel $card 128 86400 $i }
+            if ($script:comparisonStopped -and $nextPair -eq 0) {
+                Write-Host 'Initial comparisons did not finish. Saving available evidence now.'
+            } else {
+                Invoke-DevelopmentPanel Calibration 512 21600
+                foreach ($unit in 'core','gate','depth','admission','refresh','drift','policies','corpus') {
+                    Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
+                }
+                foreach ($i in 0..5) { Invoke-DevelopmentPanel certificate-dev-v1 3 2400 $i stress }
+                [void](Invoke-Stage -Id 'DevelopmentSources' -Name 'Acquire and verify public transfer datasets' -Exe $py `
+                    -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Estimate 1800 `
+                    -Artifact (Join-Path $DatasetRoot 'datasets.json'))
+                Invoke-DevelopmentPanel B04-scifact 300 43200
+                Invoke-DevelopmentPanel B04-nfcorpus 323 43200
+                Invoke-DevelopmentPanel B04-fiqa 648 86400
+                Invoke-DevelopmentPanel B05-MuSiQue 100 43200
+                Invoke-DevelopmentPanel B05 86 43200
+                foreach ($card in 'B09','B10','B11') { Invoke-DevelopmentPanel $card 128 86400 0 }
+                Invoke-DevelopmentPanel B08a-Software 14 86400 0
+                Invoke-DevelopmentPanel B08a-Legal 5 86400 0
+                Invoke-DevelopmentPanel B08b 1 86400
+                foreach ($i in 1..2) {
+                    foreach ($card in 'B09','B10','B11') { Invoke-DevelopmentPanel $card 128 86400 $i }
+                    Invoke-DevelopmentPanel B08a-Software 14 86400 $i
+                    Invoke-DevelopmentPanel B08a-Legal 5 86400 $i
+                }
+                Invoke-DevelopmentPanel B08a-Software 14 86400 3
+                while (-not $script:comparisonStopped -and $nextPair -lt 16 -and
+                       $wholeRun.Elapsed.TotalSeconds + 1.25 * $pairSeconds -lt $workStop) {
+                    Invoke-DevelopmentPanel B07 64 43200 $nextPair
+                    if ($script:comparisonStopped) { break }
+                    Invoke-DevelopmentPanel Reuse 64 86400 $nextPair
+                    $nextPair++
+                }
+                if (-not $script:comparisonStopped -and $nextPair -lt 16) {
+                    foreach ($skipped in $nextPair..15) {
+                        foreach ($card in 'B07','Reuse') {
+                            Receipt "Dev-$card-$skipped" 'Additional matched groups' 'deferred' 'insufficient time for another pair' @() 0 $null
+                        }
+                    }
+                }
             }
         }
     }
@@ -854,9 +966,13 @@ try {
         -Arguments $reportArgs -Missing $reportMissing -Estimate $reportEstimate -Artifact (Join-Path $reportPath 'summary.json'))
     Write-Host "Benchmark run recorded in $run"
     if ($PublicOnly) {
-        & $py -B -m prima_act.benchmarks.public_results $run
-        if ($LASTEXITCODE -ne 0) { exit 1 }
-        Write-Host "Exploratory benchmark complete. Report: $reportPath\summary.json"
+        $exportCode = Export-PublicRun
+        if ($exportCode -ne 0) { exit $exportCode }
+        if (Test-Path -LiteralPath "$run.limited.zip") {
+            Write-Host "Time-limited benchmark saved. Check $run\completion.json for coverage."
+        } else {
+            Write-Host "Exploratory benchmark complete. Report: $reportPath\summary.json"
+        }
         exit 0
     }
     if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
@@ -865,7 +981,7 @@ try {
         (Test-Path -LiteralPath (Join-Path $run 'matrix.json')) -and
         -not (Test-Path -LiteralPath (Join-Path $run 'completion.json'))) {
         $_.Exception.Message | Set-Content -LiteralPath (Join-Path $logs 'launcher-error.log') -Encoding UTF8
-        & $py -B -m prima_act.benchmarks.public_results $run
+        [void](Export-PublicRun)
     }
     throw
 } finally {

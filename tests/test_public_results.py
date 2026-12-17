@@ -5,10 +5,21 @@ import pytest
 
 from prima_act.benchmarks.data import file_hash, source, write_json
 from prima_act.benchmarks.public_results import CORE, COUNTS, EXPECTED, REUSE, export, verify_run
-from prima_act.benchmarks.quick_work import DevelopmentDesign, expanded_specs
+from prima_act.benchmarks.quick_work import DevelopmentDesign, expanded_specs, public_timing
 from prima_act.benchmarks.report import campaign_report, read
 from prima_act.benchmarks.research_archive import import_archive
 from prima_act.wire import encode
+
+
+def test_public_schedule_is_fixed_from_successful_development_measurements():
+    draft = dict(primary_deadline_ns=8_000_000_000, warm_offer_interval_ns=10_000_000_000,
+                 service_rate=1, selected_fixed="fixed32", results={"fixed32": {"successful": 3}})
+    delivery = dict(passed=True, successes=dict(fixed32=1, independent=2), p90_ns=40_000_000_000, reader_output_cap=96)
+    assert public_timing(draft, delivery) == (80_000_000_000, 0.025)
+    with pytest.raises(ValueError, match="delivery check"):
+        public_timing(draft, delivery | {"successes": dict(fixed32=0, independent=2)})
+    with pytest.raises(ValueError, match="zero pilot"):
+        public_timing(draft | {"results": {"fixed32": {"successful": 0}}}, delivery)
 
 
 def test_expanded_method_exhibit(tmp_path):
@@ -64,6 +75,9 @@ def sample(tmp_path):
             record[key] = count
         if stage == "B02":
             record["selected_fixed"] = design.fixed
+            record["results"] = {design.fixed: dict(successful=5)}
+        if stage == "Delivery-Check":
+            record.update(passed=True, reader_output_cap=96, successes=dict(fixed32=2, independent=1), p90_ns=3_000_000_000)
         if stage.startswith("Dev-B04"):
             record["timed_queries"] = record["queries"]
         if stage.startswith("Dev-B08"):
@@ -130,3 +144,19 @@ def test_missing_or_changed_evidence_is_never_complete(sample):
     assert "exhibit changed" in read(run / "completion.json")["reason"]
     with ZipFile(run.with_suffix(".incomplete.zip")) as saved:
         assert f"{run.name}/matrix.json" in saved.namelist()
+
+
+def test_time_limited_run_requires_matching_groups_and_labels_archive(sample):
+    run, rows = sample
+    by_stage = {row["id"]: row for row in rows}
+    skipped = set(CORE["B07"][1:] + REUSE[1:])
+    for stage in skipped:
+        by_stage[stage] = dict(id=stage, status="deferred", reason="insufficient time for another pair")
+    with pytest.raises(ValueError, match="populations differ"):
+        verify_run(run, [r if r["id"] == "Dev-B07-1" else by_stage[r["id"]] for r in rows])
+    (run / "matrix.json").write_bytes(encode(list(by_stage.values())))
+    assert export(run)
+    completion = read(run / "completion.json")
+    assert completion["status"] == "limited" and completion["paired_groups"] == 64
+    assert set(completion["unfinished"]) == skipped
+    assert run.with_suffix(".limited.zip.sha256").is_file()

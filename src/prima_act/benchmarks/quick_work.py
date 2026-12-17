@@ -15,7 +15,7 @@ from .components import BEIR_PROFILES, audit_controlled_correction, correction_p
 from .correction_io import open_correction_import
 from .data import file_hash, write_json
 from .models import record_stage_resources
-from .pilot import SEEDS, model_check, pilot, select_units, wiki_labels
+from .pilot import PUBLIC_OUTPUT_CAP, SEEDS, model_check, pilot, select_units, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot
 from .quick_plan import SEED, V2
 from .registration import calibration
@@ -26,6 +26,16 @@ from .serve import ARMS, LIMITS, Serving
 
 
 PURPOSE = "development_only"
+
+
+def public_timing(draft, delivery):
+    """Fix one development schedule before comparing arms. Never tune it on scored comparisons."""
+    require(delivery["passed"] and delivery["reader_output_cap"] == PUBLIC_OUTPUT_CAP and
+            all(delivery["successes"][name] > 0 for name in ("fixed32", "independent")),
+            "missing successful public delivery check")
+    require(draft["results"][draft["selected_fixed"]]["successful"] > 0, "zero pilot successes")
+    reference = max(NS, draft["primary_deadline_ns"], draft["warm_offer_interval_ns"], delivery["p90_ns"])
+    return 2 * reference, min(draft["service_rate"], NS / reference)
 
 
 @dataclass(frozen=True)
@@ -231,7 +241,9 @@ def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alterna
         require((previous_grid / "grid.json").read_bytes() == encode(specs), "secondary retry has different grid inputs")
     seal(out, "grid.json", specs)
     captured = []
-    for spec in specs:
+    for ordinal, spec in enumerate(specs, 1):
+        if spec.get("development", {}).get("expanded_public"):
+            print(f"Progress {ordinal}/{len(specs)} {spec['key']}", flush=True)
         path = out / spec["key"]
         records = corpus_for(spec)
         previous = previous_grid / spec["key"] if previous_grid else None
@@ -285,6 +297,7 @@ def run_matched(args, design, serving):
         spec["corpus_sha256"] = base_hash if corpus is records else digest(encode(corpus))
         spec["development"] = design.settings()
         if expanded:
+            spec["reader_output_cap"] = serving.output_cap
             repeats = list(SEEDS) if args.card in ("B07", "Reuse") else [SEEDS[args.index]]
             spec["development"].update(expanded_public=True, seeds=repeats)
         if args.profile == V2:
@@ -297,7 +310,9 @@ def run_matched(args, design, serving):
         if alternate_serving is None:
             args.workers.pop_all().close()
             worker = args.workers.enter_context(serving_worker(args, args.alternate_models))
-            alternate_serving = Serving(worker, serving.native)
+            alternate_serving = Serving(worker, serving.native, output_cap=serving.output_cap)
+            if expanded and getattr(args, "public_vm", False):
+                model_check(args.development / "baseline", args.out / "alternate-warmup", alternate_serving)
         return alternate_serving
 
     @cache
@@ -312,6 +327,11 @@ def run_matched(args, design, serving):
                              lambda spec: cell_labels(spec, labels()), serving, start_alternate=start_alternate,
                              previous_grid=args.previous_grid)
     result = dict(purpose=PURPOSE, cells=summaries, alternate=alternate)
+    if expanded and args.card in ("B07", "Reuse"):
+        result["deliveries"] = sum(c["successes"] for c in summaries)
+        result["offered"] = sum(c["offered"] for c in summaries)
+        write_json(args.out / "delivery-counts.json", {key: result[key] for key in ("deliveries", "offered")})
+        print(f"Strict deliveries {result['deliveries']}/{result['offered']}", flush=True)
     if alternate_serving:
         result["alternate_model"] = alternate_serving.worker.provenance
     if args.card == "B10":
@@ -349,6 +369,7 @@ def main():
     for name in ("out", "development", "library", "alternate-models", "model-check", "pilot", "preflight"):
         parser.add_argument("--" + name, type=Path, required=name == "out")
     parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--public-vm", action="store_true")
     parser.add_argument("--index", type=int, default=0)
     parser.add_argument("--stage-seconds", type=float, default=0)
     parser.add_argument("--natural-mode", choices=("accelerated", "natural"), default="accelerated")
@@ -374,6 +395,9 @@ def main():
     parser.add_argument("--previous-grid", type=Path, help="rescore prior intact seals and time only missing secondary cells")
     add_worker_arguments(parser)
     args = parser.parse_args()
+    if args.public_vm and (not args.preflight or not read(args.preflight).get("expanded_public")
+                           or args.profile != V2 or not args.pilot):
+        parser.error("VM panels require the public development plan and pilot")
     if args.development_sha256:
         require(args.development and file_hash(args.development / "manifest.json") == args.development_sha256,
                 "development manifest differs from its qualification pin")
@@ -439,7 +463,8 @@ def main():
         else:
             # The drift arms deliberately lack serving-v2 and audit uncached canonical setup.
             cache = args.embedding_cache if args.profile == V2 and args.certificate_unit != "drift" else None
-            serving = Serving(worker, Native(args.library), embedding_cache=cache)
+            serving = Serving(worker, Native(args.library), embedding_cache=cache,
+                              output_cap=PUBLIC_OUTPUT_CAP if args.public_vm else 48)
             if args.card == "Model":
                 result = model_check(args.development / "baseline", args.out, serving, cpu_readiness=args.cpu_readiness)
             elif args.card == "B02":
@@ -468,9 +493,16 @@ def main():
                             and anchor["primary_deadline_ns"] == 59_041_512_225 and anchor["service_rate"] > 0,
                             "invalid committed Run 2 reference schedule")
                 manifest = args.development / "manifest.json"
+                deadline = max(2 * NS, anchor.get("primary_deadline_ns") or round(1.5 * seconds * NS))
+                rate = anchor.get("service_rate") or 1 / max(0.2, seconds)
+                if args.public_vm:
+                    delivery = read(args.model_check.parent / "delivery.json")
+                    deadline, rate = public_timing(draft, delivery)
+                    seconds = delivery["p90_ns"] / NS
+                    # Each panel has a new worker. Pay model loading before opening the timed queue.
+                    model_check(args.development / "baseline", args.out.with_name(args.out.name + "-warmup"), serving)
                 design = DevelopmentDesign(anchor.get("selected_fixed", "full100"),
-                                           max(2 * NS, anchor.get("primary_deadline_ns") or round(1.5 * seconds * NS)),
-                                           anchor.get("service_rate") or 1 / max(0.2, seconds), worker.provenance,
+                                           deadline, rate, worker.provenance,
                                            file_hash(manifest) if manifest.is_file() else None,
                                            dict(source="historical_schedule" if args.historical_schedule else
                                                 "development_pilot" if draft else "callback_fallback",

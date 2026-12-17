@@ -7,7 +7,7 @@ from shutil import disk_usage
 from ..wire import require
 from .data import file_hash
 from .paired_design import NINE_ARMS
-from .pilot import SEEDS
+from .pilot import PUBLIC_OUTPUT_CAP, SEEDS
 from .quick_process import atomic_json
 from .report import audit_stage_artifacts, read
 from .research_archive import write_archive
@@ -31,7 +31,7 @@ CORE = {
 CERT = "Dev-certificate-dev-v1-"
 REUSE = blocks("Dev-Reuse", 16)
 EXTRA = {"Development", "DevelopmentSources", "Dev-Calibration", "ModelCheck", "Models-Alternate", "Report",
-         *REUSE,
+         "Delivery-Check", *REUSE,
          *(CERT + unit for unit in ("core", "gate", "depth", "admission", "refresh", "drift", "policies", "corpus")),
          *blocks(CERT + "stress", 6)}
 EXPECTED = EXTRA.union(*CORE.values())
@@ -47,7 +47,13 @@ def verify_grids(artifacts):
     primary_groups = None
     for card in ("B07", "Reuse", "B09", "B10", "B11"):
         counts = defaultdict(Counter)
-        for stage in (REUSE if card == "Reuse" else CORE[card]):
+        planned = REUSE if card == "Reuse" else CORE[card]
+        stages = [s for s in planned if s in artifacts]
+        if not stages:
+            require(card not in ("B07", "Reuse"), "missing main comparison")
+            continue
+        require(stages == planned[:len(stages)], f"{card} has missing intermediate shards")
+        for stage in stages:
             result = read(artifacts[stage])
             grid = read(artifacts[stage].parent / "grid.json")
             cells = result["cells"]
@@ -73,8 +79,10 @@ def verify_grids(artifacts):
         else:
             require(len(arms) == (18 if card == "B09" else 11), f"incomplete {card} controls")
         groups = next(iter(counts.values()))
-        require(len(groups) == (1024 if card in ("B07", "Reuse") else 128) and set(groups.values()) == {1}
-                and set(counts) == {(seed, arm) for seed in SEEDS for arm in arms}
+        primary = card in ("B07", "Reuse")
+        seeds = SEEDS if primary else SEEDS[:len(stages)]
+        require(len(groups) == (64 * len(stages) if primary else 128) and set(groups.values()) == {1}
+                and set(counts) == {(seed, arm) for seed in seeds for arm in arms}
                 and all(group == groups for group in counts.values()), f"{card} group or repeat coverage differs")
         if card == "B07":
             primary_groups = groups
@@ -88,11 +96,29 @@ def verify_run(run, rows):
     artifacts = audit_stage_artifacts(run, rows)
     complete = {r["id"] for r in rows if r["status"] == "complete/audited" and r["id"] in artifacts}
     missing = EXPECTED - complete
-    require(not missing, "missing or unfinished stages: " + ", ".join(sorted(missing)))
-    require(all(r["status"] in ("complete/audited", "deferred") for r in rows), "unfinished setup or run stage")
+    # Only a documented budget stop can yield a limited archive. An arbitrary
+    # missing receipt, failed stage or unpaired main comparison is an error.
+    stopped = {r["id"] for r in rows if (r["status"], r.get("reason")) in {
+        ("deferred", "insufficient time for another pair"), ("blocked", "campaign wall budget exhausted"),
+        ("partial", "deadline")}}
+    allowed = {s for s in stopped if s.startswith("Dev-") or s == "DevelopmentSources"}
+    require(missing <= allowed, "missing or unfinished stages: " + ", ".join(sorted(missing)))
+    require(all(r["status"] in ("complete/audited", "deferred") or r["id"] in allowed for r in rows),
+            "unfinished setup or run stage")
+    artifacts = {key: path for key, path in artifacts.items() if key in complete}
+    pilot = read(artifacts["B02"])
+    delivery = read(artifacts["Delivery-Check"])
+    require(delivery["passed"] and delivery["reader_output_cap"] == PUBLIC_OUTPUT_CAP
+            and all(delivery["successes"][k] > 0 for k in ("fixed32", "independent")),
+            "delivery preflight did not pass")
+    require(pilot["distinct_units"] == (16 if delivery["p90_ns"] > 30e9 else 32 if delivery["p90_ns"] > 8e9 else 128),
+            "VM pilot size differs from measured delivery time")
+    require(pilot["results"][pilot["selected_fixed"]]["successful"] > 0, "pilot did not deliver")
     for name, (field, count) in COUNTS.items():
+        if name in missing or name == "B02":
+            continue
         require(read(artifacts[name])[field] == count, f"{name} expected {count} {field}")
-    for name in EXPECTED:
+    for name in EXPECTED - missing:
         if not name.startswith("Dev-"):
             continue
         result = read(artifacts[name])
@@ -102,8 +128,10 @@ def verify_run(run, rows):
         if name.startswith("Dev-B04-"):
             require(result["timed_queries"] == result["queries"], f"{name} timing incomplete")
     for card, size in (("B08a-Software", 560), ("B08a-Legal", 501), ("B08b", 413)):
-        ids = [key for stage in CORE[card] for key in read(artifacts[stage])["ids"]]
-        require(len(set(ids)) == len(ids) == size, f"{card} repeated or missing questions")
+        stages = [stage for stage in CORE[card] if stage in complete]
+        ids = [key for stage in stages for key in read(artifacts[stage])["ids"]]
+        require(len(set(ids)) == len(ids) == sum(COUNTS[s][1] for s in stages) <= size,
+                f"{card} repeated or missing questions")
     verify_grids(artifacts)
     report = read(artifacts["Report"])
     require(report["scope"] == "exploratory_development" and report["independent_review"] is False,
@@ -113,21 +141,25 @@ def verify_run(run, rows):
     for name, pin in report["exhibit_sha256"].items():
         require(Path(name).name == name and file_hash(run / "report/exhibits" / name) == pin,
                 f"report exhibit changed: {name}")
+    return sorted(missing)
 
 
 def export(run):
     run = run.resolve()
     rows = read(run / "matrix.json")
-    problem = None
+    problem, missing = None, []
     try:
-        verify_run(run, rows)
+        missing = verify_run(run, rows)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         problem = str(exc)
-    status = "complete" if problem is None else "incomplete"
-    destination = run.with_name(run.name + (".zip" if problem is None else ".incomplete.zip"))
+    status = "incomplete" if problem is not None else "limited" if missing else "complete"
+    destination = run.with_name(run.name + (".zip" if status == "complete" else f".{status}.zip"))
     require(not destination.exists(), f"archive already exists: {destination}")
+    done = {row["id"] for row in rows if row["status"] == "complete/audited"}
     atomic_json(run / "completion.json", dict(status=status, scope="exploratory_development", independent_review=False,
-                                              categories=CORE, reason=problem))
+                                              categories=CORE, unfinished=sorted(EXPECTED - done),
+                                              paired_groups=64 * sum(a in done and b in done for a, b in zip(CORE["B07"], REUSE)),
+                                              reason=problem))
     files = {}
     for directory, dirs, names in run.walk(on_error=raise_walk_error):
         if directory == run / "fixtures":

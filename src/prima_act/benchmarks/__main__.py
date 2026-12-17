@@ -27,7 +27,7 @@ from .paired_study import (audit_study, initialize_execution, run_study, study_g
                            supervise_study, verify_execution)
 from .natural import natural_panel
 from .natural_review import REVIEW_MANIFEST, replay_settings_sha256, verify_study_natural
-from .pilot import model_check, pilot, wiki_labels
+from .pilot import PUBLIC_OUTPUT_CAP, delivery_check, model_check, pilot, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot, import_pilot
 from .provision import acquire_alternate, acquire_models
 from .races import run_races
@@ -362,6 +362,7 @@ def parse_operation(argv=None):
     race.add_argument("--out", type=Path, required=True)
     race.add_argument("--stress-offers", type=int, default=2048)
     experiment = with_model(commands, "pilot", "measure B02 on development lineages")
+    experiment.add_argument("--public-vm", action="store_true")
     experiment.add_argument("--cold-only", action="store_true", help="stop after the audited cold memory block")
     experiment.add_argument("--prepared", type=Path, required=True)
     experiment.add_argument("--count", type=int, default=128)
@@ -377,6 +378,7 @@ def parse_operation(argv=None):
     pilot_import.add_argument("--models", type=Path, required=True)
     pilot_import.add_argument("--device", choices=("cpu", "cuda"), required=True)
     model_test = with_model(commands, "check-models", "exercise all pinned worker callbacks on real development data")
+    model_test.add_argument("--public-vm", action="store_true")
     model_test.add_argument("--prepared", type=Path, required=True)
     beir = with_model(commands, "beir", "run B04 official BEIR retrieval judgments")
     beir.add_argument("--name", choices=("scifact", "nfcorpus", "fiqa"), required=True)
@@ -615,6 +617,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                     if args.command == "paired-study":
                         registration = read_json(args.registration.read_bytes())
                         serving = Serving(worker, native, output_cap=registration["reader_output_cap"])
+                    elif getattr(args, "public_vm", False):
+                        serving = Serving(worker, native, output_cap=PUBLIC_OUTPUT_CAP)
                     else:
                         serving = Serving(worker, native)
                     if args.command == "pilot":
@@ -623,6 +627,8 @@ def main(*, paired_session=None, paired_anchor_head=None):
                         result = pilot(args.prepared, args.out, serving, count=args.count, cold_only=args.cold_only)
                     elif args.command == "check-models":
                         result = model_check(args.prepared, args.out, serving)
+                        if args.public_vm:
+                            delivery_check(args.prepared, args.out, serving)
                     elif args.command == "hotpot":
                         registration = read_json(args.registration.read_bytes())
                         require(registration["model"] == worker.provenance, "HotpotQA model differs from the frozen campaign")

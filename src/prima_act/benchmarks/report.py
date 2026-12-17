@@ -411,7 +411,11 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
     pilot = run / "B02"
     pilot_complete = expected.get("B02-Audit", {}).get("status") == "complete/audited"
     if pilot_complete or ((pilot / "inputs").is_dir() and (pilot / "pilot-plan.json").is_file()):
-        progress = audit_pilot(pilot / "inputs", pilot, require_full=pilot_complete)
+        public_vm = summary.get("scope") == "exploratory_development" and read(pilot / "pilot-plan.json").get("public_vm")
+        progress = audit_pilot(pilot / "inputs", pilot, require_full=pilot_complete and not public_vm)
+        if public_vm and pilot_complete:
+            require(progress["status"] == "complete/audited" and progress["distinct_units"] in (16, 32, 128),
+                    "VM pilot did not replay completely")
         summary["tables"]["pilot_cells"] = progress.pop("cells")
         summary["tables"]["pilot_progress"] = [progress]
     calibration = run / "Calibration"
