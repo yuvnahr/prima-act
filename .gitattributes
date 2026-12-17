@@ -8,6 +8,7 @@ src/prima_act/assets/tokenizer.json -diff
 benchmark-results/** -text
 benchmark-readiness/** -text whitespace=cr-at-eol
 datasets/exposure.json -text whitespace=cr-at-eol
+configs/public-development-*.json -text
 configs/final-development-v1.json text eol=lf
 configs/final-packing-v1.json text eol=lf
 configs/shared-family-simulation-v3.json text eol=lf

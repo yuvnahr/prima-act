@@ -367,6 +367,28 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
     figures = out / "exhibits"
     figures.mkdir()
     summary = dict(benchmarks={key: row["status"] for key, row in expected.items()}, tables={}, primary=None)
+    if "B06-Controlled" in expected or any(key.startswith("Dev-") for key in expected):
+        summary.update(scope="exploratory_development", independent_review=False,
+                       deferred=[key for key, row in expected.items() if row["status"] == "deferred"])
+        panels, comparisons = [], []
+        for stage, path in artifacts.items():
+            if not stage.startswith("Dev-") or expected[stage]["status"] != "complete/audited":
+                continue
+            panel = read(path)
+            require(panel.get("purpose") == "development_only", "wrong scope for development receipt")
+            row = dict(stage=stage, receipt=expected[stage]["artifact"], seconds=panel["elapsed_seconds"])
+            for key in ("queries", "offered", "groups", "harms", "strict_labeled", "split", "corpus",
+                        "metrics", "integrity", "toggle_effects", "retrieval_retry_interaction"):
+                if key in panel:
+                    value = panel[key]
+                    row[key] = encode(value).decode() if isinstance(value, (dict, list)) else value
+            panels.append(row)
+            for cell in panel.get("cells", []):
+                comparisons.append(dict(stage=stage, cell=cell["key"], block=cell["block"]) | cell["load"])
+        if panels:
+            summary["tables"]["development_panels"] = panels
+        if comparisons:
+            summary["tables"]["development_cells"] = comparisons
     design = read(registration) if registration else {}
     if design:
         summary["registration_sha256"] = file_hash(registration)

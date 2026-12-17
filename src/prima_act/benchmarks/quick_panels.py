@@ -258,7 +258,7 @@ def run_panel(args, worker, serving, design):
                                   matched=pilot.get("selected_fixed", "full100"),
                                   live_stride=1 if live_all else stride or len(queries),
                                   profile=profile)
-        result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split,
+        result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split, metrics=receipt["fixtures"],
                       source_sha256=source_sha, query_ids=list(queries), skipped_training_groups=skip_groups,
                       requested_training_groups=count)
         if dense:

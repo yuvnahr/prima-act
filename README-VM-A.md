@@ -1,6 +1,6 @@
 # Machine A | One Google Cloud VM
 
-**Exploratory paper results only.** Runs the fixture checks, development pilot, release race tests and controlled corrections. Protected final measurements and reviewed cases are deferred.
+**Exploratory paper results only.** Includes paired comparisons, retrieval, QA, calibration, corrections, load, ablation, robustness and certificate tests. Independent sign-off, protected final measurements, LongMemEval and reviewed natural edits remain deferred.
 
 ## 0. Open Windows PowerShell 5.1 x64 as Administrator | 30 sec
 
@@ -26,13 +26,13 @@ Restart-Computer
 
 Setup reports go to `C:\prima-act\runs\bootstrap\<run-id>\readiness.json` and `inputs.json`.
 
-## 2. Start the public benchmark | Roughly 6-8 hours after setup
+## 2. Start the expanded benchmark | Allow about 3-4 days after setup
 
 ~~~powershell
 .\Run-Benchmarks.ps1 -Device cuda -PublicOnly
 ~~~
 
-Disconnect RDP without signing out. Leave the VM running. The estimate uses the script's stage times and may increase after the GPU probe.
+Disconnect RDP without signing out. Leave the VM running. This estimate uses the script's stage budgets. Actual L4 runtime is unmeasured.
 
 ## 3. Wait for `Exploratory benchmark complete`
 
@@ -41,8 +41,11 @@ Disconnect RDP without signing out. Leave the VM running. The estimate uses the 
 | Stage status and times | `C:\prima-act\runs\benchmarks\<run-id>\matrix.json` |
 | VM hardware | `C:\prima-act\runs\benchmarks\<run-id>\hardware.json` |
 | Stage logs | `C:\prima-act\runs\benchmarks\<run-id>\logs\` |
-| Pilot and primary forecast after the model probe | `C:\prima-act\runs\benchmarks\<run-id>\forecast.json` |
+| Pilot forecast after the model probe | `C:\prima-act\runs\benchmarks\<run-id>\forecast.json` |
+| Dataset inventory | `C:\prima-act\datasets\datasets.json` |
 | Pilot results | `C:\prima-act\runs\benchmarks\<run-id>\B02\pilot.json` |
 | Controlled corrections | `C:\prima-act\runs\benchmarks\<run-id>\B06\receipt.json` |
-| Tables | `C:\prima-act\runs\benchmarks\<run-id>\report\exhibits\` |
+| Development results | `C:\prima-act\runs\benchmarks\<run-id>\Dev-<stage>\quick-receipt.json` |
+| Stage results table | `C:\prima-act\runs\benchmarks\<run-id>\report\exhibits\development_panels.csv` |
+| Per-arm results table | `C:\prima-act\runs\benchmarks\<run-id>\report\exhibits\development_cells.csv` |
 | Report summary | `C:\prima-act\runs\benchmarks\<run-id>\report\summary.json` |

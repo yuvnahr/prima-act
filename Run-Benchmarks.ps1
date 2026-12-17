@@ -514,7 +514,7 @@ try {
                 $inferenceOk = Invoke-Stage -Id 'Models' -Name 'Acquire or reuse pinned model files' -Exe $py `
                     -Arguments ($bench + @('models', '--root', $modelCache, '--device', $Device)) -Estimate 1800 -Artifact $models
                 if ($inferenceOk) {
-                    if (-not $PublicOnly -and -not $AlternateModels) {
+                    if (-not $AlternateModels) {
                         $defaultAlternate = Join-Path $modelCache "models-$Device-alternate.json"
                         if (-not (Test-Path -LiteralPath $Registration -PathType Leaf)) {
                             $alternateOk = Invoke-Stage -Id 'Models-Alternate' -Name 'Acquire or reuse the pinned B11 reader' -Exe $py `
@@ -670,9 +670,15 @@ try {
             $correctionArgs += @('--count', '128')
             $coverage = ''
         }
-        [void](Invoke-Stage -Id $correctionId -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+        $correctionOk = Invoke-Stage -Id $correctionId -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
             -Datasets $dataLabel -Missing $missingCorrection -Estimate 10800 -Partial $coverage `
-            -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json'))
+            -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json')
+        if ($PublicOnly -and $correctionOk) {
+            $audit = 'import sys; from pathlib import Path; from prima_act.benchmarks.components import audit_controlled_correction; print(audit_controlled_correction(Path(sys.argv[1]), Path(sys.argv[2]), 128)["cases"])'
+            [void](Invoke-Stage -Id 'Controlled-Audit' -Name 'Replay all controlled decisions' -Exe $py `
+                -Arguments @('-c', $audit, $prepared, $correctionPath) -Estimate 90 `
+                -Artifact (Join-Path $logs 'Controlled-Audit.stdout.log'))
+        }
     }
     if (-not $FixturesOnly -and -not $PublicOnly) {
         $primaryPath = Join-Path $run 'B07'
@@ -742,9 +748,70 @@ try {
             Receipt 'B12' 'Natural edit trace replication' 'planned' 'needs an independent B12 review import and its trusted digest' @() 0 ''
         }
     }
+    if ($PublicOnly -and $pilotOk -and $raceOk) {
+        # Use the existing development panels. Keep them outside the protected study directories.
+        $dev = Join-Path $run 'development'
+        $preflight = Join-Path $run 'development-inputs.json'
+        $review = Join-Path $root 'configs/public-development-review.json'
+        $reviewPin = 'ff042192ff34dfea520fa2b7217bfb113a9a470acb60c0434878e2923d50fe45'
+        $registrationPath = Join-Path $DatasetRoot 'registration.json'
+        $state = [ordered]@{
+            data = $DatasetRoot
+            panels = Join-Path $root 'configs/public-development-panels.json'
+            development_approval = $review
+            development_approval_sha256 = $reviewPin
+            development_use_journal = Join-Path $DatasetRoot 'development-use'
+            locked_public_campaign = Test-Path -LiteralPath $registrationPath
+        }
+        [IO.File]::WriteAllText($preflight, ($state | ConvertTo-Json))
+        $devReady = Invoke-Stage -Id 'Development' -Name 'Partition exposed development examples' -Exe $py `
+            -Arguments @('-m', 'prima_act.benchmarks.quick_panels', 'prepare', $prepared, $dev, '--development-v2') `
+            -Estimate 90 -Artifact (Join-Path $dev 'manifest.json')
+
+        function Invoke-DevelopmentPanel {
+            param([string]$Card, [int]$Count, [int]$Seconds, [int]$Index = 0, [string]$Unit)
+            $id = "Dev-$Card"
+            if ($Unit) { $id += "-$Unit" }
+            if ($Index) { $id += "-$Index" }
+            $folder = Join-Path $run $id
+            $panelArgs = @('-m', 'prima_act.benchmarks.quick_work', $Card, '--out', $folder,
+                '--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native,
+                '--development', $dev, '--preflight', $preflight, '--profile', 'development-v2',
+                '--model-check', (Join-Path $checkPath 'receipt.json'), '--pilot', (Join-Path $pilot 'pilot.json'),
+                '--index', "$Index", '--count', "$Count", '--stage-seconds', "$Seconds")
+            if ($Unit) { $panelArgs += @('--certificate-unit', $Unit) }
+            if ($Card -eq 'B11' -and $AlternateModels) { $panelArgs += @('--alternate-models', $AlternateModels) }
+            if ($Card -in @('B05','B08a-Software','B08a-Legal')) { $panelArgs += @('--development-approval-sha256', $reviewPin) }
+            [void](Invoke-Stage -Id $id -Name "Exploratory $Card $Unit" -Exe $py -Gpu $gpu -Hardware $modelHardware `
+                -Arguments $panelArgs -Estimate $Seconds -Artifact (Join-Path $folder 'quick-receipt.json'))
+        }
+
+        if ($devReady) {
+            Invoke-DevelopmentPanel Calibration 32 5400
+            # Cover all 64 comparison groups in disjoint blocks with alternating arm order.
+            foreach ($i in 0..3) { Invoke-DevelopmentPanel B07 16 3600 $i }
+            foreach ($unit in 'core','gate','depth','admission','refresh','drift','policies','corpus') {
+                Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
+            }
+            foreach ($i in 0..5) { Invoke-DevelopmentPanel certificate-dev-v1 3 2400 $i stress }
+            [void](Invoke-Stage -Id 'DevelopmentSources' -Name 'Acquire and verify public transfer datasets' -Exe $py `
+                -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Estimate 1800 `
+                -Artifact (Join-Path $DatasetRoot 'datasets.json'))
+            Invoke-DevelopmentPanel B04-scifact 300 7200
+            Invoke-DevelopmentPanel B04-nfcorpus 323 7200
+            Invoke-DevelopmentPanel B04-fiqa 648 7200
+            Invoke-DevelopmentPanel B05-MuSiQue 100 10800
+            Invoke-DevelopmentPanel B05 86 14400
+            Invoke-DevelopmentPanel B08a-Software 2 14400
+            Invoke-DevelopmentPanel B08a-Legal 1 14400
+            foreach ($i in 0..2) { Invoke-DevelopmentPanel B09 20 12000 $i }
+            Invoke-DevelopmentPanel B10 64 36000
+            Invoke-DevelopmentPanel B11 64 36000
+        }
+    }
     $reportPath = Join-Path $run 'report'
     $reportArgs = $bench + @('report', '--run', $run, '--out', $reportPath)
-    $reportEstimate = 15
+    $reportEstimate = if ($PublicOnly) { 600 } else { 15 }
     if (Test-Path -LiteralPath (Join-Path $run 'B07/receipt.json') -PathType Leaf) {
         $reportArgs += @('--primary-inputs', $prepared)
         $reportEstimate = [math]::Max($reportEstimate, [math]::Ceiling($signed.expected.primary_demands / 10))

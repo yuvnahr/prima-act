@@ -1497,6 +1497,28 @@ def test_interrupted_registered_primary_reports_paired_bounds_from_public_termin
     assert result["strict_yield_delta_bounds"] == pytest.approx([-1 / 3, 2 / 3])
 
 
+def test_public_report_separates_development_comparisons_from_deferred_primary(tmp_path):
+    data = tmp_path / "Dev-B07"
+    data.mkdir()
+    receipt = data / "quick-receipt.json"
+    load = dict(arm="C", offered=16, successes=7, seed=17)
+    write_json(receipt, dict(purpose="development_only", elapsed_seconds=30,
+                             cells=[dict(key="000-C", block="000", load=load)]))
+    write_json(tmp_path / "matrix.json", [
+        dict(id="B07", status="deferred"),
+        dict(id="Dev-B07", status="complete/audited", artifact_scope="run",
+             artifact="Dev-B07/quick-receipt.json", sha256=file_hash(receipt)),
+    ])
+    report = tmp_path / "report"
+    campaign_report(tmp_path, report)
+    summary = json.loads((report / "summary.json").read_bytes())
+    assert summary["primary"] is None and summary["deferred"] == ["B07"]
+    assert summary["scope"] == "exploratory_development" and not summary["independent_review"]
+    assert summary["tables"]["development_cells"] == [dict(stage="Dev-B07", cell="000-C", block="000", **load)]
+    assert (report / "exhibits/development_panels.csv").is_file()
+    assert (report / "exhibits/development_cells.csv").is_file()
+
+
 def test_report_rechecks_portable_stage_artifacts_and_worker_times(tmp_path):
     run = tmp_path / "moved-run"
     registration = run / "inputs" / "Registration" / "design.json"
