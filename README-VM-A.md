@@ -1,6 +1,6 @@
 # Machine A | One Google Cloud VM
 
-**Full final run blocked.** The study registration, attestation, exposure history, use journal, schedules and reviewed labels are missing. The current run will be incomplete. Do not rent a VM for final results yet.
+**Exploratory paper results only.** Runs the fixture checks, development pilot, release race tests and controlled corrections. Protected final measurements and reviewed cases are deferred.
 
 ## 0. Open Windows PowerShell 5.1 x64 as Administrator | 30 sec
 
@@ -26,23 +26,15 @@ Restart-Computer
 
 Setup reports go to `C:\prima-act\runs\bootstrap\<run-id>\readiness.json` and `inputs.json`.
 
-## 2. Launch the sequential suite | About 4 days with all inputs
+## 2. Start the public benchmark | Roughly 6-8 hours after setup
 
 ~~~powershell
-.\Run-Benchmarks.ps1 -Device cuda
+.\Run-Benchmarks.ps1 -Device cuda -PublicOnly
 ~~~
 
-Estimates are 94.5 hours for the core suite or 98.5 hours with natural edits, plus downloads. No measured L4 time yet. Disconnect RDP without signing out. Leave the VM running.
+Disconnect RDP without signing out. Leave the VM running. The estimate uses the script's stage times and may increase after the GPU probe.
 
-## 3. Check the saved results | 1 sec per command
-
-~~~powershell
-$LASTEXITCODE
-$run = Get-ChildItem .\runs\benchmarks -Directory | Sort-Object Name -Descending | Select-Object -First 1
-Get-Content "$run\matrix.json" -Raw | ConvertFrom-Json | Format-Table id,status,reason -Wrap
-~~~
-
-Require exit code 0 and every requested stage complete. A report alone does not prove success.
+## 3. Wait for `Exploratory benchmark complete`
 
 | Output | Path |
 | --- | --- |
@@ -50,5 +42,7 @@ Require exit code 0 and every requested stage complete. A report alone does not 
 | VM hardware | `C:\prima-act\runs\benchmarks\<run-id>\hardware.json` |
 | Stage logs | `C:\prima-act\runs\benchmarks\<run-id>\logs\` |
 | Pilot and primary forecast after the model probe | `C:\prima-act\runs\benchmarks\<run-id>\forecast.json` |
-| Dataset inventory | `C:\prima-act\datasets\datasets.json` |
+| Pilot results | `C:\prima-act\runs\benchmarks\<run-id>\B02\pilot.json` |
+| Controlled corrections | `C:\prima-act\runs\benchmarks\<run-id>\B06\receipt.json` |
+| Tables | `C:\prima-act\runs\benchmarks\<run-id>\report\exhibits\` |
 | Report summary | `C:\prima-act\runs\benchmarks\<run-id>\report\summary.json` |

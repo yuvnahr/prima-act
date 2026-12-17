@@ -21,10 +21,14 @@ param(
     [string]$AlternateModels,
     [ValidateRange(0, 2147483647)][int]$WallSeconds = 0,
     [ValidateRange(1, 1048576)][int]$MinimumFreeMiB = 256,
-    [switch]$FixturesOnly
+    [switch]$FixturesOnly,
+    [switch]$PublicOnly
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PublicOnly -and ($FixturesOnly -or $CorrectionImport -or $CorrectionImportSha256 -or $Registration -or $StudyAttestation)) {
+    throw 'PublicOnly runs development and controlled cases only. Omit fixture and study options.'
+}
 $ProgressPreference = 'Continue'
 $root = $PSScriptRoot
 Push-Location $root
@@ -346,6 +350,13 @@ try {
         @('B00', 'B01', 'B02', 'B03', 'B04-scifact', 'B04-nfcorpus', 'B04-fiqa', 'B05', 'B05-MuSiQue', 'B06',
           'B07', 'B08a-Software', 'B08a-Legal', 'B08b', 'B09', 'B10', 'B11', 'B12')
     }
+    if ($PublicOnly) {
+        Write-Host 'Exploratory public-data run. No protected final measurements.'
+        foreach ($id in @('Calibration') + $planned[4..($planned.Count - 1)]) {
+            $matrix.Add([ordered]@{ id = $id; status = 'deferred'; reason = 'Outside the public development run' })
+        }
+        $planned = @('B00', 'B01', 'B02', 'B03', 'B06-Controlled')
+    }
     foreach ($id in $planned) { $matrix.Add([ordered]@{ id = $id; status = 'planned' }) }
     Write-Matrix
     $launcher = (Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -391,7 +402,7 @@ try {
     Write-Host 'B01 Evaluator acceptance follows the B00 fixture runs in the same clean export.'
     $fixtureArgs = @((Join-Path $root 'tools/verify_fixture.py'), '--out', $fixture)
     if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', $Wheelhouse) }
-    $fixtureEstimate = if ($FixturesOnly -and $WallSeconds -ge 840) { 330 } else { 300 }
+    $fixtureEstimate = if ($PublicOnly) { 1200 } elseif ($FixturesOnly -and $WallSeconds -ge 840) { 330 } else { 300 }
     $fixturesOk = Invoke-Stage -Id 'B00' -Name 'Shipped tests and baseline fixture parity' -Exe $py -Arguments $fixtureArgs `
         -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate $fixtureEstimate -Artifact (Join-Path $fixture 'receipt.json')
     Write-Host "B01 Evaluator acceptance | datasets $(if ($fixturesOk) { 'OK' } else { 'needed' }) | hardware $hardwareStatus | GPU no"
@@ -432,9 +443,16 @@ try {
                 $dataOk = $dataOk -and (Test-Python $py $dataCheck)
             }
         }
-        $cacheOk = Invoke-Stage -Id 'Datasets' -Name 'Acquire or verify shared public data' -Exe $py `
-            -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Datasets 'cache or one-time download' `
-            -Missing $fixtureMissing -Estimate 180 -Artifact (Join-Path $DatasetRoot 'datasets.json')
+        if ($PublicOnly) {
+            $wikiCheck = 'import sys; from pathlib import Path; from prima_act.benchmarks import bootstrap_data as b; print(b.pinned_dataset(Path(sys.argv[1]), b.RAW, False))'
+            $cacheOk = Invoke-Stage -Id 'Datasets' -Name 'Acquire or verify pinned WikiFactDiff' -Exe $py `
+                -Arguments @('-c', $wikiCheck, $DatasetRoot) -Missing $fixtureMissing -Estimate 180 `
+                -Artifact (Join-Path $logs 'Datasets.stdout.log')
+        } else {
+            $cacheOk = Invoke-Stage -Id 'Datasets' -Name 'Acquire or verify shared public data' -Exe $py `
+                -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Datasets 'cache or one-time download' `
+                -Missing $fixtureMissing -Estimate 180 -Artifact (Join-Path $DatasetRoot 'datasets.json')
+        }
         if ($cacheOk) {
             $exposure = Join-Path $DatasetRoot 'exposure.json'
             if (-not (Test-Path -LiteralPath $exposure)) {
@@ -496,7 +514,7 @@ try {
                 $inferenceOk = Invoke-Stage -Id 'Models' -Name 'Acquire or reuse pinned model files' -Exe $py `
                     -Arguments ($bench + @('models', '--root', $modelCache, '--device', $Device)) -Estimate 1800 -Artifact $models
                 if ($inferenceOk) {
-                    if (-not $AlternateModels) {
+                    if (-not $PublicOnly -and -not $AlternateModels) {
                         $defaultAlternate = Join-Path $modelCache "models-$Device-alternate.json"
                         if (-not (Test-Path -LiteralPath $Registration -PathType Leaf)) {
                             $alternateOk = Invoke-Stage -Id 'Models-Alternate' -Name 'Acquire or reuse the pinned B11 reader' -Exe $py `
@@ -558,7 +576,7 @@ try {
                 -Arguments ($bench + @('audit-pilot', '--run', $pilot, '--require-full')) `
                 -Estimate 300 -Artifact (Join-Path $logs 'B02-Audit.stdout.log')
         }
-        if ($pilotOk) {
+        if ($pilotOk -and -not $PublicOnly) {
             $calOk = Invoke-Stage -Id 'Calibration' -Name 'Disjoint PrefixRisk harm calibration' -Exe $py `
                 -Arguments ($bench + @('calibrate', '--prepared', $prepared, '--out', $calibration) + $wikiIdentityArgs + $workerArgs) `
                 -Missing $missingTransferIdentity -Estimate 5400 -Artifact (Join-Path $calibration 'receipt.json')
@@ -570,6 +588,11 @@ try {
         -Artifact (Join-Path $racePath 'receipt.json')
 
     if (-not $FixturesOnly) {
+        $needsData = if (-not ($cacheOk -and $inferenceOk -and $raceOk)) { 'needs verified datasets, model runtime and B03 gate' }
+        $gpu = $Device -eq 'cuda'
+        $dataLabel = if ($cacheOk) { 'OK' } else { 'needed' }
+    }
+    if (-not $FixturesOnly -and -not $PublicOnly) {
         if (-not (Test-Path -LiteralPath $Registration) -and $ApprovedBy -and $Study -and $pilotOk -and $calOk -and $raceOk) {
             $freeze = $bench + @('freeze', '--prepared', $prepared, '--pilot', $pilot, '--calibration',
                 (Join-Path $calibration 'receipt.json'), '--race-gate', (Join-Path $racePath 'receipt.json'),
@@ -596,12 +619,9 @@ try {
                 $registered = $signed.status -eq 'frozen' -and $signed.code_revision -eq $gitRevision
             }
         }
-        $needsData = if (-not ($cacheOk -and $inferenceOk -and $raceOk)) { 'needs verified datasets, model runtime and B03 gate' }
         $needsFreeze = if ($needsData) { $needsData } elseif (-not $registered) { 'needs operator-approved frozen registration for this Git revision' }
         $needsProtectedData = if ($needsData) { $needsData } else { $missingTransferIdentity }
         $needsProtectedFreeze = if ($needsFreeze) { $needsFreeze } else { $missingTransferIdentity }
-        $gpu = $Device -eq 'cuda'
-        $dataLabel = if ($cacheOk) { 'OK' } else { 'needed' }
         foreach ($name in @('scifact', 'nfcorpus', 'fiqa')) {
             $destination = Join-Path $run "B04/$name"
             $match = if ($registered) { $signed.primary.fixed } else { 'fixed64' }
@@ -632,6 +652,8 @@ try {
             -Arguments ($bench + @('musique', '--dataset-root', $DatasetRoot, '--count', "$musiqueCount", '--out', $musiquePath) +
                 $transferIdentityArgs + $workerArgs) `
             -Artifact (Join-Path $musiquePath 'receipt.json'))
+    }
+    if (-not $FixturesOnly) {
         $correctionPath = Join-Path $run 'B06'
         $correctionArgs = $bench + @('correction', '--prepared', $prepared, '--out', $correctionPath)
         $coverage = 'controlled proposals only; blinded natural proposals unavailable'
@@ -642,9 +664,17 @@ try {
         $missingCorrection = if ($needsData) { $needsData } elseif ([bool]$CorrectionImport -ne [bool]$CorrectionImportSha256) {
             'needs both the reviewed correction import and its trusted SHA-256'
         }
-        [void](Invoke-Stage -Id 'B06' -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
+        $correctionId = 'B06'
+        if ($PublicOnly) {
+            $correctionId = 'B06-Controlled'
+            $correctionArgs += @('--count', '128')
+            $coverage = ''
+        }
+        [void](Invoke-Stage -Id $correctionId -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
             -Datasets $dataLabel -Missing $missingCorrection -Estimate 10800 -Partial $coverage `
             -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json'))
+    }
+    if (-not $FixturesOnly -and -not $PublicOnly) {
         $primaryPath = Join-Path $run 'B07'
         [void](Invoke-Stage -Id 'B07' -Name 'Primary WikiFactDiff paired replay' -Exe $py -Gpu $gpu -Hardware $modelHardware `
             -Datasets $dataLabel -Missing $needsProtectedFreeze -Estimate $primaryEstimate -Artifact (Join-Path $primaryPath 'receipt.json') `
@@ -737,6 +767,11 @@ try {
         -Arguments $reportArgs -Missing $reportMissing -Estimate $reportEstimate -Artifact (Join-Path $reportPath 'summary.json'))
     Write-Host "Benchmark run recorded in $run"
     if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
+    if ($PublicOnly) {
+        if (@($matrix.ToArray() | Where-Object { $_.status -notin @('complete/audited', 'deferred') }).Count) { exit 1 }
+        Write-Host "Exploratory benchmark complete. Report: $reportPath\summary.json"
+        exit 0
+    }
 } finally {
     $env:PYTHONPATH = $previousPythonPath
     $env:Path = $previousPath
