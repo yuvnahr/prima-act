@@ -646,13 +646,21 @@ def primary_grid(prepared, registration):
     public = read_json((prepared / files[1]).read_bytes())
     config = registration["primary"]
     units = select_units(public, config["count"])
+    grid = primary_specs(units, config, registration["caps"])
+    corpus_hash = digest(encode(corpus))
+    reg_hash = digest(encode(registration))
+    for spec in grid:
+        spec.update(corpus_sha256=corpus_hash, registration_sha256=reg_hash)
+    return grid, corpus
+
+
+def primary_specs(units, config, caps):
+    """Build identical deterministic schedules for different input populations."""
     blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=config["count"], block_size=config["block_size"])
     arms = {key: ARMS[key] for key in ("A", "B", "C", "D")}
     arms["B"] = arms["B"] | {"retrieval": config["fixed"]}
     if config["fixed"] != "full100":
         arms["Full100"] = ARMS["Full100"]
-    corpus_hash = digest(encode(corpus))
-    reg_hash = digest(encode(registration))
     grid = []
     for repeat, seed in enumerate(SEEDS):
         for block in blocks:
@@ -666,9 +674,8 @@ def primary_grid(prepared, registration):
             for name in order:
                 key = f"{block['id']}-{seed}-{name}"
                 grid.append(dict(key=key, block=block["id"], seed=seed, arm_name=name, arm=arms[name],
-                                 demands=block["demands"], events=block["events"], caps=registration["caps"],
-                                 corpus_sha256=corpus_hash, registration_sha256=reg_hash))
-    return grid, corpus
+                                 demands=block["demands"], events=block["events"], caps=caps))
+    return grid
 
 
 def primary_cell(path, spec, score):

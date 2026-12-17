@@ -371,13 +371,14 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
         summary.update(scope="exploratory_development", independent_review=False,
                        deferred=[key for key, row in expected.items() if row["status"] == "deferred"])
         panels, comparisons = [], []
+        totals = defaultdict(Counter)
         for stage, path in artifacts.items():
             if not stage.startswith("Dev-") or expected[stage]["status"] != "complete/audited":
                 continue
             panel = read(path)
             require(panel.get("purpose") == "development_only", "wrong scope for development receipt")
             row = dict(stage=stage, receipt=expected[stage]["artifact"], seconds=panel["elapsed_seconds"])
-            for key in ("queries", "offered", "groups", "harms", "strict_labeled", "split", "corpus",
+            for key in ("queries", "timed_queries", "histories", "offered", "groups", "harms", "strict_labeled", "split", "corpus",
                         "metrics", "integrity", "toggle_effects", "retrieval_retry_interaction"):
                 if key in panel:
                     value = panel[key]
@@ -385,10 +386,21 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
             panels.append(row)
             for cell in panel.get("cells", []):
                 comparisons.append(dict(stage=stage, cell=cell["key"], block=cell["block"]) | cell["load"])
+                if stage.startswith(("Dev-B07", "Dev-Reuse")) and "rows" in cell:
+                    key = (stage.split("-")[1], cell["arm"], cell["seed"])
+                    totals[key].update(offered=cell["offered"], successes=cell["successes"],
+                                       reader_calls=sum(r["used"].get("reader_calls", 0) for r in cell["rows"]),
+                                       published=sum(r["published"] for r in cell["rows"]),
+                                       unknown_labels=sum(r["ambiguous"] for r in cell["rows"]))
         if panels:
             summary["tables"]["development_panels"] = panels
         if comparisons:
             summary["tables"]["development_cells"] = comparisons
+        if totals:
+            summary["tables"]["development_methods"] = [
+                dict(panel=card, arm=arm, seed=seed, **counts,
+                     success_fraction=counts["successes"] / counts["offered"])
+                for (card, arm, seed), counts in sorted(totals.items())]
     design = read(registration) if registration else {}
     if design:
         summary["registration_sha256"] = file_hash(registration)

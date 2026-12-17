@@ -4,17 +4,18 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from random import Random
+import sys
 from time import perf_counter, process_time_ns
 
 from ..native import Native
 from ..wire import digest, encode, require
 from .__main__ import add_worker_arguments, serving_worker
-from .cells import materialize_cell, primary_blocks, score_cell, seal, verify_cell
+from .cells import materialize_cell, primary_blocks, primary_specs, score_cell, seal, verify_cell
 from .components import BEIR_PROFILES, audit_controlled_correction, correction_panel
 from .correction_io import open_correction_import
 from .data import file_hash, write_json
 from .models import record_stage_resources
-from .pilot import model_check, pilot, select_units, wiki_labels
+from .pilot import SEEDS, model_check, pilot, select_units, wiki_labels
 from .pilot_audit import archive_pilot_inputs, archive_pilot_library, audit_pilot
 from .quick_plan import SEED, V2
 from .registration import calibration
@@ -94,6 +95,43 @@ def prepare_development(prepared, out, *, v2=False):
     return result
 
 
+def prepare_expanded(prepared, out):
+    """Use the two extra splits only. Retain the original development inputs for certificates."""
+    census = read(prepared / "census.json")
+    pins, groups, partition_pins = {}, {}, {}
+
+    def checked(name):
+        path = prepared / name
+        require(file_hash(path) == census["hashes"][name], f"expanded input changed: {name}")
+        pins[name] = census["hashes"][name]
+        return read(path)
+
+    exposure = checked("exposure.json")
+    corpus = checked("corpus.public.json")
+    for name, split, count in (("baseline", "development", 128), ("diagnostic", "extra_diagnostic", 512),
+                               ("comparison", "extra_comparison", 1024)):
+        public, truth = (checked(f"{split}.{suffix}.json") for suffix in ("public", "truth"))
+        ids = [row["id"] for row in public["units"]]
+        groups[name] = sorted({row["group"] for row in public["units"]})
+        require(len(groups[name]) == count and len(set(ids)) == len(ids)
+                and ids == [row["id"] for row in truth["units"]]
+                and all(exposure[row["id"]]["split"] == split and exposure[row["id"]]["group"] == row["group"]
+                        for row in public["units"]), f"invalid expanded {name} group assignment")
+        directory = out / name
+        directory.mkdir(parents=True)
+        files = {"corpus.public.json": corpus, "development.public.json": public, "development.truth.json": truth}
+        for filename, payload in files.items():
+            write_json(directory / filename, payload)
+        write_json(directory / "census.json", dict(purpose=PURPOSE, hashes={f: file_hash(directory / f) for f in files}))
+        partition_pins[name] = file_hash(directory / "census.json")
+    reserved = {row["group"] for row in exposure.values() if row["split"] in ("calibration", "final", "replication")}
+    combined = set().union(*groups.values())
+    require(len(combined) == 1664 and combined.isdisjoint(reserved), "expanded groups overlap another split")
+    write_json(out / "manifest.json", dict(schema=2, kind="prima-act-development", purpose=PURPOSE,
+               expanded_public=True, seed=SEED, source=pins, visible_records=len(corpus), groups=groups,
+               partition_census_sha256=partition_pins))
+
+
 def verify_partition(development, partition, *, public_only=False):
     manifest = read(development / "manifest.json")
     require(manifest["kind"] == "prima-act-development" and manifest["purpose"] == PURPOSE
@@ -160,6 +198,34 @@ def matched_specs(card, units, design, index, size):
     return [dict(spec, block=f"{index:03d}-{spec['block']}") for spec in specs]
 
 
+def expanded_specs(card, public, design, index, size, *, output_cap=48):
+    settings = design.settings()
+    settings["seeds"] = list(SEEDS)
+    if card in ("B07", "Reuse"):
+        require(0 <= index < 16 and size == 64, "expected sixteen 64-group primary shards")
+        units = select_units(public, 1024)
+        require(len(units) == 1024, "incomplete expanded comparison")
+        config = dict(settings["primary"], count=1024, block_size=8)
+        if card == "Reuse":
+            from .certificate import configuration
+            from .certificate_panel import CAPS
+            from .paired_design import NINE_ARMS, orders
+            from .paired_study import policy_arm
+            blocks = primary_blocks(units, config["deadline_ns"], config["rate"], count=1024, block_size=8)
+            arms = {key: policy_arm(depth, policy, 0) for key, (depth, policy) in NINE_ARMS.items()}
+            return [dict(key=f"{block['id']}-{seed}-{name}", block=block["id"], seed=seed, arm_name=name,
+                         arm=arms[name], demands=block["demands"], events=block["events"], caps=CAPS,
+                         model=design.model, reader_output_cap=output_cap, certificate=configuration(arms[name], CAPS),
+                         worker="registered", settings={"corpus_size": 128})
+                    for seed in SEEDS for block, order in orders(blocks, seed)
+                    if int(block["id"]) // 8 == index for name in order]
+        return [dict(spec, worker="registered", settings={}) for spec in primary_specs(units, config, LIMITS)
+                if int(spec["block"]) // 8 == index]
+    require(card in ("B09", "B10", "B11") and 0 <= index < len(SEEDS) and size == 128, "invalid expanded secondary panel")
+    settings["seeds"] = [SEEDS[index]]
+    return experiment_specs(card, select_units(public, size, seed=29), settings, size, alternate=card == "B11")
+
+
 def execute_grid(out, specs, corpus_for, labels_for, reference, *, start_alternate=None, previous_grid=None):
     if previous_grid:
         require((previous_grid / "grid.json").read_bytes() == encode(specs), "secondary retry has different grid inputs")
@@ -193,16 +259,34 @@ def run_matched(args, design, serving):
     root = verify_partition(args.development, "comparison", public_only=True)
     records = read(root / "corpus.public.json")
     public = read(root / "development.public.json")
-    units = select_units(public, len(public["units"]), seed=SEED)
-    specs = matched_specs(args.card, units, design, args.index, args.count)
+    expanded = read(args.development / "manifest.json").get("expanded_public", False)
+    if expanded:
+        specs = expanded_specs(args.card, public, design, args.index, args.count, output_cap=serving.output_cap)
+        if args.card == "Reuse":
+            # Bound canonical vector traces. Same 64 target sources and 64
+            # fixed development distractors for all policies and repeats in a shard.
+            base = verify_partition(args.development, "baseline", public_only=True)
+            targets = {d["lineage"] for s in specs for d in s["demands"]}
+            distractors = {u["id"] for u in select_units(read(base / "development.public.json"), 64)}
+            records = [r for r in records if r["source_id"] in targets or r["source_id"] in distractors]
+            require(len(records) == 128, "reuse corpus needs 64 target and 64 development records")
+            records = sorted(records, key=lambda r: r["source_id"])
+    else:
+        units = select_units(public, len(public["units"]), seed=SEED)
+        specs = matched_specs(args.card, units, design, args.index, args.count)
     alternate = None
     if args.card == "B11" and args.alternate_models:
         alternate = alternate_factor(read(args.models), read(args.alternate_models))
     specs = [spec for spec in specs if spec["worker"] == "registered" or alternate]
     specs.sort(key=lambda spec: spec["worker"] == "alternate")
+    base_hash = digest(encode(records))
     for spec in specs:
-        spec["corpus_sha256"] = digest(encode(cell_corpus(spec, records)))
+        corpus = cell_corpus(spec, records)
+        spec["corpus_sha256"] = base_hash if corpus is records else digest(encode(corpus))
         spec["development"] = design.settings()
+        if expanded:
+            repeats = list(SEEDS) if args.card in ("B07", "Reuse") else [SEEDS[args.index]]
+            spec["development"].update(expanded_public=True, seeds=repeats)
         if args.profile == V2:
             spec["profile"] = V2
 
@@ -222,6 +306,8 @@ def run_matched(args, design, serving):
         return wiki_labels(root / "development.truth.json")
 
     args.out.mkdir()
+    if args.card == "Reuse":
+        write_json(args.out / "corpus.public.json", records)
     summaries = execute_grid(args.out, specs, lambda spec: cell_corpus(spec, records),
                              lambda spec: cell_labels(spec, labels()), serving, start_alternate=start_alternate,
                              previous_grid=args.previous_grid)
@@ -234,11 +320,12 @@ def run_matched(args, design, serving):
         if args.profile == V2:
             result["factorial_analysis"] = analysis
     if args.card == "B11":
+        references = {(cell["block"], cell["seed"]): cell["rows"] for cell in summaries if cell["arm"] == "reference"}
         result["loss_witnesses"] = [
             dict(cell=cell["key"], demand=row["id"], failures=row["failures"]) for cell in summaries
             if cell["arm"] != "reference" for row in cell["rows"] if not row["success"] and
             any(reference["success"] and reference["id"] == row["id"] for reference in
-                next(item["rows"] for item in summaries if item["arm"] == "reference"))
+                references[cell["block"], cell["seed"]])
         ]
     return result
 
@@ -399,7 +486,7 @@ def main():
                         archive_pilot_inputs(verify_partition(args.development, "comparison"), args.out)
                         result.update(grid_sha256=file_hash(args.out / "grid.json"),
                                       qualification_audit_sha256=file_hash(args.out / "qualification-audit.json"))
-                elif args.card in {"B07", "B09", "B10", "B11"}:
+                elif args.card in {"B07", "B09", "B10", "B11", "Reuse"}:
                     result = run_matched(args, design, serving)
                 else:
                     result = run_panel(args, worker, serving, design)

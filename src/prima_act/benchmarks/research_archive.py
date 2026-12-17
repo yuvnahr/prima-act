@@ -17,7 +17,8 @@ from .quick_results import RUN_ID
 
 def checked_members(zipped, storage_bytes):
     header = zipped.getinfo("manifest.json")
-    require(0 < header.file_size <= 16 * 1024**2, "invalid raw archive inventory size")
+    # Expanded runs retain one terminal file per offer plus per-cell audits.
+    require(0 < header.file_size <= 64 * 1024**2, "invalid raw archive inventory size")
     manifest = read_json(zipped.read(header))
     run = manifest["run"]
     require(type(manifest["schema"]) is int and manifest["schema"] == 1

@@ -15,7 +15,7 @@ from ..wire import digest, encode, read_json, require
 from .cells import run_primary, score_cell, seal, verify_cell
 from .components import BEIR_PROFILES, beir_inputs, correction_panel, hotpot_panel, retrieval_panel
 from .correction_io import open_correction_import
-from .data import file_hash, prepare_wiki
+from .data import COUNTS, file_hash, prepare_wiki
 from .datasets import acquire, verify_cache
 from .models import Worker, record_stage_resources
 from .musique import musique_panel, musique_report, retained_train
@@ -357,6 +357,7 @@ def parse_operation(argv=None):
     prepare.add_argument("--release", required=True)
     prepare.add_argument("--exposure", required=True, type=Path)
     prepare.add_argument("--cache", action="store_true", help="reuse the verified split keyed by its inputs under --out")
+    prepare.add_argument("--expanded-public", action="store_true", help="append disjoint exploratory groups after all original splits")
     race = commands.add_parser("race", help="run and independently audit B03")
     race.add_argument("--out", type=Path, required=True)
     race.add_argument("--stress-offers", type=int, default=2048)
@@ -535,7 +536,9 @@ def main(*, paired_session=None, paired_anchor_head=None):
         elif args.command == "import-pilot":
             result = import_pilot(args.prepared, args.checkpoint, args.out, args.models, args.device)
         elif args.command == "prepare-wiki":
-            prepared = prepare_wiki(args.raw, args.out, args.release, read_json(args.exposure.read_bytes()), cache=args.cache)
+            counts = COUNTS | {"extra_diagnostic": 512, "extra_comparison": 1024} if args.expanded_public else COUNTS
+            prepared = prepare_wiki(args.raw, args.out, args.release, read_json(args.exposure.read_bytes()),
+                                    counts=counts, cache=args.cache)
             result = prepared if args.cache else prepared["counts"]
         elif args.command == "race":
             result = run_races(args.out, stress_offers=args.stress_offers)

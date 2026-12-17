@@ -110,9 +110,13 @@ class Worker:
             self.indexed.intersection_update(visible)
         additions = {record["sha256"]: record["text"] for record in records
                      if record["sha256"] not in self.indexed}
-        if additions:
-            self.call("index", texts=additions)
-            self.indexed.update(additions)
+        # Preserve the sorted wire order and whole 32-record encoder batches.
+        # A cold full corpus can exceed the watchdog for a single index call.
+        keys = sorted(additions)
+        for start in range(0, len(keys), 1024):
+            batch = {key: additions[key] for key in keys[start:start + 1024]}
+            self.call("index", texts=batch)
+            self.indexed.update(batch)
 
     def rank(self, question, records, k):
         self.prepare(records)

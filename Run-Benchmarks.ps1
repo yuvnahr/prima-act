@@ -222,6 +222,8 @@ try {
         $command = @($Exe) + $Arguments
         if ($script:ownedStageUnverified) { $Missing = 'previous process-tree cleanup could not be verified' }
         $cap = [long][math]::Min(2147483647, [math]::Max(60, 2 * [long]$Estimate))
+        # The supervisor accepts up to 48 hours per stage, including a cold-pilot forecast.
+        if ($PublicOnly) { $cap = [long][math]::Min(172800, $cap) }
         if ($WallSeconds) {
             $reserve = if ($Id -eq 'Report') { 1 } else { [math]::Min(15, $WallSeconds / 10) }
             $cap = [long][math]::Min($cap, [math]::Floor($WallSeconds - $wholeRun.Elapsed.TotalSeconds - $reserve))
@@ -412,7 +414,7 @@ try {
     Write-Host 'B01 Evaluator acceptance follows the B00 fixture runs in the same clean export.'
     $fixtureArgs = @((Join-Path $root 'tools/verify_fixture.py'), '--out', $fixture)
     if ($Wheelhouse) { $fixtureArgs += @('--wheelhouse', $Wheelhouse) }
-    $fixtureEstimate = if ($PublicOnly) { 1200 } elseif ($FixturesOnly -and $WallSeconds -ge 840) { 330 } else { 300 }
+    $fixtureEstimate = if ($PublicOnly) { 2700 } elseif ($FixturesOnly -and $WallSeconds -ge 840) { 330 } else { 300 }
     $fixturesOk = Invoke-Stage -Id 'B00' -Name 'Shipped tests and baseline fixture parity' -Exe $py -Arguments $fixtureArgs `
         -Hardware $fixtureHardware -Missing $fixtureMissing -Estimate $fixtureEstimate -Artifact (Join-Path $fixture 'receipt.json')
     Write-Host "B01 Evaluator acceptance | datasets $(if ($fixturesOk) { 'OK' } else { 'needed' }) | hardware $hardwareStatus | GPU no"
@@ -471,9 +473,10 @@ try {
             $prepare = $bench + @('prepare-wiki', '--raw', (Join-Path $DatasetRoot 'wikifactdiff/legacy.parquet'),
                 '--release', 'bb17ffbff7b2d28e4cd12e251af3db50d7fa18ea', '--exposure', $exposure, '--out', $preparedRoot, '--cache')
             $prepareLog = Join-Path $logs 'Prepare.stdout.log'
+            if ($PublicOnly) { $prepare += '--expanded-public' }
             $prepareMissing = if (-not $dataOk) { 'the pinned data environment is unavailable' }
             $preparedOk = Invoke-Stage -Id 'Prepare' -Name 'Build or verify the WikiFactDiff split' -Exe $py `
-                -Arguments $prepare -Missing $prepareMissing -Estimate 60 -Artifact $prepareLog
+                -Arguments $prepare -Missing $prepareMissing -Estimate $(if ($PublicOnly) { 900 } else { 60 }) -Artifact $prepareLog
             if ($preparedOk) {
                 try {
                     $result = Get-Content -LiteralPath $prepareLog -Raw | ConvertFrom-Json
@@ -578,6 +581,7 @@ try {
                 $needsPilot = 'the requested pilot checkpoint did not pass import'
             }
         }
+        if ($PublicOnly) { $pilotEstimate = 86400 }
         $pilotOk = Invoke-Stage -Id 'B02' -Name 'Development inference and cost pilot' -Exe $py `
             -Arguments ($bench + @('pilot', '--prepared', $prepared, '--out', $pilot) + $workerArgs) `
             -Hardware $modelHardware -Gpu ($Device -eq 'cuda') -Datasets $(if ($preparedOk) { 'OK' } else { 'needed' }) `
@@ -682,7 +686,7 @@ try {
             $coverage = ''
         }
         $correctionOk = Invoke-Stage -Id $correctionId -Name 'Paired verifier harm and repair' -Exe $py -Gpu $gpu -Hardware $modelHardware `
-            -Datasets $dataLabel -Missing $missingCorrection -Estimate 10800 -Partial $coverage `
+            -Datasets $dataLabel -Missing $missingCorrection -Estimate $(if ($PublicOnly) { 43200 } else { 10800 }) -Partial $coverage `
             -Arguments ($correctionArgs + $workerArgs) -Artifact (Join-Path $correctionPath 'receipt.json')
         if ($PublicOnly -and $correctionOk) {
             $audit = 'import sys; from pathlib import Path; from prima_act.benchmarks.components import audit_controlled_correction; print(audit_controlled_correction(Path(sys.argv[1]), Path(sys.argv[2]), 128)["cases"])'
@@ -764,10 +768,11 @@ try {
         $dev = Join-Path $run 'development'
         $preflight = Join-Path $run 'development-inputs.json'
         $review = Join-Path $run 'inputs/public-development-review.json'
-        $reviewPin = 'ff042192ff34dfea520fa2b7217bfb113a9a470acb60c0434878e2923d50fe45'
+        $reviewPin = '879028ed64b7b5c1779eb5f6497e3add1aba52da0001be79186836d2cd330556'
         $registrationPath = Join-Path $DatasetRoot 'registration.json'
         $state = [ordered]@{
             data = $DatasetRoot
+            expanded_public = $true
             panels = Join-Path $run 'inputs/public-development-panels.json'
             development_approval = $review
             development_approval_sha256 = $reviewPin
@@ -776,8 +781,8 @@ try {
         }
         [IO.File]::WriteAllText($preflight, ($state | ConvertTo-Json))
         $devReady = Invoke-Stage -Id 'Development' -Name 'Partition exposed development examples' -Exe $py `
-            -Arguments @('-m', 'prima_act.benchmarks.quick_panels', 'prepare', $prepared, $dev, '--development-v2') `
-            -Estimate 90 -Artifact (Join-Path $dev 'manifest.json')
+            -Arguments @('-m', 'prima_act.benchmarks.quick_panels', 'prepare', $prepared, $dev, '--development-v2', '--expanded-public') `
+            -Estimate 300 -Artifact (Join-Path $dev 'expanded/manifest.json')
 
         function Invoke-DevelopmentPanel {
             param([string]$Card, [int]$Count, [int]$Seconds, [int]$Index = 0, [string]$Unit)
@@ -785,22 +790,25 @@ try {
             if ($Unit) { $id += "-$Unit" }
             if ($Index) { $id += "-$Index" }
             $folder = Join-Path $run $id
+            $population = if ($Card -in @('Calibration','B07','B09','B10','B11','Reuse')) { Join-Path $dev 'expanded' } else { $dev }
             $panelArgs = @('-m', 'prima_act.benchmarks.quick_work', $Card, '--out', $folder,
                 '--worker-python', $WorkerPython, '--models', $models, '--device', $Device, '--library', $native,
-                '--development', $dev, '--preflight', $preflight, '--profile', 'development-v2',
+                '--development', $population, '--preflight', $preflight, '--profile', 'development-v2',
                 '--model-check', (Join-Path $checkPath 'receipt.json'), '--pilot', (Join-Path $pilot 'pilot.json'),
                 '--index', "$Index", '--count', "$Count", '--stage-seconds', "$Seconds")
             if ($Unit) { $panelArgs += @('--certificate-unit', $Unit) }
             if ($Card -eq 'B11' -and $AlternateModels) { $panelArgs += @('--alternate-models', $AlternateModels) }
-            if ($Card -in @('B05','B08a-Software','B08a-Legal')) { $panelArgs += @('--development-approval-sha256', $reviewPin) }
+            if ($Card -like 'B04-*') { $panelArgs += '--beir-live-all' }
+            if ($Card -in @('B05','B08a-Software','B08a-Legal','B08b')) { $panelArgs += @('--development-approval-sha256', $reviewPin) }
             [void](Invoke-Stage -Id $id -Name "Exploratory $Card $Unit" -Exe $py -Gpu $gpu -Hardware $modelHardware `
                 -Arguments $panelArgs -Estimate $Seconds -Artifact (Join-Path $folder 'quick-receipt.json'))
         }
 
         if ($devReady) {
-            Invoke-DevelopmentPanel Calibration 32 5400
-            # Cover all 64 comparison groups in disjoint blocks with alternating arm order.
-            foreach ($i in 0..3) { Invoke-DevelopmentPanel B07 16 3600 $i }
+            Invoke-DevelopmentPanel Calibration 512 21600
+            # Sixteen disjoint shards, all comparison arms and all three repeats per shard.
+            foreach ($i in 0..15) { Invoke-DevelopmentPanel B07 64 43200 $i }
+            foreach ($i in 0..15) { Invoke-DevelopmentPanel Reuse 64 86400 $i }
             foreach ($unit in 'core','gate','depth','admission','refresh','drift','policies','corpus') {
                 Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
             }
@@ -808,16 +816,17 @@ try {
             [void](Invoke-Stage -Id 'DevelopmentSources' -Name 'Acquire and verify public transfer datasets' -Exe $py `
                 -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Estimate 1800 `
                 -Artifact (Join-Path $DatasetRoot 'datasets.json'))
-            Invoke-DevelopmentPanel B04-scifact 300 7200
-            Invoke-DevelopmentPanel B04-nfcorpus 323 7200
-            Invoke-DevelopmentPanel B04-fiqa 648 7200
-            Invoke-DevelopmentPanel B05-MuSiQue 100 10800
-            Invoke-DevelopmentPanel B05 86 14400
-            Invoke-DevelopmentPanel B08a-Software 2 14400
-            Invoke-DevelopmentPanel B08a-Legal 1 14400
-            foreach ($i in 0..2) { Invoke-DevelopmentPanel B09 20 12000 $i }
-            Invoke-DevelopmentPanel B10 64 36000
-            Invoke-DevelopmentPanel B11 64 36000
+            Invoke-DevelopmentPanel B04-scifact 300 43200
+            Invoke-DevelopmentPanel B04-nfcorpus 323 43200
+            Invoke-DevelopmentPanel B04-fiqa 648 86400
+            Invoke-DevelopmentPanel B05-MuSiQue 100 43200
+            Invoke-DevelopmentPanel B05 86 43200
+            foreach ($i in 0..3) { Invoke-DevelopmentPanel B08a-Software 14 86400 $i }
+            foreach ($i in 0..2) { Invoke-DevelopmentPanel B08a-Legal 5 86400 $i }
+            Invoke-DevelopmentPanel B08b 1 86400
+            foreach ($card in 'B09','B10','B11') {
+                foreach ($i in 0..2) { Invoke-DevelopmentPanel $card 128 86400 $i }
+            }
         }
     }
     $reportPath = Join-Path $run 'report'

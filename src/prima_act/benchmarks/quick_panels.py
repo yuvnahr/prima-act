@@ -15,12 +15,12 @@ from .natural import attribution_pin, natural_grid, natural_label
 from .natural_review import replay_settings_sha256, verify_natural_inputs
 from .pilot import SEEDS
 from .quick_plan import SEED
-from .quick_work import PURPOSE, execute_grid, prepare_development
+from .quick_work import PURPOSE, execute_grid, prepare_development, prepare_expanded
 from .replay import NS
 from .report import read
 from .research_reservations import (MUSIQUE_PANEL, PANEL_SOURCES, campaign_exclusions, record_development_use,
                                     record_training_use, require_development_approval, verify_panel)
-from .transfer import history_panel, versionqa_panel
+from .transfer import history_inputs, history_panel, versionqa_panel
 
 
 BEIR_SPOT = dict(id="nfcorpus-disjoint-spot-v1", corpus="nfcorpus", groups=2, skip=26, live_stride=2,
@@ -110,6 +110,19 @@ def panel_selection(state, name, raw, count, *, record=True):
 
 def panel_ids(state, name, raw, count):
     return list(panel_selection(state, name, raw, count))
+
+
+def version_shards(selection):
+    """Keep connected families together within the per-process wall limit."""
+    families = defaultdict(dict)
+    for key, row in selection.items():
+        families[row["group"]][key] = row
+    shards = [{}]
+    for family in families.values():
+        if shards[-1] and len(shards[-1]) + len(family) > 200:
+            shards.append({})
+        shards[-1].update(family)
+    return shards
 
 
 def beir_development(data, name, state, count, *, defer_qrels=False, skip_groups=0):
@@ -249,8 +262,11 @@ def run_panel(args, worker, serving, design):
         pilot = read(args.pilot) if args.pilot.is_file() else {}
         source_sha = file_hash(path)
         index = data / "beir/index" / name
-        dense = install_index(index, corpus, worker, source_sha) if (index / "manifests").is_dir() else None
         live_all = getattr(args, "beir_live_all", False)
+        if live_all and state.get("expanded_public"):
+            dense = install_index(index, corpus, worker, source_sha, build=True, storage_bytes=1024**3)
+        else:
+            dense = install_index(index, corpus, worker, source_sha) if (index / "manifests").is_dir() else None
         stride = getattr(args, "beir_live_stride", None)
         require(not (live_all or stride or profile == "counterbalanced-v2") or dense is not None,
                 "BEIR research timing requires a verified prepared index")
@@ -261,6 +277,8 @@ def run_panel(args, worker, serving, design):
         result = dict(queries=receipt["queries"], corpus=receipt["corpus"], split=split, metrics=receipt["fixtures"],
                       source_sha256=source_sha, query_ids=list(queries), skipped_training_groups=skip_groups,
                       requested_training_groups=count)
+        if live_all:
+            result["timed_queries"] = len(queries)
         if dense:
             result["prepared_dense_index"] = dense
         return result
@@ -290,6 +308,8 @@ def run_panel(args, worker, serving, design):
         for name in ("chunks.parquet", "final_labels.csv", "audit_sample.csv"):
             pinned(data, folder + "/" + name)
         selection = panel_selection(state, f"VersionQA {domain.title()}", raw, count)
+        if state.get("expanded_public"):
+            selection = version_shards(selection)[args.index]
         ids = list(selection)
         annotations = data / "labels" / (folder + ".json")
         versionrag = data / "labels" / f"versionrag-{domain}.json"
@@ -307,6 +327,22 @@ def run_panel(args, worker, serving, design):
     if card == "B08b":
         raw = pinned(data, "longmemeval/s.json")
         selection = panel_selection(state, "LongMemEval", raw, count)
+        excluded = {}
+        if state.get("expanded_public"):
+            # The entire connected family stays in the exposure journal. Use only
+            # public timestamps and identities to screen histories before inference.
+            for item in read(raw):
+                key = item["question_id"]
+                if key not in selection:
+                    continue
+                try:
+                    history_inputs(item, include_truth=False)
+                except ValueError as error:
+                    if str(error) not in ("duplicate LongMemEval session ID", "post-question session in LongMemEval history"):
+                        raise
+                    excluded[key] = str(error)
+                    del selection[key]
+            require(len(selection) == 413 and len(excluded) == 87, "unexpected LongMemEval eligibility")
         ids = list(selection)
         oracle = data / "longmemeval/oracle.json"
         if oracle.is_file():
@@ -316,6 +352,7 @@ def run_panel(args, worker, serving, design):
                                annotations=annotations if annotations.is_file() else None,
                                oracle=oracle if oracle.is_file() else None)
         return dict(histories=result["histories"], ids=ids, raw_sha256=file_hash(raw),
+                    **({"exclusions": excluded} if excluded else {}),
                     oracle="offline reference only" if oracle.is_file() else "unavailable")
     require(card == "B12", f"unknown development panel {card}")
     return run_natural(args, state, serving, design)
@@ -350,8 +387,11 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--development-v2", action="store_true")
+    parser.add_argument("--expanded-public", action="store_true")
     args = parser.parse_args()
     if args.mode == "prepare":
         prepare_development(args.source, args.out, v2=args.development_v2)
+        if args.expanded_public:
+            prepare_expanded(args.source, args.out / "expanded")
     else:
         probe_inputs(args.source, args.out)

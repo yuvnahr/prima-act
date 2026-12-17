@@ -1,10 +1,13 @@
 """Verify and package one private copy of the exploratory VM run."""
 import argparse
+from collections import Counter, defaultdict
 from pathlib import Path
 from shutil import disk_usage
 
 from ..wire import require
 from .data import file_hash
+from .paired_design import NINE_ARMS
+from .pilot import SEEDS
 from .quick_process import atomic_json
 from .report import audit_stage_artifacts, read
 from .research_archive import write_archive
@@ -19,19 +22,64 @@ CORE = {
     "B00": ["B00"], "B01": ["B01"], "B02": ["B02", "B02-Audit"], "B03": ["B03"],
     **{name: ["Dev-" + name] for name in (
         "B04-scifact", "B04-nfcorpus", "B04-fiqa", "B05", "B05-MuSiQue",
-        "B08a-Software", "B08a-Legal", "B10", "B11")},
+        "B08b")},
     "B06": ["B06-Controlled", "Controlled-Audit"],
-    "B07": blocks("Dev-B07", 4), "B09": blocks("Dev-B09", 3), "B08b": [],
+    "B07": blocks("Dev-B07", 16),
+    "B08a-Software": blocks("Dev-B08a-Software", 4), "B08a-Legal": blocks("Dev-B08a-Legal", 3),
+    **{card: blocks("Dev-" + card, len(SEEDS)) for card in ("B09", "B10", "B11")},
 }
 CERT = "Dev-certificate-dev-v1-"
+REUSE = blocks("Dev-Reuse", 16)
 EXTRA = {"Development", "DevelopmentSources", "Dev-Calibration", "ModelCheck", "Models-Alternate", "Report",
+         *REUSE,
          *(CERT + unit for unit in ("core", "gate", "depth", "admission", "refresh", "drift", "policies", "corpus")),
          *blocks(CERT + "stress", 6)}
 EXPECTED = EXTRA.union(*CORE.values())
-COUNTS = {"B02": ("distinct_units", 128), "B06-Controlled": ("cases", 640), "Dev-Calibration": ("groups", 32),
+COUNTS = {"B02": ("distinct_units", 128), "B06-Controlled": ("cases", 640), "Dev-Calibration": ("groups", 512),
           "Dev-B04-scifact": ("queries", 302), "Dev-B04-nfcorpus": ("queries", 323),
           "Dev-B04-fiqa": ("queries", 648), "Dev-B05": ("offered", 200), "Dev-B05-MuSiQue": ("groups", 100),
-          "Dev-B08a-Software": ("queries", 57), "Dev-B08a-Legal": ("queries", 105)}
+          "Dev-B08b": ("histories", 413),
+          **{stage: ("queries", n) for domain, sizes in (("Software", (198, 105, 179, 78)), ("Legal", (105, 198, 198)))
+             for stage, n in zip(CORE["B08a-" + domain], sizes, strict=True)}}
+
+
+def verify_grids(artifacts):
+    primary_groups = None
+    for card in ("B07", "Reuse", "B09", "B10", "B11"):
+        counts = defaultdict(Counter)
+        for stage in (REUSE if card == "Reuse" else CORE[card]):
+            result = read(artifacts[stage])
+            grid = read(artifacts[stage].parent / "grid.json")
+            cells = result["cells"]
+            require(grid and len({s["key"] for s in grid}) == len(grid) and
+                    [(c["key"], c["arm"], c["seed"], c["offered"]) for c in cells] ==
+                    [(s["key"], s["arm_name"], s["seed"], len(s["demands"])) for s in grid],
+                    f"{stage} incomplete grid")
+            if card == "B11":
+                require(result.get("alternate_model"), "B11 alternate reader did not run")
+            for spec in grid:
+                arm = spec["arm_name"]
+                if card == "B09":
+                    arm = (arm, spec["settings"]["load_multiple"], spec["settings"]["deadline_multiple"])
+                counts[spec["seed"], arm].update(row["group"] for row in spec["demands"])
+        arms = {arm for _, arm in counts}
+        if card == "B07":
+            expected = {"A", "B", "C", "D"}
+            if read(artifacts["B02"])["selected_fixed"] != "full100":
+                expected.add("Full100")
+            require(arms == expected, "incomplete primary arms")
+        elif card == "Reuse":
+            require(arms == NINE_ARMS.keys(), "incomplete reuse policies")
+        else:
+            require(len(arms) == (18 if card == "B09" else 11), f"incomplete {card} controls")
+        groups = next(iter(counts.values()))
+        require(len(groups) == (1024 if card in ("B07", "Reuse") else 128) and set(groups.values()) == {1}
+                and set(counts) == {(seed, arm) for seed in SEEDS for arm in arms}
+                and all(group == groups for group in counts.values()), f"{card} group or repeat coverage differs")
+        if card == "B07":
+            primary_groups = groups
+        if card == "Reuse":
+            require(groups == primary_groups, "reuse and primary populations differ")
 
 
 def verify_run(run, rows):
@@ -51,18 +99,16 @@ def verify_run(run, rows):
         require(result["purpose"] == "development_only", f"{name} scope mismatch")
         if name.startswith(CERT):
             require(result["integrity"]["incomplete_cells"] == 0, f"{name} incomplete cells")
-        if name.startswith(("Dev-B07", "Dev-B09", "Dev-B10", "Dev-B11")):
-            grid = read(artifacts[name].parent / "grid.json")
-            cells = result["cells"]
-            require(grid and len(cells) == len(grid) and
-                    [(c["key"], c["offered"]) for c in cells] == [(s["key"], len(s["demands"])) for s in grid],
-                    f"{name} incomplete grid")
-            if name == "Dev-B11":
-                require(result.get("alternate_model"), "B11 alternate reader did not run")
+        if name.startswith("Dev-B04-"):
+            require(result["timed_queries"] == result["queries"], f"{name} timing incomplete")
+    for card, size in (("B08a-Software", 560), ("B08a-Legal", 501), ("B08b", 413)):
+        ids = [key for stage in CORE[card] for key in read(artifacts[stage])["ids"]]
+        require(len(set(ids)) == len(ids) == size, f"{card} repeated or missing questions")
+    verify_grids(artifacts)
     report = read(artifacts["Report"])
     require(report["scope"] == "exploratory_development" and report["independent_review"] is False,
             "unexpected report scope")
-    require({"development_panels.csv", "development_cells.csv", "stages.csv"} <= report["exhibit_sha256"].keys(),
+    require({"development_panels.csv", "development_cells.csv", "development_methods.csv", "stages.csv"} <= report["exhibit_sha256"].keys(),
             "missing analysis tables")
     for name, pin in report["exhibit_sha256"].items():
         require(Path(name).name == name and file_hash(run / "report/exhibits" / name) == pin,

@@ -37,6 +37,17 @@ OPAQUE = re.compile(r"[0-9a-f]{64}")
 SCORING_SEAL = "scoring-input.json"
 
 
+def policy_arm(depth, policy, min_reader_ns):
+    selected = POLICIES.get(policy)
+    settings = dict(V2_POLICY, min_reader_ns=min_reader_ns, strict_reuse=selected is not None)
+    if selected not in {None, "legacy"}:
+        settings["reuse_policy"] = selected
+    arm = dict(ARMS["C" if policy == "c" else "B"], retrieval=depth, scoring_profile=PROFILE, serving_v2=settings)
+    if policy == "ranked-context":
+        arm["packing"] = RANKED_CONTEXT
+    return arm
+
+
 def study_grid(public, registration):
     """Construct the paid grid from only the frozen public stream inputs."""
     require(type(public["schema"]) is int and public["schema"] in (1, 2) and public["purpose"] == "paired-strict-estimation"
@@ -101,13 +112,7 @@ def study_grid(public, registration):
         name, offers, events = block["id"], block["demands"], block["events"]
         for position, arm_key in enumerate(block["order"]):
             depth, policy = roster[arm_key] if crossed else (block["retrieval"], arm_key)
-            selected = POLICIES.get(policy)
-            settings = dict(V2_POLICY, min_reader_ns=registration["min_alternate_reader_ns"], strict_reuse=selected is not None)
-            if selected not in {None, "legacy"}:
-                settings["reuse_policy"] = selected
-            arm = dict(ARMS["C" if policy == "c" else "B"], retrieval=depth, scoring_profile=PROFILE, serving_v2=settings)
-            if policy == "ranked-context":
-                arm["packing"] = RANKED_CONTEXT
+            arm = policy_arm(depth, policy, registration["min_alternate_reader_ns"])
             result.append(dict(key=f"{name}-{arm_key}", arm_name=policy, block=name, group=groups[name], seed=block["seed"],
                                arm=arm, events=events, demands=offers, caps=caps, model=registration["model"],
                                reader_output_cap=registration["reader_output_cap"], certificate=configuration(arm, caps),
