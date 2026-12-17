@@ -1,13 +1,9 @@
 # PRIMA-ACT
 
-Before renting GPUs, use the [access tests, independent review and exposure audit](docs/pre-rental.md).
-
-For a fresh Windows VM, start with [one-command preparation and private staging](docs/windows-inputs.md).
-After installing the independently approved role reference, use `Prepare-Qualification.ps1 -Side A` or
-`-Side B`. The separate `Prepare-Benchmark-A.ps1` and `Prepare-Benchmark-B.ps1` commands require a reviewed
-split and allocation. Preparation is the default. Add `-Start` only for an authorized transition.
-For restricted Google Drive releases see the [VM path guide](docs/instructions.md) and
-[Drive staging procedure](docs/windows-inputs.md#restricted-drive-releases).
+**[Machine A on one Google Cloud Windows VM](README-VM-A.md)** covers installation, a single clone,
+the existing `Run-Benchmarks.ps1` launcher, timing and saved reports.
+The clone supports public-data setup. The protected final benchmark still needs study inputs
+that are missing from this checkout.
 
 “Can I return a laptop after 20 days?” Imagine a support agent drafting a cited answer under a 30-day policy. Before it sends the reply, the store publishes a 14-day limit that applies to this purchase. The draft now gives the wrong advice. If the store had only fixed a typo in its shipping guide, the answer could have stayed the same.
 
