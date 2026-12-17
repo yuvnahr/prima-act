@@ -37,6 +37,12 @@ if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
 if (-not (Test-Path 'C:\prima-act')) {
     git.exe clone https://github.com/yuvnahr/prima-act.git C:\prima-act
     if ($LASTEXITCODE) { throw 'Clone failed' }
+} else {
+    if ((git.exe -C C:\prima-act remote get-url origin) -ne 'https://github.com/yuvnahr/prima-act.git' -or
+        (git.exe -C C:\prima-act branch --show-current) -ne 'main' -or
+        (git.exe -C C:\prima-act status --porcelain)) { throw 'Expected a clean prima-act main checkout.' }
+    git.exe -C C:\prima-act pull --ff-only origin main
+    if ($LASTEXITCODE) { throw 'Could not update the VM checkout.' }
 }
 Set-Location C:\prima-act
 [Environment]::CurrentDirectory = $PWD.Path
@@ -62,5 +68,24 @@ if (-not (Test-Path 'C:\msys64\ucrt64\bin\g++.exe')) {
     C:\msys64\usr\bin\bash.exe -lc 'pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-gcc'
     if ($LASTEXITCODE) { throw 'GCC installation failed' }
 }
+$started = [DateTime]::UtcNow
 .\setup.ps1 -Device cuda -Python314 'C:\Program Files\Python314\python.exe' -Python310 'C:\Program Files\Python310\python.exe'
 if ($LASTEXITCODE) { throw 'Setup failed. Check the readiness report.' }
+$receipt = Get-ChildItem .\runs\bootstrap\*\readiness.json -File |
+    Where-Object { $_.LastWriteTimeUtc -ge $started } |
+    Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+if (-not $receipt -or (Get-Content $receipt.FullName -Raw | ConvertFrom-Json).status -ne 'ready') {
+    throw 'Missing successful setup report.'
+}
+$env:PRIMA_VM_A_SETUP = $receipt.Directory.Name
+$savedPythonPath = $env:PYTHONPATH
+try {
+    $env:PYTHONPATH = "$PWD\src"
+    .\.venv\Scripts\python.exe -B -m prima_act.benchmarks datasets --root "$PWD\datasets"
+    if ($LASTEXITCODE) { throw 'Dataset verification failed. Repeat step 1 to retry.' }
+    .\.venv\Scripts\python.exe -B -m prima_act.benchmarks models --root "$PWD\datasets\models" --device cuda --alternate
+    if ($LASTEXITCODE) { throw 'Alternate model verification failed. Repeat step 1 to retry.' }
+} finally {
+    $env:PYTHONPATH = $savedPythonPath
+}
+Write-Host 'Machine A setup complete.'

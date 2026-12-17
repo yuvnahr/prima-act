@@ -37,6 +37,8 @@ $previousPath = $env:Path
 $wholeRun = [Diagnostics.Stopwatch]::StartNew()
 $script:ownedStageUnverified = $false
 try {
+    if (-not [IO.Path]::IsPathRooted($DatasetRoot)) { $DatasetRoot = Join-Path $root $DatasetRoot }
+    if (-not [IO.Path]::IsPathRooted($OutputRoot)) { $OutputRoot = Join-Path $root $OutputRoot }
     $DatasetRoot = [IO.Path]::GetFullPath($DatasetRoot)
     $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
     $runName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -346,6 +348,14 @@ try {
     }
 
     $py = if ($ControllerPython) { [IO.Path]::GetFullPath($ControllerPython) } else { Join-Path $root '.venv/Scripts/python.exe' }
+    if ($PublicOnly) {
+        $inputs = New-Item -ItemType Directory -Path (Join-Path $run 'inputs') -Force
+        Copy-Item -LiteralPath (Join-Path $root 'configs/public-development-review.json'), (Join-Path $root 'configs/public-development-panels.json') -Destination $inputs.FullName
+        if ($env:PRIMA_VM_A_SETUP -match '^\d{8}-\d{6}-[a-f0-9]{8}$') {
+            $setupPath = Join-Path $root "runs/bootstrap/$env:PRIMA_VM_A_SETUP"
+            Copy-Item -LiteralPath $setupPath -Destination (Join-Path $run 'setup') -Recurse
+        }
+    }
     $planned = if ($FixturesOnly) { @('B00', 'B01', 'B03') } else {
         @('B00', 'B01', 'B02', 'B03', 'B04-scifact', 'B04-nfcorpus', 'B04-fiqa', 'B05', 'B05-MuSiQue', 'B06',
           'B07', 'B08a-Software', 'B08a-Legal', 'B08b', 'B09', 'B10', 'B11', 'B12')
@@ -752,15 +762,15 @@ try {
         # Use the existing development panels. Keep them outside the protected study directories.
         $dev = Join-Path $run 'development'
         $preflight = Join-Path $run 'development-inputs.json'
-        $review = Join-Path $root 'configs/public-development-review.json'
+        $review = Join-Path $run 'inputs/public-development-review.json'
         $reviewPin = 'ff042192ff34dfea520fa2b7217bfb113a9a470acb60c0434878e2923d50fe45'
         $registrationPath = Join-Path $DatasetRoot 'registration.json'
         $state = [ordered]@{
             data = $DatasetRoot
-            panels = Join-Path $root 'configs/public-development-panels.json'
+            panels = Join-Path $run 'inputs/public-development-panels.json'
             development_approval = $review
             development_approval_sha256 = $reviewPin
-            development_use_journal = Join-Path $DatasetRoot 'development-use'
+            development_use_journal = Join-Path $run 'development-use'
             locked_public_campaign = Test-Path -LiteralPath $registrationPath
         }
         [IO.File]::WriteAllText($preflight, ($state | ConvertTo-Json))
@@ -833,12 +843,21 @@ try {
     [void](Invoke-Stage -Id 'Report' -Name 'Regenerate campaign receipts and paper exhibits' -Exe $py `
         -Arguments $reportArgs -Missing $reportMissing -Estimate $reportEstimate -Artifact (Join-Path $reportPath 'summary.json'))
     Write-Host "Benchmark run recorded in $run"
-    if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
     if ($PublicOnly) {
-        if (@($matrix.ToArray() | Where-Object { $_.status -notin @('complete/audited', 'deferred') }).Count) { exit 1 }
+        & $py -B -m prima_act.benchmarks.public_results $run
+        if ($LASTEXITCODE -ne 0) { exit 1 }
         Write-Host "Exploratory benchmark complete. Report: $reportPath\summary.json"
         exit 0
     }
+    if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }
+} catch {
+    if ($PublicOnly -and $py -and (Test-Path -LiteralPath $py) -and
+        (Test-Path -LiteralPath (Join-Path $run 'matrix.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $run 'completion.json'))) {
+        $_.Exception.Message | Set-Content -LiteralPath (Join-Path $logs 'launcher-error.log') -Encoding UTF8
+        & $py -B -m prima_act.benchmarks.public_results $run
+    }
+    throw
 } finally {
     $env:PYTHONPATH = $previousPythonPath
     $env:Path = $previousPath
