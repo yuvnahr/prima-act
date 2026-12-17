@@ -26,11 +26,11 @@ COMMAND = ["synthetic-pilot"]
 SOURCE = {"revision": "0" * 40, "tree": "1" * 40}
 
 
-def small_plan(now, installation_group=None):
+def small_plan(now, installation_group=None, *, minutes=5):
     profiles = {side: dict(identity_sha256=hash_json([installation_group, side]), cache=[], common_assets=[],
                            start_utc=(now - timedelta(seconds=2)).isoformat(),
-                           stop_utc=(now + timedelta(minutes=5)).isoformat(),
-                           reservation_ms=300_000, wall_ms=300_000, shutdown_ms=1000,
+                           stop_utc=(now + timedelta(minutes=minutes)).isoformat(),
+                           reservation_ms=minutes * 60_000, wall_ms=minutes * 60_000, shutdown_ms=1000,
                            rate_micros_per_hour=0, budget_micros=0) for side in ("A", "B")}
     cost = dict(startup_ms=1000, work_ms=6000, audit_ms=1000, cleanup_ms=500, export_ms=0)
     unit = dict(label="qualification:B02", route="B02", operation=None, phase="A", coordinates={}, cells=[],
@@ -257,7 +257,9 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
     root = project_root()
     powershell = shutil.which("powershell")
     now = datetime.now(timezone.utc)
-    plan = small_plan(now, uuid4().hex)
+    # All three separate PowerShell installations share this one synthetic wall window.
+    # Keep the 60-second per-attempt cap and all watchdog assertions unchanged.
+    plan = small_plan(now, uuid4().hex, minutes=15)
     paths, pins, archives, heads, outcomes = [], [], [], [], []
     for side, mode, suffix in (("A", "Plain", "é"), ("B", "Plain", "東京"), ("B", "Off", "Δ")):
         install = tmp_path / f"Isolated host {side} {suffix}"
@@ -275,7 +277,7 @@ def test_wrappers_run_watch_and_reconstruct_the_same_offline_results(tmp_path):
         custody.mkdir()
         plan_path, side_config, config, allocation_path = (install / filename for filename in
                                                              ("plan.json", "side.json", "config.json", "allocation.json"))
-        write_json(config, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=4)).isoformat()))
+        write_json(config, dict(schema=1, provider_stop_utc=(now + timedelta(minutes=14)).isoformat()))
         write_json(plan_path, plan)
         terms = dict(output_path_sha256=path_pin(run_root), custody_path_sha256=path_pin(custody), operations={
             WORK: dict(config_sha256=split_campaign.config_digest(config), operation_sha256=hash_json(COMMAND),

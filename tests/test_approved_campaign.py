@@ -151,7 +151,8 @@ def test_named_hard_deadline_return_preserves_raw_evidence_without_scoring(tmp_p
     anchor = tmp_path / "custody"
     anchor.mkdir()
     # The child must have time to import and reach the simulated stall before Windows stops it.
-    budget = 30
+    # Admission reserves only 10% for interpreter startup, imports and the storage probes.
+    budget = 90 if os.name == "nt" else 30
     plan = dict(phase="E", operation="B09", argv=["fixture"], wall_seconds=budget, source_revision="a" * 40,
                 scope=["B09"], purpose="estimation", attestation_sha256="b" * 64, custody_path_sha256=named_custody.path_pin(anchor))
     terms = {key: plan[key] for key in ("phase", "operation", "wall_seconds", "custody_path_sha256")}
@@ -174,7 +175,7 @@ fixture, out, anchor = map(Path, sys.argv[1:4])
 def interrupted(*args, **kwargs):
     (out / 'evidence').mkdir()
     (out / 'evidence/in-progress.jsonl').write_bytes(b'{"realized_fixture_prefix":')
-    sleep(60)
+    sleep(2 * plan["wall_seconds"])
 plan = read_json(fixture.read_bytes())
 run(int(sys.argv[4]), fixture.parent, out, plan, plan["wall_seconds"], clock=perf_counter_ns,
     launch=interrupted, anchor=anchor)
