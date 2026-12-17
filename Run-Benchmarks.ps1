@@ -546,7 +546,8 @@ try {
                         $checkPath = Join-Path $run 'ModelCheck'
                         $inferenceOk = Invoke-Stage -Id 'ModelCheck' -Name 'Measure actual worker and device fit' -Exe $py `
                             -Arguments ($bench + @('check-models', '--prepared', $prepared, '--out', $checkPath) + $workerArgs) `
-                            -Gpu ($Device -eq 'cuda') -Estimate 180 -Artifact (Join-Path $checkPath 'receipt.json')
+                            -Gpu ($Device -eq 'cuda') -Estimate $(if ($PublicOnly) { 450 } else { 180 }) `
+                            -Artifact (Join-Path $checkPath 'receipt.json')
                         if ($inferenceOk) {
                             $probe = Get-Content -LiteralPath (Join-Path $checkPath 'receipt.json') -Raw | ConvertFrom-Json
                             $stages = $probe.attempts[0].stages_ns.PSObject.Properties.Value

@@ -259,7 +259,8 @@ def main():
         cached_from = None
         cpu = args.device == "cpu"
         callback_status = "cpu_readiness_callbacks_verified" if cpu else "model_callbacks_verified"
-        callback_budget = 600 if cpu else 300
+        # Cold CUDA startup includes hashing the model files and loading quantized shards.
+        callback_budget = 600 if cpu else 900
         if args.readiness_cache and args.readiness_cache.is_file():
             prior = read(args.readiness_cache)
             prior_receipt = Path(prior["receipt"])
