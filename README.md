@@ -1,7 +1,7 @@
 # PRIMA-ACT
 
-**[Machine A on one Google Cloud Windows VM](README-VM-A.md)** covers installation, a single clone,
-the existing `Run-Benchmarks.ps1 -Device cuda -PublicOnly` launcher, timing and saved reports.
+**[Machine A on one Google Cloud Windows VM](VM-A-120H.md)** covers installation, a single clone,
+the benchmark, copying results to your laptop, checksum verification and VM deletion.
 The five-day exploratory run checks scored deliveries before the long workload and prioritizes matched
 batches of up to 1,024 groups for the historical and nine-policy reuse comparisons. Protected final measurements remain separate.
 

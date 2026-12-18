@@ -46,6 +46,7 @@ try {
     $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
     $runName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
     $run = Join-Path $OutputRoot $runName
+    if ($PublicOnly) { $env:PRIMA_VM_A_RUN = $runName }
     $logs = Join-Path $run 'logs'
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     $matrix = [Collections.Generic.List[object]]::new()
@@ -450,6 +451,7 @@ try {
         Receipt 'B01' 'Evaluator acceptance' 'complete/audited' '' (@($py) + $fixtureArgs) 0 (Join-Path $fixture 'receipt.json')
     } else {
         Receipt 'B01' 'Evaluator acceptance' 'blocked' 'clean fixture and evaluator verification did not complete' @() 0 ''
+        if ($PublicOnly) { throw 'Fixture check failed. See logs/B00.stderr.log before starting GPU work.' }
     }
 
     $racePath = Join-Path $run 'B03'
@@ -865,7 +867,12 @@ try {
             if ($Card -in @('B05','B08a-Software','B08a-Legal','B08b')) { $panelArgs += @('--development-approval-sha256', $reviewPin) }
             $ok = Invoke-Stage -Id $id -Name "Exploratory $Card $Unit" -Exe $py -Gpu $gpu -Hardware $modelHardware `
                 -Arguments $panelArgs -Estimate $Seconds -Artifact (Join-Path $folder 'quick-receipt.json')
-            if (-not $ok -and $Card -in @('B07','Reuse')) { $script:comparisonStopped = $true }
+            if (-not $ok -and $Card -in @('B07','Reuse')) {
+                $script:comparisonStopped = $true
+                if ($Card -eq 'B07') {
+                    Receipt ($id.Replace('Dev-B07','Dev-Reuse')) 'Matched reuse' 'deferred' 'insufficient time for another pair' @() 0 $null
+                }
+            }
             if ($ok -and $Card -in @('B07','Reuse')) {
                 $measured = Get-Content -LiteralPath (Join-Path $folder 'delivery-counts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
                 Write-Host "$id deliveries $($measured.deliveries)/$($measured.offered)"
@@ -881,7 +888,7 @@ try {
             $nextPair = 0
             $pairSeconds = 0
             $workStop = $WallSeconds - $archiveReserve - $reportReserve - 60
-            $comparisonStop = $wholeRun.Elapsed.TotalSeconds + 0.5 * ($workStop - $wholeRun.Elapsed.TotalSeconds)
+            $comparisonStop = $wholeRun.Elapsed.TotalSeconds + 0.60 * ($workStop - $wholeRun.Elapsed.TotalSeconds)
             while ($nextPair -lt 16 -and ($nextPair -eq 0 -or
                    $wholeRun.Elapsed.TotalSeconds + 1.25 * $pairSeconds -lt $comparisonStop)) {
                 $begin = $wholeRun.Elapsed.TotalSeconds
@@ -901,37 +908,43 @@ try {
             if ($script:comparisonStopped -and $nextPair -eq 0) {
                 Write-Host 'Initial comparisons did not finish. Saving available evidence now.'
             } else {
+                # Measure ablations, load and portability before transfer and repeat runs.
+                foreach ($card in 'B10','B09','B11') { Invoke-DevelopmentPanel $card 128 86400 0 }
                 Invoke-DevelopmentPanel Calibration 512 21600
-                foreach ($unit in 'core','gate','depth','admission','refresh','drift','policies','corpus') {
-                    Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
-                }
-                foreach ($i in 0..5) { Invoke-DevelopmentPanel certificate-dev-v1 3 2400 $i stress }
+                Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit core
                 [void](Invoke-Stage -Id 'DevelopmentSources' -Name 'Acquire and verify public transfer datasets' -Exe $py `
                     -Arguments ($bench + @('datasets', '--root', $DatasetRoot)) -Estimate 1800 `
                     -Artifact (Join-Path $DatasetRoot 'datasets.json'))
                 Invoke-DevelopmentPanel B04-scifact 300 43200
-                Invoke-DevelopmentPanel B04-nfcorpus 323 43200
-                Invoke-DevelopmentPanel B04-fiqa 648 86400
                 Invoke-DevelopmentPanel B05-MuSiQue 100 43200
                 Invoke-DevelopmentPanel B05 86 43200
-                foreach ($card in 'B09','B10','B11') { Invoke-DevelopmentPanel $card 128 86400 0 }
                 Invoke-DevelopmentPanel B08a-Software 14 86400 0
                 Invoke-DevelopmentPanel B08a-Legal 5 86400 0
                 Invoke-DevelopmentPanel B08b 1 86400
+                Invoke-DevelopmentPanel B04-nfcorpus 323 43200
+                Invoke-DevelopmentPanel B04-fiqa 648 86400
+                foreach ($unit in 'gate','depth','admission','refresh','drift','policies','corpus') {
+                    Invoke-DevelopmentPanel certificate-dev-v1 1 3000 -Unit $unit
+                }
                 foreach ($i in 1..2) {
                     foreach ($card in 'B09','B10','B11') { Invoke-DevelopmentPanel $card 128 86400 $i }
                     Invoke-DevelopmentPanel B08a-Software 14 86400 $i
                     Invoke-DevelopmentPanel B08a-Legal 5 86400 $i
                 }
                 Invoke-DevelopmentPanel B08a-Software 14 86400 3
+                foreach ($i in 0..5) { Invoke-DevelopmentPanel certificate-dev-v1 3 2400 $i stress }
                 while (-not $script:comparisonStopped -and $nextPair -lt 16 -and
                        $wholeRun.Elapsed.TotalSeconds + 1.25 * $pairSeconds -lt $workStop) {
+                    $begin = $wholeRun.Elapsed.TotalSeconds
                     Invoke-DevelopmentPanel B07 64 43200 $nextPair
                     if ($script:comparisonStopped) { break }
                     Invoke-DevelopmentPanel Reuse 64 86400 $nextPair
+                    if ($script:comparisonStopped) { break }
+                    $pairSeconds = [math]::Max($pairSeconds, ($wholeRun.Elapsed.TotalSeconds - $begin))
                     $nextPair++
                 }
-                if (-not $script:comparisonStopped -and $nextPair -lt 16) {
+                if ($script:comparisonStopped) { $nextPair++ }
+                if ($nextPair -lt 16) {
                     foreach ($skipped in $nextPair..15) {
                         foreach ($card in 'B07','Reuse') {
                             Receipt "Dev-$card-$skipped" 'Additional matched groups' 'deferred' 'insufficient time for another pair' @() 0 $null
@@ -973,6 +986,7 @@ try {
         } else {
             Write-Host "Exploratory benchmark complete. Report: $reportPath\summary.json"
         }
+        Write-Host "Save this run from the same terminal with .\tools\Save-VM-A.ps1 -RunId $runName"
         exit 0
     }
     if (@($matrix.ToArray() | Where-Object { $_.status -in @('blocked', 'failed', 'partial') }).Count -gt 0) { exit 1 }

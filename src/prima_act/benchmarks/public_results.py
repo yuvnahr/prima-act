@@ -9,7 +9,7 @@ from .data import file_hash
 from .paired_design import NINE_ARMS
 from .pilot import PUBLIC_OUTPUT_CAP, SEEDS
 from .quick_process import atomic_json
-from .report import audit_stage_artifacts, read
+from .report import audit_stage_artifacts, budget_stop, read
 from .research_archive import write_archive
 
 
@@ -98,9 +98,8 @@ def verify_run(run, rows):
     missing = EXPECTED - complete
     # Only a documented budget stop can yield a limited archive. An arbitrary
     # missing receipt, failed stage or unpaired main comparison is an error.
-    stopped = {r["id"] for r in rows if (r["status"], r.get("reason")) in {
-        ("deferred", "insufficient time for another pair"), ("blocked", "campaign wall budget exhausted"),
-        ("partial", "deadline")}}
+    stopped = {r["id"] for r in rows if budget_stop(r) or
+               (r["status"], r.get("reason")) == ("deferred", "insufficient time for another pair")}
     allowed = {s for s in stopped if s.startswith("Dev-") or s == "DevelopmentSources"}
     require(missing <= allowed, "missing or unfinished stages: " + ", ".join(sorted(missing)))
     require(all(r["status"] in ("complete/audited", "deferred") or r["id"] in allowed for r in rows),
@@ -132,11 +131,19 @@ def verify_run(run, rows):
         ids = [key for stage in stages for key in read(artifacts[stage])["ids"]]
         require(len(set(ids)) == len(ids) == sum(COUNTS[s][1] for s in stages) <= size,
                 f"{card} repeated or missing questions")
+    # A deadline in the last reuse batch cannot invalidate earlier matched batches.
+    # Never count the unpaired historical tail or accept an interrupted first pair.
+    timed_out = {r["id"] for r in rows if budget_stop(r)}
+    for i, stage in enumerate(REUSE[1:], 1):
+        if stage in timed_out and CORE["B07"][i] in artifacts:
+            require(not complete.intersection(REUSE[i+1:] + CORE["B07"][i+1:]), "interrupted nonterminal pair")
+            del artifacts[CORE["B07"][i]]
     verify_grids(artifacts)
     report = read(artifacts["Report"])
     require(report["scope"] == "exploratory_development" and report["independent_review"] is False,
             "unexpected report scope")
-    require({"development_panels.csv", "development_cells.csv", "development_methods.csv", "stages.csv"} <= report["exhibit_sha256"].keys(),
+    require({"development_panels.csv", "development_cells.csv", "development_methods.csv", "development_pairs.csv",
+             "stages.csv"} <= report["exhibit_sha256"].keys(),
             "missing analysis tables")
     for name, pin in report["exhibit_sha256"].items():
         require(Path(name).name == name and file_hash(run / "report/exhibits" / name) == pin,

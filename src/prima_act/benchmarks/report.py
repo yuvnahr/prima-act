@@ -12,6 +12,7 @@ from .components import (HOTPOT_PACKERS, confirmation_totals, evidence_outcome, 
 from .data import file_hash, write_json
 from .musique import musique_report
 from .natural import natural_tables
+from .paired_design import contrast_registration
 from .pilot import wiki_labels
 from .pilot_audit import audit_pilot
 from .registration import calibration_report
@@ -54,6 +55,37 @@ def scored_receipt(path, verified):
     return rows
 
 
+def budget_stop(row):
+    return (row.get("status"), row.get("reason")) in {
+        ("blocked", "campaign wall budget exhausted"), ("partial", "deadline")}
+
+
+def reuse_pairs(cells, totals):
+    """Compare the same scheduled offers within a block, including misses."""
+    blocks = defaultdict(dict)
+    for cell in cells:
+        arms = blocks[cell["seed"], cell["block"]]
+        require(cell["arm"] not in arms, "duplicate development arm")
+        arms[cell["arm"]] = cell
+    for (seed, _), arms in blocks.items():
+        for candidate, base in contrast_registration():
+            if candidate not in arms or base not in arms:
+                continue
+            left, right = arms[candidate], arms[base]
+            require(left["offered"] == right["offered"] == len(left["rows"]) == len(right["rows"]),
+                    "different development offer counts")
+            counts = totals[seed, candidate, base]
+            for a, b in zip(left["rows"], right["rows"], strict=True):
+                require(all(a[k] == b[k] for k in ("group", "id", "scheduled_at", "deadline")),
+                        "different development offers")
+                counts.update(offered=1, wins=int(a["success"] and not b["success"]),
+                              losses=int(b["success"] and not a["success"]),
+                              ties=int(a["success"] == b["success"]),
+                              unknown_labels=int(a["ambiguous"] or b["ambiguous"]),
+                              candidate_successes=int(a["success"]), baseline_successes=int(b["success"]),
+                              reader_calls_delta=a["used"].get("reader_calls", 0) - b["used"].get("reader_calls", 0))
+
+
 def audit_stage_artifacts(run, matrix):
     artifacts = {}
     root = run.resolve()
@@ -71,8 +103,18 @@ def audit_stage_artifacts(run, matrix):
             resource = (root / "logs" / f"{stage}.resources.jsonl").resolve()
             require(resource.is_relative_to(root) and resource.is_file() and file_hash(resource) == pin,
                     f"stage worker resource record differs from the matrix: {stage}")
-            for line in resource.read_bytes().splitlines():
-                worker = read_json(line)
+            raw = resource.read_bytes()
+            lines = raw.splitlines()
+            unparsed = 0
+            for index, line in enumerate(lines):
+                try:
+                    worker = read_json(line)
+                except ValueError:
+                    # A deadline can terminate a writer during its final JSON record.
+                    if not (budget_stop(receipt) and index == len(lines) - 1 and not raw.endswith(b"\n")):
+                        raise
+                    unparsed += 1
+                    continue
                 if "controller_cpu_ns" in worker:
                     value = worker["controller_cpu_ns"]
                     require(type(value) is int and value >= 0 and "controller_cpu_seconds" not in measured,
@@ -85,6 +127,7 @@ def audit_stage_artifacts(run, matrix):
                         measured["worker_operation_cpu_seconds"] += value
                     if metric == "reader_cuda_stream_ns" and worker["device"] == "cuda":
                         measured["reader_cuda_stream_seconds"] += value
+            require(unparsed == receipt.get("worker_resource_rows_unparsed", 0), "unparsed resource count differs")
         require(all((type(value) in (int, float) and isclose(value, measured[key] / NS, abs_tol=1e-12)) if key in measured
                     else value is None for key, value in reported.items()), f"stage resource totals differ from worker records: {stage}")
         if artifact is None:
@@ -372,6 +415,7 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                        deferred=[key for key, row in expected.items() if row["status"] == "deferred"])
         panels, comparisons = [], []
         totals = defaultdict(Counter)
+        paired = defaultdict(Counter)
         for stage, path in artifacts.items():
             if not stage.startswith("Dev-") or expected[stage]["status"] != "complete/audited":
                 continue
@@ -384,6 +428,10 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
                     value = panel[key]
                     row[key] = encode(value).decode() if isinstance(value, (dict, list)) else value
             panels.append(row)
+            if stage.startswith("Dev-Reuse"):
+                reuse_pairs(panel["cells"], paired)
+            if stage.startswith("Dev-B07-") and budget_stop(expected.get(stage.replace("Dev-B07-", "Dev-Reuse-"), {})):
+                continue  # Keep the raw receipt, exclude a cutoff tail from matched totals.
             for cell in panel.get("cells", []):
                 comparisons.append(dict(stage=stage, cell=cell["key"], block=cell["block"]) | cell["load"])
                 if stage.startswith(("Dev-B07", "Dev-Reuse")) and "rows" in cell:
@@ -396,6 +444,11 @@ def campaign_report(run, out, registration=None, *, historical_analysis=False, c
             summary["tables"]["development_panels"] = panels
         if comparisons:
             summary["tables"]["development_cells"] = comparisons
+        if paired:
+            summary["tables"]["development_pairs"] = [
+                dict(seed=seed, candidate=candidate, baseline=base, **counts,
+                     success_delta=(counts["wins"] - counts["losses"]) / counts["offered"])
+                for (seed, candidate, base), counts in sorted(paired.items())]
         if totals:
             summary["tables"]["development_methods"] = [
                 dict(panel=card, arm=arm, seed=seed, **counts,
